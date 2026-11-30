@@ -2,9 +2,77 @@
 
 ![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.10+-blue) ![Status](https://img.shields.io/badge/status-ready-brightgreen)
 
-This repo is a ready-to-deploy multi-agent system for autonomous database operations on Amazon RDS for SQL Server. Built with the [Strands Agents](https://github.com/strands-agents/sdk-python) framework and deployed on [Amazon Bedrock AgentCore](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html), it includes 5 specialized agents with `@tool` decorated functions that query DMVs, CloudWatch, Database Insights, CloudTrail, and RDS APIs, CloudFormation templates for infrastructure and IAM, and [AgentCore Memory](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory.html) for cross-session knowledge retention using [memory strategies](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-strategies.html) — combining [semantic](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/semantic-memory-strategy.html) extraction for operational facts with [summarization](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/summary-strategy.html) for historical investigation context.
+## AWS DevOps Agent for Amazon RDS for SQL Server
 
-Deploy to AgentCore in private subnets with least-privilege IAM. Enable GenAI Observability with OpenTelemetry auto-instrumentation and a custom CloudWatch dashboard for real-time agent metrics and token tracking. Validate agents by diagnosing real performance issues on a live RDS SQL Server database.
+This sample connects [AWS DevOps Agent](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html) to Amazon RDS for SQL Server so it can investigate database issues end to end.
+
+- **Built-in telemetry:** DevOps Agent reads CloudWatch metrics, Database Insights, CloudWatch Logs, and CloudTrail on its own.
+- **SQL-level data:** for blocking chains, Query Store, plan cache, and index usage, it calls custom MCP tools hosted in a Lambda function behind [Amazon Bedrock AgentCore Gateway](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway.html).
+- **Agent skill:** defines the investigation steps, severity thresholds, and report format.
+- **Alarms:** CloudWatch alarms on the RDS instance start investigations automatically. You can also ask questions in chat.
+
+![Architecture: AWS DevOps Agent investigating Amazon RDS for SQL Server through AgentCore Gateway](documentation/images/devops-agent-architecture.png)
+
+### Workflow
+
+1. A CloudWatch alarm invokes the webhook executor Lambda function, which starts an investigation in DevOps Agent. An on-call engineer can also ask a question in chat.
+2. The agent loads the `sql-server-investigation` skill, which sets the steps, thresholds, and report format.
+3. The agent reads CloudWatch metrics, Database Insights, CloudWatch Logs, and CloudTrail through the Agent Space IAM role.
+4. When it needs SQL-level data, the agent calls tools through AgentCore Gateway. The `dbops-query-tools` Lambda function gets database credentials from Secrets Manager and runs T-SQL against RDS on port 1433 from a private subnet.
+5. The agent reports the root cause and recommended fixes in the DevOps Agent web app. If you connect DevOps Agent to Slack, ServiceNow, or PagerDuty, findings are sent there too, and you can escalate to AWS Support.
+
+### What gets deployed
+
+A single CloudFormation stack, [`dbops-devops-agent.yaml`](deployment/devops-agent/dbops-devops-agent.yaml), creates:
+
+| Resource | Purpose |
+|---|---|
+| `dbops-query-tools` Lambda function (in your VPC) | 13 tools: 12 SQL Server diagnostics (blocking, slow queries, Query Store, plan cache, index usage and suggestions) and one that sends an email through SNS |
+| `dbops-webhook-executor` Lambda function | Receives a CloudWatch alarm and sends an HMAC-signed request to the Agent Space webhook |
+| `dbops-mcp-gateway` AgentCore Gateway | Exposes the query tools as an MCP server with IAM (SigV4) authentication |
+| Agent Space (`sql-server-dbops` by default) | DevOps Agent workspace with the operator web app, AWS account association, and the MCP tool registration |
+| Webhook secret `dbops-devops-agent-webhook` | Holds the webhook URL and HMAC key. Created with placeholders that you replace |
+| Three demo alarms | `dbops-demo-HighCPU`, `dbops-demo-HighConnections`, `dbops-demo-HighReadLatency` |
+| IAM roles and a pymssql Lambda layer | Permissions for the agent, gateway, and Lambda functions, and the SQL Server driver |
+
+The [`sql-server-investigation`](deployment/devops-agent/skills/sql-server-investigation) skill and [`AGENTS.md`](deployment/devops-agent/AGENTS.md) are uploaded to the Agent Space separately, so you can change them without redeploying.
+
+### Get started
+
+You need an AWS account, AWS CLI v2, `jq`, `zip`, and Python 3.
+
+```bash
+git clone https://github.com/aws-samples/sample-agentic-db-ops-sqlserver.git
+cd sample-agentic-db-ops-sqlserver/deployment/devops-agent
+```
+
+Then follow the [DevOps Agent deployment guide](deployment/devops-agent/README.md):
+
+1. Deploy the base infrastructure ([`templates/infrastructure.yaml`](templates/infrastructure.yaml)): VPC, RDS for SQL Server, DB secret, SNS topic, and a Windows bastion host. If you already have these, you can fill in `parameters.json` by hand instead.
+2. Deploy the DevOps Agent stack.
+3. Upload the investigation skill and agent instructions.
+4. Create the webhook credentials in the DevOps Agent console.
+5. Verify with an alarm-triggered investigation and a question in chat.
+
+To reproduce a blocking incident, run [`run_blocking_demo.ps1`](deployment/devops-agent/run_blocking_demo.ps1) from the bastion host. It trips the `dbops-demo-HighConnections` alarm, which starts an investigation. To remove the resources, see [Cleanup](deployment/devops-agent/README.md#cleanup).
+
+The diagnostic tools only read DMVs and Query Store. For least privilege, put the credentials of a login that has only `VIEW SERVER STATE` and `VIEW DATABASE STATE` in the DB secret. That login can't modify data, change schema, or end sessions.
+
+## Multi-agent system on Amazon Bedrock AgentCore
+
+The MCP tools that DevOps Agent calls come from a larger tool library in this repo. The library covers health, query performance, security audit, data lifecycle, and orchestration. The DevOps Agent integration uses the 13 query performance tools ([`query_performance_tools.py`](db-engines/sql-server/tools/query_performance_tools.py)), packaged as a Lambda function behind AgentCore Gateway.
+
+You can also run the full library as a multi-agent system you control. Five [Strands](https://github.com/strands-agents/sdk-python) agents with 70 tools run on [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html), and you invoke them from the CLI or your own code. Use this option to customize agent behavior, add tools, or run scheduled reports outside DevOps Agent. It isn't required for the DevOps Agent integration.
+
+| | DevOps Agent integration | Multi-agent system |
+|---|---|---|
+| Who runs the investigation | AWS DevOps Agent (managed) | Your Strands agents on AgentCore Runtime |
+| How it starts | CloudWatch alarm or chat in the web app | `agentcore invoke` or the AgentCore API |
+| SQL Server tools | 13 query performance tools through AgentCore Gateway | 70 tools across 5 agents |
+| Investigation logic | Agent skill (`SKILL.md`) | Agent system prompts and the Supervisor |
+| Cross-session memory | Not configured by this sample | AgentCore Memory (semantic + summarization) |
+
+The agents call DMVs, CloudWatch, Database Insights, CloudTrail, and RDS APIs. They share [AgentCore Memory](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory.html) across sessions: [semantic](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/semantic-memory-strategy.html) extraction stores operational facts, and [summarization](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/summary-strategy.html) keeps investigation history. Agents run in private subnets with least-privilege IAM and emit OpenTelemetry traces (`strands-agents[otel]`) for AgentCore GenAI Observability.
 
 ## What's Included
 
@@ -122,6 +190,12 @@ Session 2: Supervisor asked "what happened today?"
 
 | Path | Description |
 |------|-------------|
+| **deployment/devops-agent/** | AWS DevOps Agent integration ([guide](deployment/devops-agent/README.md)) |
+| ├── 🏗️ `dbops-devops-agent.yaml` | CloudFormation stack for the gateway, Lambda functions, Agent Space, and alarms |
+| ├── 🧭 `skills/sql-server-investigation/` | Investigation skill uploaded to the Agent Space |
+| ├── 📄 `AGENTS.md` | Agent instructions uploaded to the Agent Space |
+| ├── λ `lambda/` | Lambda function code for the tools and the webhook executor |
+| └── 🧪 `run_blocking_demo.ps1` | Simulates a blocking incident to trigger an investigation |
 | 📜 `deployment/agentcore/deploy.sh` | Deploys shared memory + all 5 agents |
 | 📜 `.env` | Your environment variables (see Quick Start) |
 | **db-engines/sql-server/** | |
@@ -138,6 +212,7 @@ Session 2: Supervisor asked "what happened today?"
 | ├── 🔐 `agentcore-role.yaml` | IAM execution role for agents |
 | └── 🌐 `vpc-endpoints.yaml` | Standalone VPC endpoints (existing VPCs) |
 | **documentation/** | Guides and architecture docs |
+| **labs/** | Notebooks, SQL load generators, and demo apps |
 
 ## Quick Start
 
@@ -154,7 +229,7 @@ Session 2: Supervisor asked "what happened today?"
 ### 1. Clone and set up
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/aws-samples/sample-agentic-db-ops-sqlserver.git
 cd sample-agentic-db-ops-sqlserver
 
 # Create Python virtual environment
@@ -233,6 +308,7 @@ If your private subnets don't have a NAT gateway, deploy VPC endpoints:
   aws cloudformation deploy \
     --template-file templates/vpc-endpoints.yaml \
     --stack-name dbops-vpc-endpoints \
+    --region "$AWS_REGION" \
     --parameter-overrides \
       VpcId=vpc-xxxxxxxxx \
       PrivateSubnetIds=subnet-xxxxxxxxx,subnet-yyyyyyyyy \
@@ -280,7 +356,7 @@ EOF
 If you used **Option B**, add the role ARN to your existing `.env`:
 
 ```bash
-ROLE_ARN=$(aws cloudformation describe-stacks --stack-name dbops-agentcore-role \
+ROLE_ARN=$(aws cloudformation describe-stacks --stack-name dbops-agentcore-role --region "$AWS_REGION" \
   --query 'Stacks[0].Outputs[?OutputKey==`RoleArn`].OutputValue' --output text)
 
 echo "export AGENTCORE_ROLE_ARN=$ROLE_ARN" >> .env
@@ -329,13 +405,13 @@ source .env && source .venv/bin/activate
 python3 scripts/cleanup_agents.py
 
 # Remove VPC endpoints (if you deployed with Option B)
-aws cloudformation delete-stack --stack-name dbops-vpc-endpoints
+aws cloudformation delete-stack --stack-name dbops-vpc-endpoints --region "$AWS_REGION"
 
 # Remove IAM role
-aws cloudformation delete-stack --stack-name dbops-agentcore-role
+aws cloudformation delete-stack --stack-name dbops-agentcore-role --region "$AWS_REGION"
 
 # Remove infrastructure (if you deployed with Option A)
-aws cloudformation delete-stack --stack-name dbops-infra
+aws cloudformation delete-stack --stack-name dbops-infra --region "$AWS_REGION"
 ```
 
 > **Note:** AgentCore VPC ENIs are shared resources that may persist for up to 8 hours after agent deletion. If the infrastructure stack delete fails due to ENI dependencies on the subnet or security group, wait for the ENIs to be auto-released and retry.
