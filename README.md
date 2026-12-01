@@ -50,7 +50,7 @@ You upload the [`sql-server-investigation`](deployment/devops-agent/skills/sql-s
 
 ### Demo
 
-TBD
+Coming soon.
 
 <!-- DEMO PLACEHOLDER: replace this comment before publishing.
      Option 1 (GIF or image): save the file to documentation/images/ and add
