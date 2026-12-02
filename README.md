@@ -6,6 +6,10 @@ Finding the root cause of a database performance issue often means correlating s
 
 In both deployment options in this repository, the SQL tools only read DMVs and Query Store and don't change your database. The only action the tools take is sending optional email notifications through Amazon Simple Notification Service (Amazon SNS).
 
+## Workshop
+
+To build and run these agents hands-on, see the [Autonomous DBOps: Agentic AI for maintaining Amazon RDS for SQL Server](https://catalog.us-east-1.prod.workshops.aws/workshops/f6253975-1dff-4fb1-99ea-10946f39b868/en-US) workshop in AWS Workshop Studio.
+
 ## Choose a deployment option
 
 | Option | Choose this option if you want to | Deployment guide |
