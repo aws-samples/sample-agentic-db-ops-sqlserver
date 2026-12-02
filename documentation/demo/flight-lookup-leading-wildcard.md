@@ -1,6 +1,6 @@
 # Demo: Leading wildcard (`usp_FindSeatsByFlight`)
 
-[← Back to the main README](../../README.md#demo)
+[← Back to the main README](../../README.md#demo-faresearch-api)
 
 CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver` keeps saturating whenever fare-search traffic rises. AWS DevOps Agent investigates the recurring CPU alarms, finds the release that caused them, and proposes a fix for the DBA team to apply.
 

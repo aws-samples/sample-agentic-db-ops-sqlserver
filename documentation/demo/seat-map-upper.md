@@ -1,6 +1,6 @@
 # Demo: Function on an indexed column (`usp_GetSeatMap`)
 
-[← Back to the main README](../../README.md#demo)
+[← Back to the main README](../../README.md#demo-faresearch-api)
 
 During a fare sale, a CloudWatch alarm fires for high CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver`. AWS DevOps Agent investigates the alarm, finds the release that caused it, and proposes a fix for the DBA team to apply.
 
