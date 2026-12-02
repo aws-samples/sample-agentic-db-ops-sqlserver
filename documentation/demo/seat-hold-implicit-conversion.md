@@ -42,12 +42,49 @@ The SQL Server Agent job `FareSearch release 4.16` ran on its one-time schedule 
 
 ![Root cause: Release 4.16 changed usp_HoldSeat parameters to NVARCHAR, so the seat UPDATE scans instead of seeking](../images/demo/seat-hold/04-root-cause.png)
 
-## 5. Mitigation
+## 5. Mitigation plan
 
-DevOps Agent proposes steps for the DBA team to run. It applies nothing itself.
+DevOps Agent writes a plan for the DBA team to run by hand on `dbops-infra-sqlserver`, database `DBOpsLab`. It applies nothing itself. The fix is a stored procedure rollback inside SQL Server, no AWS API can make it, and the agent's database tools are read-only.
 
-1. Confirm the column types.
-2. Alter `usp_HoldSeat` back to `VARCHAR(8)` and `VARCHAR(4)`.
-3. Watch the metrics for 15 minutes.
+### What the agent read before proposing the fix
 
-It considered scaling up and throttling the website as alternatives. As the durable fix, it recommends a release that converts the parameters to `VARCHAR` local variables, so callers that send Unicode still get an index seek.
+- **Query Store:** `usp_HoldSeat` went from 1.648 ms average (72,162 executions) to 4,285 ms (5,306 executions), about 2,600 times slower. The new statement was first compiled at 14:45:15 with `nvarchar(8)` and `nvarchar(4)` parameters, and its plan changed from an index seek to an index scan on `IX_SeatInventory_Flight_Departure`.
+- **Plan cache:** the cached procedure is the 4.16 version, at about 48,800 logical reads per execution.
+- **Index usage:** `IX_SeatInventory_Flight_Departure` shows 188,581 user scans, where a one-row update should cause almost none.
+- **Application log:** seat holds take 4.5–5.6 s at p50 and 10.9–13.4 s at p95, with 328–339 deadlock errors (1205) per worker window. Flight search stays at 1–2 ms.
+
+### Why a rollback instead of a forced plan
+
+Forcing the old seek plan with `sp_query_store_force_plan` won't work. The parameter types changed, so the statement got a new `query_id`, and the old plan belongs to the old one. Rolling back to the previous parameter types makes the predicate sargable again.
+
+### Steps
+
+1. **Prepare (read only).**
+   - Confirm that `FlightNumber` and `SeatNumber` in `dbo.SeatInventory` are `varchar(8)` and `varchar(4)`. If they are already `nvarchar`, stop, because the cause is something else.
+   - Get the pre-4.16 statement text from Query Store.
+   - Save the current 4.16 definition as the undo script.
+2. **Check the release job.** If the SQL Server Agent job `FareSearch release 4.16.1 - usp_HoldSeat` is still scheduled and would redeploy the `NVARCHAR` version, disable it before step 3.
+3. **Apply the fix.** Roll `dbo.usp_HoldSeat` back to `@FlightNumber VARCHAR(8)` and `@SeatNumber VARCHAR(4)`, leaving the body unchanged.
+   - Use `ALTER PROCEDURE` rather than drop and create, so the `GRANT EXECUTE` to `fareweb_app` stays in place.
+   - Run it with `SET LOCK_TIMEOUT 30000`, because the alter waits for running calls to finish.
+   - Callers that send Unicode keep working. SQL Server now converts the value at the parameter instead of at the column.
+4. **Watch for 15 minutes.** The fix has worked when all of these hold:
+   - Query Store shows a new query with an index seek, at fewer than 100 logical reads per execution.
+   - DB load falls below 4 average active sessions, and `CXCONSUMER` waits disappear.
+   - Seat holds return to under 50 ms at p50 and under 100 ms at p95, with no 1205 errors.
+
+   Undo step 3 only if these readings get worse than they were under 4.16.
+
+### Alternatives considered
+
+| Alternative | Why it isn't the main fix |
+|---|---|
+| Scale up to db.r7i.2xlarge (8 vCPU) | Higher SQL Server license cost and a reboot on a Single-AZ instance. Every hold still scans the index. |
+| Throttle the website or seat holds | Slow holds become rejected bookings during a sale, and the scan stays. |
+| Set `max degree of parallelism` to 1 | Removes the `CXCONSUMER` waits and the parallel deadlocks, but each hold still reads about 49,000 pages, and it affects every workload on the instance. Use it only as a temporary measure if step 3 can't be applied. |
+
+### Advice beyond this incident
+
+- Add a CloudWatch alarm on `DBLoad`, for example above 8 average active sessions for 3 of 5 minutes. `CPUUtilization` missed this regression because it was bound by waits, not CPU.
+- Give `dbops-infra-sqlserver-cpu-alarm` more than one evaluation period, so it stops flapping.
+- Add a pre-release check to the FareSearch release jobs that compares each new procedure's logical reads with Query Store.
