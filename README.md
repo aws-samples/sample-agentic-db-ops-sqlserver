@@ -59,7 +59,7 @@ Each scenario is a code defect in a FareSearch API stored procedure that runs ag
 | Scenario | Situation | Anti-pattern | Logical reads per call (before → after) | Walkthrough |
 |---|---|---|---|---|
 | Seat map (`usp_GetSeatMap`) | A traveler types the flight number in lowercase, for example `ra1042`. A release wraps the indexed column in `UPPER()`, and CPU crosses the 80% alarm during a fare sale. | Function on an indexed column | ~49,000 → ~5 | [View the investigation](documentation/demo/seat-map-upper.md) |
-| Flight lookup (`usp_FindSeatsByFlight`) | A traveler searches by flight number without the airline code, for example `1042`. A release matches it with `LIKE '%' + @Flight`. | Leading wildcard | ~48,300 → ~5 | Coming soon |
+| Flight lookup (`usp_FindSeatsByFlight`) | A traveler searches by flight number without the airline code, for example `1042`. A release matches it with `LIKE '%' + @Flight`. | Leading wildcard | ~48,300 → ~5 | [View the investigation](documentation/demo/flight-lookup-leading-wildcard.md) |
 | Seat hold (`usp_HoldSeat`) | A partner holds a seat through the booking API. A release changes the parameters to `NVARCHAR` while the columns are `VARCHAR`, so the `UPDATE` scans the index and lock waits appear. | Implicit conversion | ~49,100 → ~5 | Coming soon |
 
 ### Get started
