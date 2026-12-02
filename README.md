@@ -1,5 +1,7 @@
 # AI-driven database investigation for Amazon RDS for SQL Server
 
+![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.10+-blue)
+
 > [!TIP]
 > **Hands-on workshop:** [Autonomous DBOps: Agentic AI for maintaining Amazon RDS for SQL Server](https://catalog.us-east-1.prod.workshops.aws/workshops/f6253975-1dff-4fb1-99ea-10946f39b868/en-US)\
 > Build and run these agents step by step in AWS Workshop Studio.
@@ -18,9 +20,9 @@ The diagram shows the seat-hold scenario. A partner holds seat 14C on flight RA1
 | Flight lookup (`usp_FindSeatsByFlight`) | A traveler searches by flight number without the airline code, for example `1042`. A release matches it with `LIKE '%' + @Flight`. | Leading wildcard | ~48,300 → ~5 | [View the investigation](documentation/demo/flight-lookup-leading-wildcard.md) |
 | Seat hold (`usp_HoldSeat`) | A partner holds a seat through the booking API. A release changes the parameters to `NVARCHAR` while the columns are `VARCHAR`, so the `UPDATE` scans the index and lock waits appear. | Implicit conversion | ~49,100 → ~5 | Coming soon |
 
-![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.10+-blue)
+## How the agents investigate
 
-Finding the root cause of a database performance issue often means correlating several sources: Amazon CloudWatch metrics, Amazon CloudWatch Database Insights, logs, and SQL Server dynamic management views (DMVs) such as blocking sessions, Query Store, and execution plans. This sample shows two deployment options for AI agents that read these sources and report a root cause with recommended fixes: a managed option that uses AWS DevOps Agent, and a custom multi-agent system that you build and run on Amazon Bedrock AgentCore. Both options use the same SQL Server query performance tools.
+In each demo scenario, the agent finds the root cause by correlating several sources: Amazon CloudWatch metrics, Amazon CloudWatch Database Insights, logs, and SQL Server dynamic management views (DMVs) such as blocking sessions, Query Store, and execution plans. This sample shows two deployment options for AI agents that read these sources and report a root cause with recommended fixes: a managed option that uses AWS DevOps Agent, and a custom multi-agent system that you build and run on Amazon Bedrock AgentCore. Both options use the same SQL Server query performance tools.
 
 In both deployment options in this repository, the SQL tools only read DMVs and Query Store and don't change your database. The only action the tools take is sending optional email notifications through Amazon Simple Notification Service (Amazon SNS).
 
