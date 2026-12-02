@@ -3,6 +3,7 @@
 Centralizes database connection, query execution, and SNS notification
 logic to eliminate duplication across tool files.
 """
+import os
 import boto3
 import pymssql
 import json
@@ -25,7 +26,8 @@ def get_db_connection():
     creds = json.loads(secret['SecretString'])
     return pymssql.connect(
         server=host, user=creds['username'],
-        password=creds['password'], port=port, database='master'
+        password=creds['password'], port=port, database=os.getenv("DB_NAME", "DBOpsLab"),
+        login_timeout=15, timeout=60
     )
 
 

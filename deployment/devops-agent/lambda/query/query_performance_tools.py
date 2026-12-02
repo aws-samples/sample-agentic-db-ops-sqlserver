@@ -1,3 +1,4 @@
+import re
 import boto3
 import json
 import os
@@ -87,45 +88,91 @@ def get_query_store_top_queries(hours_back: int = 24, top_n: int = 10, metric: s
 
 
 @tool
-def get_query_store_regressed_queries(hours_back: int = 24) -> Dict[str, Any]:
-    """Detect queries that regressed in performance (comparing recent vs historical)"""
+def get_query_store_regressed_queries(hours_back: int = 24, recent_minutes: int = 60, metric: str = "cpu") -> Dict[str, Any]:
+    """Detect queries and stored procedures whose recent cost per execution regressed versus their baseline.
+
+    Stored procedures are compared at object level, so a changed procedure definition
+    (new statement text, which Query Store tracks as a new query_id) is still detected.
+    Reports when the current statement was first compiled and the plan operators before and after.
+    """
     try:
         hours_back = _validate_int(hours_back, "hours_back", 1, 8760)
+        recent_minutes = _validate_int(recent_minutes, "recent_minutes", 15, 1440)
+        col = {"cpu": "avg_cpu_time", "duration": "avg_duration", "io": "avg_logical_io_reads",
+               "reads": "avg_logical_io_reads"}.get(str(metric or "cpu").lower(), "avg_cpu_time")
+        scale = 1.0 if col == "avg_logical_io_reads" else 1000.0
         with db_cursor() as cursor:
             cursor.execute(
-                """
-                WITH recent_stats AS (
-                    SELECT qp.query_id, AVG(qrs.avg_cpu_time) as recent_cpu, AVG(qrs.avg_duration) as recent_duration
-                    FROM sys.query_store_runtime_stats qrs
-                    JOIN sys.query_store_runtime_stats_interval qrsi ON qrs.runtime_stats_interval_id = qrsi.runtime_stats_interval_id
-                    JOIN sys.query_store_plan qp ON qrs.plan_id = qp.plan_id
-                    WHERE qrsi.start_time >= DATEADD(hour, -%d, GETUTCDATE())
-                    GROUP BY qp.query_id
-                ),
-                historical_stats AS (
-                    SELECT qp.query_id, AVG(qrs.avg_cpu_time) as hist_cpu, AVG(qrs.avg_duration) as hist_duration
-                    FROM sys.query_store_runtime_stats qrs
-                    JOIN sys.query_store_runtime_stats_interval qrsi ON qrs.runtime_stats_interval_id = qrsi.runtime_stats_interval_id
-                    JOIN sys.query_store_plan qp ON qrs.plan_id = qp.plan_id
-                    WHERE qrsi.start_time < DATEADD(hour, -%d, GETUTCDATE())
-                    GROUP BY qp.query_id
+                f"""
+                WITH rs AS (
+                    SELECT CASE WHEN q.object_id > 0 THEN -q.object_id ELSE q.query_id END AS grp,
+                           q.object_id, q.query_id, p.plan_id,
+                           CASE WHEN i.start_time >= DATEADD(minute, -%d, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS is_recent,
+                           r.count_executions AS n, CAST(r.{col} AS FLOAT) AS v
+                    FROM sys.query_store_runtime_stats r
+                    JOIN sys.query_store_runtime_stats_interval i ON i.runtime_stats_interval_id = r.runtime_stats_interval_id
+                    JOIN sys.query_store_plan p ON p.plan_id = r.plan_id
+                    JOIN sys.query_store_query q ON q.query_id = p.query_id
+                    WHERE i.start_time >= DATEADD(hour, -%d, SYSUTCDATETIME())
+                ), agg AS (
+                    SELECT grp, MAX(object_id) AS object_id,
+                           SUM(CASE WHEN is_recent = 1 THEN n ELSE 0 END) AS recent_execs,
+                           SUM(CASE WHEN is_recent = 0 THEN n ELSE 0 END) AS baseline_execs,
+                           SUM(CASE WHEN is_recent = 1 THEN v * n ELSE 0 END) / NULLIF(SUM(CASE WHEN is_recent = 1 THEN n ELSE 0 END), 0) AS recent_avg,
+                           SUM(CASE WHEN is_recent = 0 THEN v * n ELSE 0 END) / NULLIF(SUM(CASE WHEN is_recent = 0 THEN n ELSE 0 END), 0) AS baseline_avg,
+                           COUNT(DISTINCT plan_id) AS plan_count
+                    FROM rs GROUP BY grp
                 )
-                SELECT TOP 10
-                    q.query_id, SUBSTRING(CAST(qt.query_sql_text AS NVARCHAR(MAX)), 1, 500) as query_text,
-                    rs.recent_cpu / 1000 as recent_cpu_ms, hs.hist_cpu / 1000 as historical_cpu_ms,
-                    CAST((rs.recent_cpu - hs.hist_cpu) / hs.hist_cpu * 100 AS DECIMAL(10,2)) as cpu_regression_pct,
-                    rs.recent_duration / 1000 as recent_duration_ms, hs.hist_duration / 1000 as historical_duration_ms
-                FROM recent_stats rs
-                JOIN historical_stats hs ON rs.query_id = hs.query_id
-                JOIN sys.query_store_query q ON rs.query_id = q.query_id
-                JOIN sys.query_store_query_text qt ON q.query_text_id = qt.query_text_id
-                WHERE rs.recent_cpu > hs.hist_cpu * 1.5
-                ORDER BY cpu_regression_pct DESC
+                SELECT TOP 10 grp, object_id,
+                       OBJECT_SCHEMA_NAME(object_id) + '.' + OBJECT_NAME(object_id) AS object_name,
+                       recent_execs, baseline_execs, recent_avg, baseline_avg, plan_count
+                FROM agg
+                WHERE recent_execs > 0 AND baseline_execs > 0 AND recent_avg > baseline_avg * 1.5
+                ORDER BY (recent_avg - baseline_avg) * recent_execs DESC
                 """,
-                (hours_back, hours_back),
+                (recent_minutes, hours_back),
             )
-            results = fetch_all(cursor)
-        return {'regressed_queries': results, 'count': len(results)}
+            rows = fetch_all(cursor)
+            results = []
+            for r in rows:
+                where = "q.object_id = %d" % int(r["object_id"]) if r["object_id"] else "q.query_id = %d" % int(r["grp"])
+                cursor.execute(
+                    f"""
+                    SELECT q.query_id, q.initial_compile_start_time, q.last_execution_time, p.plan_id,
+                           SUBSTRING(qt.query_sql_text, 1, 700) AS query_text, p.query_plan
+                    FROM sys.query_store_query q
+                    JOIN sys.query_store_query_text qt ON qt.query_text_id = q.query_text_id
+                    JOIN sys.query_store_plan p ON p.query_id = q.query_id
+                    WHERE {where}
+                    ORDER BY q.initial_compile_start_time
+                    """
+                )
+                versions = fetch_all(cursor)
+                first, last = versions[0], versions[-1]
+
+                def ops(plan_xml):
+                    found = re.findall(r'PhysicalOp="([^"]+)"[^>]*>(?:(?!<RelOp).)*?Index="\[([^\]]+)\]"', plan_xml or "", re.S)
+                    return sorted({f"{op} ({ix})" for op, ix in found}) or sorted(set(re.findall(r'PhysicalOp="([^"]+)"', plan_xml or "")))
+
+                unit = "reads" if scale == 1.0 else "ms"
+                results.append({
+                    "object_name": r["object_name"],
+                    "metric": metric,
+                    f"baseline_avg_{unit}": round(r["baseline_avg"] / scale, 3),
+                    f"recent_avg_{unit}": round(r["recent_avg"] / scale, 3),
+                    "regression_factor": round(r["recent_avg"] / r["baseline_avg"], 1) if r["baseline_avg"] else None,
+                    "baseline_executions": r["baseline_execs"],
+                    "recent_executions": r["recent_execs"],
+                    "statement_changed": len({v["query_id"] for v in versions}) > 1,
+                    "current_statement_first_compiled": last["initial_compile_start_time"],
+                    "current_query_id": last["query_id"],
+                    "current_plan_id": last["plan_id"],
+                    "current_statement": last["query_text"],
+                    "plan_operators_before": ops(first["query_plan"]),
+                    "plan_operators_now": ops(last["query_plan"]),
+                })
+        return {"regressed_queries": results, "count": len(results),
+                "window": {"recent_minutes": recent_minutes, "baseline_hours": hours_back}}
     except Exception as e:
         return {'error': str(e)}
 

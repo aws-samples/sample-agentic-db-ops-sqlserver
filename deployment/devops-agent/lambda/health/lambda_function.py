@@ -26,6 +26,25 @@ TOOL_MAP = {
     "send_email_notification": send_email_notification,
 }
 
+import inspect
+
+# Gateway schema argument names that differ from the Python parameter names.
+ARG_ALIASES = {
+    "get_query_plan_from_cache": {"sql_text_pattern": "query_fragment"},
+}
+
+
+def _call_tool(name, func, args):
+    """Call a tool with gateway arguments: apply aliases, drop arguments it does not accept."""
+    args = dict(args or {})
+    for src, dst in ARG_ALIASES.get(name, {}).items():
+        if src in args and dst not in args:
+            args[dst] = args.pop(src)
+    params = inspect.signature(func).parameters
+    if not any(p.kind == p.VAR_KEYWORD for p in params.values()):
+        args = {k: v for k, v in args.items() if k in params}
+    return func(**args)
+
 
 def lambda_handler(event, context):
     tool_name = ''
@@ -40,7 +59,7 @@ def lambda_handler(event, context):
         return json.dumps({"error": f"Unknown tool: {tool_name}", "available_tools": list(TOOL_MAP.keys())})
 
     try:
-        result = func(**event) if event else func()
+        result = _call_tool(tool_name, func, event)
         return json.dumps(result, default=str)
     except Exception as e:
         return json.dumps({"error": str(e)})
