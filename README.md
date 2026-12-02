@@ -12,13 +12,13 @@ FareSearch API is a sample airline booking application used in the demos. Travel
 
 ![FareSearch API demo: usp_HoldSeat before and after the implicit conversion fix](documentation/images/demo/faresearch-demo-implicit-conversion.png)
 
-The diagram shows the seat-hold scenario. A partner holds seat 14C on flight RA1042 through `POST /api/v1/holds`, and FareSearch API calls `usp_HoldSeat`. Release 4.16 (FS-2355) declared the parameters as `NVARCHAR` while the columns are `VARCHAR`. SQL Server adds `CONVERT_IMPLICIT` on the column, so the `UPDATE` scans the index: 49,114 reads and 468 ms of CPU per call, and lock waits because update locks are held longer. Fix 4.16.1 restores `VARCHAR`, and the query seeks again at about 5 reads per call. The other two scenarios follow the same pattern with a different defect.
+The diagram shows the seat-hold scenario. A partner holds seat 14C on flight RA1042 through `POST /api/v1/holds`, and FareSearch API calls `usp_HoldSeat`. Release 4.16 (FS-2355) declared the parameters as `NVARCHAR` while the columns are `VARCHAR`. SQL Server adds `CONVERT_IMPLICIT` on the column, so the `UPDATE` scans the index: 49,114 reads and 468 ms of CPU per call. Under concurrent holds, the parallel scans cause `CXCONSUMER` waits and deadlocks. Fix 4.16.1 restores `VARCHAR`, and the query seeks again at about 5 reads per call. The other two scenarios follow the same pattern with a different defect.
 
 | Scenario | Situation | Anti-pattern | Logical reads per call (before → after) | Walkthrough |
 |---|---|---|---|---|
 | Seat map (`usp_GetSeatMap`) | A traveler types the flight number in lowercase, for example `ra1042`. A release wraps the indexed column in `UPPER()`, and CPU crosses the 80% alarm during a fare sale. | Function on an indexed column | ~49,000 → ~5 | [View the investigation](documentation/demo/seat-map-upper.md) |
 | Flight lookup (`usp_FindSeatsByFlight`) | A traveler searches by flight number without the airline code, for example `1042`. A release matches it with `LIKE '%' + @Flight`. | Leading wildcard | ~48,300 → ~5 | [View the investigation](documentation/demo/flight-lookup-leading-wildcard.md) |
-| Seat hold (`usp_HoldSeat`) | A partner holds a seat through the booking API. A release changes the parameters to `NVARCHAR` while the columns are `VARCHAR`, so the `UPDATE` scans the index and lock waits appear. | Implicit conversion | ~49,100 → ~5 | Coming soon |
+| Seat hold (`usp_HoldSeat`) | A partner holds a seat through the booking API. A release changes the parameters to `NVARCHAR` while the columns are `VARCHAR`, so the `UPDATE` scans the index and seat holds start failing with deadlocks. | Implicit conversion | ~49,100 → ~5 | [View the investigation](documentation/demo/seat-hold-implicit-conversion.md) |
 
 ## How the agents investigate
 
