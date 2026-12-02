@@ -54,14 +54,13 @@ You upload the [`sql-server-investigation`](deployment/devops-agent/skills/sql-s
 
 ### Demo
 
-Coming soon.
+Each scenario is a code defect in a FareSearch API stored procedure that runs against the same table (`dbo.SeatInventory`, 6.2 million rows) and the same index. DevOps Agent finds the defect from a CloudWatch alarm and proposes a fix.
 
-<!-- DEMO PLACEHOLDER: replace this comment before publishing.
-     Option 1 (GIF or image): save the file to documentation/images/ and add
-       ![AWS DevOps Agent investigating a blocking incident on Amazon RDS for SQL Server](documentation/images/devops-agent-demo.gif)
-     Option 2 (video): edit this file on github.com, drag the .mp4 into the editor, and keep the generated
-       https://github.com/user-attachments/assets/... URL on its own line.
-     Add one sentence above the media that says what the demo shows. -->
+| Scenario | Situation | Anti-pattern | Logical reads per call (before → after) | Walkthrough |
+|---|---|---|---|---|
+| Seat map (`usp_GetSeatMap`) | A traveler types the flight number in lowercase, for example `ra1042`. A release wraps the indexed column in `UPPER()`, and CPU crosses the 80% alarm during a fare sale. | Function on an indexed column | ~49,000 → ~5 | [View the investigation](documentation/demo/seat-map-upper.md) |
+| Flight lookup (`usp_FindSeatsByFlight`) | A traveler searches by flight number without the airline code, for example `1042`. A release matches it with `LIKE '%' + @Flight`. | Leading wildcard | ~48,300 → ~5 | Coming soon |
+| Seat hold (`usp_HoldSeat`) | A partner holds a seat through the booking API. A release changes the parameters to `NVARCHAR` while the columns are `VARCHAR`, so the `UPDATE` scans the index and lock waits appear. | Implicit conversion | ~49,100 → ~5 | Coming soon |
 
 ### Get started
 
