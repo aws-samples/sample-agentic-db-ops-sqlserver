@@ -1,7 +1,7 @@
 # AI-driven database investigation for Amazon RDS for SQL Server
 
 > [!TIP]
-> **Hands-on workshop:** [Autonomous DBOps: Agentic AI for maintaining Amazon RDS for SQL Server](https://catalog.us-east-1.prod.workshops.aws/workshops/f6253975-1dff-4fb1-99ea-10946f39b868/en-US)
+> **Hands-on workshop:** [Autonomous DBOps: Agentic AI for maintaining Amazon RDS for SQL Server](https://catalog.us-east-1.prod.workshops.aws/workshops/f6253975-1dff-4fb1-99ea-10946f39b868/en-US)\
 > Build and run these agents step by step in AWS Workshop Studio.
 
 ![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.10+-blue)
