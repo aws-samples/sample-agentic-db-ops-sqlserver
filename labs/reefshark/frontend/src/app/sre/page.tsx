@@ -152,7 +152,7 @@ export default function DBOpsPage() {
             <li><span className="font-semibold">Start traffic</span>.</li>
             <li>Wait for the 80% CPU alarm.</li>
             <li>Investigate with AWS Ops Agent.</li>
-            <li><span className="font-semibold">Apply fix</span>, then <span className="font-semibold">Stop</span> (Seat hold: <span className="font-semibold">Stop</span> only).</li>
+            <li><span className="font-semibold">Stop</span> traffic before the next scenario.</li>
           </ol>
         </div>
         </div>

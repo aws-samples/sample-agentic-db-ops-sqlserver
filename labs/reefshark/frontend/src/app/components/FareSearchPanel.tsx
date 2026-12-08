@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Play, Square, Wrench } from "lucide-react";
+import { Play, Square } from "lucide-react";
 import { consoleHeaders, ensureConsoleSession } from "./consoleToken";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
@@ -123,7 +123,7 @@ export default function FareSearchPanel() {
             {running && regressed && (
               <div className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">
                 Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire and
-                AWS Ops Agent investigate, then {sc.key === "hold" ? "click Stop" : <>click <span className="font-semibold">Apply fix {sc.fix_version}</span></>}.
+                AWS Ops Agent investigate, then click <span className="font-semibold">Stop</span>.
               </div>
             )}
             {sc.release?.Kind === "fix" && (
@@ -164,15 +164,6 @@ export default function FareSearchPanel() {
               >
                 <Square className="w-4 h-4" /> Stop
               </button>
-              {sc.key !== "hold" && (
-              <button
-                disabled={!!busy}
-                onClick={() => post(`${sc.key}-fix`, `${sc.key}/release`, { kind: "fix" })}
-                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50"
-              >
-                <Wrench className="w-4 h-4" /> Apply fix {sc.fix_version}
-              </button>
-              )}
             </div>
           </div>
         );
