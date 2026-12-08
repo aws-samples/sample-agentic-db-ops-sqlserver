@@ -30,3 +30,15 @@ capabilities including:
 
 These capabilities go beyond generic AWS observability tools and provide deeper root
 cause analysis for SQL Server-specific issues.
+
+## This environment
+
+- The database is `TravelHub` on the RDS for SQL Server instance `dbops-infra-sqlserver`.
+- The FareSearch API calls `dbo.usp_GetSeatMap`, `dbo.usp_FindSeatsByFlight` and
+  `dbo.usp_HoldSeat`. Its releases are SQL Server Agent jobs named
+  `FareSearch release <version> - <procedure>` and are recorded in
+  `dbo.FareSearchReleaseLog`.
+- When a procedure's cost per call jumps, use `get_recent_code_changes` and
+  `get_procedure_definition` to name the release, the job and the exact anti-pattern.
+- Keep the investigation summary short: the symptom with its numbers, the root cause
+  in one or two sentences, and the evidence. Do not repeat raw tool output.
