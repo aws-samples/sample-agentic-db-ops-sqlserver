@@ -1,6 +1,6 @@
-# Tool Reference
+# Tool reference
 
-## Health Metrics Thresholds
+## Health metrics thresholds
 
 Host metrics are read by the AWS Ops Agent (formerly AWS DevOps Agent) natively (CloudWatch and Database
 Insights); they are not MCP tools. Use these thresholds during triage.
@@ -16,7 +16,7 @@ Critical above 2x the vCPU count.
 | Free Storage | > 20% | 10 to 20% | < 10% | CloudWatch |
 | Read/Write Latency | < 5 ms | 5 to 20 ms | > 20 ms | CloudWatch |
 
-## Tool Parameters
+## Tool parameters
 
 These are the MCP query tools the agent calls for SQL-level detail.
 
@@ -29,7 +29,7 @@ These are the MCP query tools the agent calls for SQL-level detail.
 | `suggest_indexes` | `table_name` | None | Optional filter to specific table |
 | `send_email_notification` | `severity` | `"INFO"` | `"INFO"`, `"WARNING"`, `"CRITICAL"` |
 
-## Wait Event Categories
+## Wait event categories
 
 | Wait Category | Common Waits | Indicates |
 |--------------|-------------|-----------|

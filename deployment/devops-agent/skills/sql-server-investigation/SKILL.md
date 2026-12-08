@@ -14,18 +14,18 @@ metadata:
   aws-devops-agent-skills.technical-domains: "Databases"
 ---
 
-# SQL Server Investigation
+# SQL Server investigation
 
 Structured troubleshooting methodology for Amazon RDS for SQL Server. Work from
 the lightweight signal outward: use native AWS APIs to triage and localize the
 problem, then use the MCP tools to resolve the session-, plan-, and index-level
 detail those APIs cannot reach.
 
-## Investigation Workflow
+## Investigation workflow
 
 Follow these steps in order for every investigation.
 
-### Step 1: TRIAGE — Assess Overall Health
+### Step 1: TRIAGE — assess overall health
 
 Always start here regardless of the reported symptom. Retrieve current values and
 active alarms from native AWS APIs:
@@ -46,7 +46,7 @@ them to the instance: WARNING above the vCPU count, CRITICAL above 2x vCPUs):
 | WARNING | CPU > 70% OR AAS > 4 (number of vCPUs) OR memory declining OR connections > 80% of max |
 | INFO | All metrics within normal ranges |
 
-### Step 2: DIAGNOSE — Identify Bottleneck Type
+### Step 2: DIAGNOSE — identify bottleneck type
 
 Use Database Insights to find the dominant wait over the incident window, then
 route based on the wait type:
@@ -64,9 +64,9 @@ pi.DescribeDimensionKeys      # top SQL by database time
 | Memory / `RESOURCE_SEMAPHORE` | Memory pressure | Step 3d |
 | Network / `ASYNC_NETWORK_IO` | Network saturation | Step 3e |
 
-### Step 3: DRILL DOWN — Investigate the Specific Area
+### Step 3: DRILL DOWN — investigate the specific area
 
-#### 3a: CPU-Bound
+#### 3a: CPU-bound
 
 ```
 get_query_store_top_queries        # metric="cpu" — top CPU consumers with plan_ids
@@ -82,7 +82,7 @@ get_slow_queries                   # long-running statements holding locks
 get_query_store_wait_stats         # lock wait time by query
 ```
 
-#### 3c: IO Saturation
+#### 3c: I/O saturation
 
 ```
 cloudwatch.GetMetricData           # ReadIOPS, WriteIOPS vs provisioned limits
@@ -90,7 +90,7 @@ cloudwatch.GetMetricData           # ReadLatency, WriteLatency spikes
 get_query_store_top_queries        # metric="io" — heaviest I/O queries
 ```
 
-#### 3d: Memory Pressure
+#### 3d: Memory pressure
 
 ```
 cloudwatch.GetMetricData           # FreeableMemory trend over time
@@ -106,7 +106,7 @@ cloudwatch.GetMetricData           # DatabaseConnections — connection churn
 pi.DescribeDimensionKeys           # connected applications driving traffic
 ```
 
-### Step 4: CORRELATE — Cross-Reference Findings
+### Step 4: CORRELATE — cross-reference findings
 
 ```
 get_query_store_regressed_queries  # recent regression or chronic? (MCP)
@@ -114,7 +114,7 @@ pi.GetResourceMetrics              # current load vs historical baseline
 pi.DescribeDimensionKeys           # which users and applications contribute most load
 ```
 
-### Step 5: RECOMMEND — Produce Actionable Output
+### Step 5: RECOMMEND — produce actionable output
 
 Structure the response as:
 
@@ -126,7 +126,7 @@ Structure the response as:
 5. **Queries to investigate** — specific SQL statements to review.
 6. **Index suggestions** — `CREATE INDEX` statements if applicable.
 
-## Data Source Boundaries
+## Data source boundaries
 
 Prefer native AWS APIs for everything they expose; reserve the MCP tools for
 SQL-level detail those APIs cannot reach.
