@@ -64,7 +64,7 @@ batches = [batch.strip() for batch in sql_content.split('GO') if batch.strip()]
 cursor = conn.cursor()
 batch_num = 0
 
-# Disable autocommit for better control
+# Enable autocommit so each batch commits on its own (no explicit transaction)
 conn.autocommit(True)
 
 for batch in batches:

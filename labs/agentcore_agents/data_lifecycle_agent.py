@@ -1136,11 +1136,10 @@ Available tools:
 - identify_old_data: Find archival candidates by date
 - get_fragmentation_status: Index fragmentation >10%
 
-**TempDB Critical Analysis (12 tools):**
+**TempDB Critical Analysis (10 tools):**
 - get_tempdb_size: Current size, used/free space per file
 - get_tempdb_space_usage_by_session: Which sessions consuming TempDB
 - get_tempdb_space_usage_by_query: Which queries using TempDB
-- get_tempdb_growth_history: Auto-growth events
 - get_tempdb_contention: PFS/SGAM/GAM page latch contention
 - get_tempdb_io_stats: TempDB file I/O latency and stalls
 - check_tempdb_file_configuration: File count, sizes, growth settings

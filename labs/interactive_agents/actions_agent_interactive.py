@@ -4,6 +4,8 @@ from strands.models import BedrockModel
 import boto3
 import json
 import os
+import re
+import logging
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any
 
@@ -14,6 +16,11 @@ AWS_REGION = os.getenv('AWS_REGION', 'us-west-2')
 SNS_TOPIC_NAME = os.getenv('SNS_TOPIC_NAME', 'sqlserver-database-alerts')
 GUARDRAIL_ID = os.getenv('BEDROCK_GUARDRAIL_ID', '')  # Set to your guardrail ID
 GUARDRAIL_VERSION = os.getenv('BEDROCK_GUARDRAIL_VERSION', 'DRAFT')
+# Approval window: email text, DynamoDB TTL and polling all use this value.
+APPROVAL_TIMEOUT_SECONDS = int(os.getenv('APPROVAL_TIMEOUT_SECONDS', '1800'))
+APPROVAL_POLL_INTERVAL_SECONDS = 5
+APPROVAL_TIMEOUT_MINUTES = APPROVAL_TIMEOUT_SECONDS // 60
+logger = logging.getLogger(__name__)
 
 # Define the AI model with Bedrock Guardrail
 model_config = {
@@ -98,11 +105,12 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
     """Request human approval for a medium or high risk action.
     
     If APPROVAL_API_URL is configured: Sends email via SNS with approve/reject links,
-    then polls DynamoDB for the response (timeout: 5 minutes).
+    then polls DynamoDB for the response (timeout: APPROVAL_TIMEOUT_SECONDS, default 30 minutes;
+    on timeout the request is marked 'expired' so the approve link stops working).
     
     If not configured: Falls back to interactive terminal prompt.
     
-    Returns approval status: approved, rejected, or timeout.
+    Returns approval status: approved, rejected, expired, or timeout.
     """
     import uuid
     import time as _time
@@ -115,7 +123,7 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
     if api_url and table_name and topic_arn:
         request_id = str(uuid.uuid4())[:8]
         token = str(uuid.uuid4())[:16]
-        ttl = int(_time.time()) + 1800  # 30 min expiry
+        ttl = int(_time.time()) + APPROVAL_TIMEOUT_SECONDS
 
         # Write pending request to DynamoDB
         ddb = boto3.resource('dynamodb', region_name=AWS_REGION)
@@ -194,7 +202,7 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
       </div>
       
       <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 16px 0 0;">
-        This request expires in 30 minutes. If no action is taken, the request will be auto-rejected.
+        This request expires in {APPROVAL_TIMEOUT_MINUTES} minutes. If no action is taken, the request will be auto-rejected.
       </p>
     </div>
     
@@ -221,7 +229,7 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
             )
         except Exception as ses_error:
             # Fallback to SNS plain text
-            plain_text = f"Action: {action_name}\nRisk: {risk_level}\nRequest ID: {request_id}\n\nDescription: {description}\n{sql_section}\n\nAPPROVE: {approve_url}\n\nREJECT: {reject_url}\n\nExpires in 30 minutes."
+            plain_text = f"Action: {action_name}\nRisk: {risk_level}\nRequest ID: {request_id}\n\nDescription: {description}\n{sql_section}\n\nAPPROVE: {approve_url}\n\nREJECT: {reject_url}\n\nExpires in {APPROVAL_TIMEOUT_MINUTES} minutes."
             sns = boto3.client('sns', region_name=AWS_REGION)
             sns.publish(
                 TopicArn=topic_arn,
@@ -231,8 +239,8 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
 
         print(f"\n  📧 Approval request sent (ID: {request_id}). Waiting for response...")
 
-        # Poll DynamoDB for response (timeout 5 minutes)
-        timeout = 300
+        # Poll DynamoDB for response (same window as the email and the DynamoDB TTL)
+        timeout = APPROVAL_TIMEOUT_SECONDS
         start = _time.time()
         while _time.time() - start < timeout:
             item = table.get_item(Key={'request_id': request_id}).get('Item', {})
@@ -246,14 +254,41 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
                     'request_id': request_id,
                     'timestamp': item.get('decided_at', '')
                 }
-            _time.sleep(5)
+            _time.sleep(APPROVAL_POLL_INTERVAL_SECONDS)
 
-        # Timeout
-        print("  ⏰ Approval request timed out (5 minutes)")
+        # Timeout: expire the record (only if still pending) so the links stop working
+        print(f"  ⏰ Approval request timed out ({APPROVAL_TIMEOUT_MINUTES} minutes)")
+        try:
+            table.update_item(
+                Key={'request_id': request_id},
+                UpdateExpression='SET #s = :expired, decided_at = :ts',
+                ConditionExpression='#s = :pending',
+                ExpressionAttributeNames={'#s': 'status'},
+                ExpressionAttributeValues={
+                    ':expired': 'expired',
+                    ':pending': 'pending',
+                    ':ts': datetime.now(timezone.utc).isoformat()
+                }
+            )
+        except Exception as e:
+            if getattr(e, 'response', {}).get('Error', {}).get('Code') == 'ConditionalCheckFailedException':
+                # Decision arrived at the last moment; honor it.
+                item = table.get_item(Key={'request_id': request_id}).get('Item', {})
+                status = item.get('status', 'pending')
+                if status in ('approved', 'rejected'):
+                    return {
+                        'status': status,
+                        'action': action_name,
+                        'decided_by': 'human_operator_via_email',
+                        'request_id': request_id,
+                        'timestamp': item.get('decided_at', '')
+                    }
+            else:
+                logger.warning("Could not mark approval request %s expired: %s", request_id, e)
         return {
             'status': 'timeout',
             'action': action_name,
-            'message': 'No response received within 5 minutes. Action not executed.',
+            'message': f'No response received within {APPROVAL_TIMEOUT_MINUTES} minutes. Request expired. Action not executed.',
             'request_id': request_id
         }
 
@@ -745,6 +780,33 @@ def rebuild_index(table_name: str, index_name: str) -> Dict[str, Any]:
 
 # ===== STORED PROCEDURE FIX =====
 
+_PROC_START = re.compile(r'^(CREATE\s+OR\s+ALTER\s+PROCEDURE|CREATE\s+PROCEDURE|ALTER\s+PROCEDURE|CREATE\s+OR\s+ALTER\s+PROC|CREATE\s+PROC|ALTER\s+PROC)\b')
+_DANGEROUS_PATTERNS = [
+    (kw, re.compile(r'(?<![A-Z0-9_@#$])' + kw.replace(' ', r'\s+') + r'(?![A-Z0-9_@#$])'))
+    for kw in ['XP_CMDSHELL', 'DROP', 'TRUNCATE', 'DELETE', 'INSERT', 'UPDATE', 'ALTER LOGIN',
+               'CREATE LOGIN', 'GRANT', 'SP_CONFIGURE', 'SHUTDOWN', 'RECONFIGURE']
+]
+_UPDATE_STATISTICS = re.compile(r'\bUPDATE\s+STATISTICS\b')
+
+
+def _validate_procedure_fix(fix_sql: str):
+    """Return an error message if fix_sql is not an allowed procedure fix, else None."""
+    # Strip comments, then normalize whitespace and case once.
+    text = re.sub(r'/\*.*?\*/', ' ', fix_sql, flags=re.S)
+    text = re.sub(r'--[^\n]*', ' ', text)
+    stmt = re.sub(r'\s+', ' ', text).strip().upper()
+
+    if not _PROC_START.match(stmt):
+        return 'Only CREATE OR ALTER PROCEDURE / ALTER PROCEDURE statements are allowed'
+
+    for keyword, pattern in _DANGEROUS_PATTERNS:
+        for m in pattern.finditer(stmt):
+            # Only the exact UPDATE STATISTICS statement is exempt, and only from the UPDATE check.
+            if keyword == 'UPDATE' and _UPDATE_STATISTICS.match(stmt, m.start()):
+                continue
+            return f'Dangerous operation detected: {keyword}. Rejected.'
+    return None
+
 @tool
 def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
     """Apply an optimized stored procedure to the database. MEDIUM-RISK action requiring approval.
@@ -752,7 +814,7 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
     Accepts a CREATE OR ALTER PROCEDURE statement that replaces an existing stored procedure
     with an optimized version. The LLM generates the fix based on its diagnosis.
 
-    IMPORTANT: Only CREATE OR ALTER PROCEDURE statements are allowed. All other SQL is rejected.
+    IMPORTANT: Only CREATE OR ALTER PROCEDURE (or ALTER PROCEDURE) statements are allowed. All other SQL is rejected.
 
     Args:
         fix_sql: The full CREATE OR ALTER PROCEDURE statement
@@ -761,17 +823,9 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
     Example: CREATE OR ALTER PROCEDURE dbo.sp_SearchFlightsByRoute AS BEGIN ... END
     """
     try:
-        stmt = fix_sql.strip().upper()
-
-        if not (stmt.startswith('CREATE OR ALTER PROCEDURE') or
-                stmt.startswith('CREATE PROCEDURE') or
-                stmt.startswith('ALTER PROCEDURE')):
-            return {'status': 'error', 'error': 'Only CREATE/ALTER PROCEDURE statements are allowed'}
-
-        dangerous = ['DROP ', 'DELETE ', 'TRUNCATE ', 'INSERT ', 'UPDATE ', 'xp_cmdshell', 'SHUTDOWN']
-        for d in dangerous:
-            if d in stmt and 'UPDATE STATISTICS' not in stmt:
-                return {'status': 'error', 'error': f'Dangerous operation detected: {d.strip()}. Rejected.'}
+        check_error = _validate_procedure_fix(fix_sql)
+        if check_error:
+            return {'status': 'error', 'error': check_error}
 
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -867,8 +921,8 @@ def get_alarm_history(hours_back: int = 24) -> Dict[str, Any]:
 @tool
 def acknowledge_alarm(notes: str = "") -> Dict[str, Any]:
     """Acknowledge that the alarm is being investigated.
-    Logs the acknowledgment with timestamp for audit trail.
-    Does NOT silence the alarm — just records that an operator/agent is working on it.
+    Logs the acknowledgment with a timestamp (application log) and returns what was recorded.
+    Does NOT change the alarm state or silence the alarm. It only records that an operator/agent is working on it.
     
     Args:
         notes: Optional notes about what actions are being taken
@@ -883,19 +937,10 @@ def acknowledge_alarm(notes: str = "") -> Dict[str, Any]:
         'notes': notes or 'Alarm acknowledged. Investigation in progress.'
     }
     
-    # Log to CloudWatch as annotation
-    try:
-        cw_client = boto3.client('cloudwatch', region_name=AWS_REGION)
-        cw_client.set_alarm_state(
-            AlarmName=f'{DB_INSTANCE_ID}-cpu-alarm',
-            StateValue='OK',
-            StateReason=f'Acknowledged by Actions Agent at {timestamp}. {notes}'
-        )
-        acknowledgment['alarm_reset'] = True
-        acknowledgment['message'] = 'Alarm acknowledged and state reset to OK'
-    except Exception as e:
-        acknowledgment['alarm_reset'] = False
-        acknowledgment['message'] = f'Acknowledged but could not reset alarm state: {e}'
+    # Record only. The alarm state is NOT changed.
+    logger.info("Alarm acknowledged: %s", json.dumps(acknowledgment))
+    acknowledgment['alarm_state_changed'] = False
+    acknowledgment['message'] = 'Acknowledgment recorded in the agent log. Alarm state unchanged.'
 
     return acknowledgment
 

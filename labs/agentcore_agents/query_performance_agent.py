@@ -635,7 +635,7 @@ Available tools:
 - get_query_plan_from_cache: Get execution plan from cache
 - get_expensive_queries_from_cache: Top queries since last restart
 - suggest_indexes: Missing index recommendations with CREATE statements
-- get_index_usage_stats: Index usage statistics (identify unused indexes)
+- get_index_usage: Index usage statistics (identify unused indexes)
 
 **Alerting:**
 - send_email_notification: Send performance alerts
@@ -655,7 +655,7 @@ Available tools:
    - Explain limitation: "Query Store not enabled, showing real-time data only"
 4. **For optimization**:
    - Use suggest_indexes for missing indexes
-   - Use get_index_usage_stats to find unused indexes
+   - Use get_index_usage to find unused indexes
    - Use get_query_plan_from_cache for execution plans
 5. **ONLY send email alerts when explicitly requested in the user's prompt**
 
