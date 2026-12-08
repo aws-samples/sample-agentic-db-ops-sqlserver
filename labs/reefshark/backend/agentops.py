@@ -83,8 +83,11 @@ def alerts():
             out.append({"time": _hhmmss(r.get("decided_at") or r.get("created_at")),
                         "type": typ, "agent": agent, "msg": "[" + st + "] " + desc})
     except Exception as e:
-        out.append({"time": "", "type": "error", "agent": "System",
-                    "msg": "approval table unavailable: " + str(e)[:80]})
+        # The approval table is created in the Autonomous Remediation lab; until
+        # then there are simply no approval events to show.
+        if "ResourceNotFoundException" not in str(e):
+            out.append({"time": "", "type": "error", "agent": "System",
+                        "msg": "approval table unavailable: " + str(e)[:80]})
     return out
 
 
