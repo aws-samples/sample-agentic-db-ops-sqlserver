@@ -2,12 +2,12 @@
 set -euo pipefail
 
 ##############################################################################
-#  AWS DevOps Agent — Agent Space Setup Script
+#  AWS Ops Agent — Agent Space Setup Script
 #  Creates IAM roles, Agent Space, associates AWS account, enables Web App
 ##############################################################################
 
 echo "╔══════════════════════════════════════════════════════════════╗"
-echo "║     🚀 AWS DevOps Agent — Agent Space Setup                  ║"
+echo "║     🚀 AWS Ops Agent — Agent Space Setup                     ║"
 echo "╚══════════════════════════════════════════════════════════════╝"
 echo ""
 

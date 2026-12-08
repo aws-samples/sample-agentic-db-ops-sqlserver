@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: DevOps Agent setup for SQL Server DBOps. Provisions the query-tools
-  Lambda, pymssql layer, AgentCore MCP gateway and target, DevOps Agent
+Description: Ops Agent setup for SQL Server DBOps. Provisions the query-tools
+  Lambda, pymssql layer, AgentCore MCP gateway and target, Ops Agent
   space/service/association, and alarm-driven webhook plumbing. The investigation
   skill is uploaded separately (see the README in deployment/devops-agent). Deploy
   with `aws cloudformation package` then `deploy`; minting the webhook credentials in
@@ -29,7 +29,7 @@ Parameters:
   AgentSpaceName:
     Type: String
     Default: sql-server-dbops
-    Description: Name for the DevOps Agent Space
+    Description: Name for the Ops Agent Space
   SigningRoleName:
     Type: String
     Default: ''
@@ -254,7 +254,7 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Properties:
       Name: dbops-devops-agent-webhook
-      Description: DevOps Agent webhook credentials for alarm-triggered 
+      Description: Ops Agent webhook credentials for alarm-triggered 
         investigations
       SecretString: '{"webhookUrl":"REPLACE_AFTER_STEP_16A","webhookSecret":"REPLACE_AFTER_STEP_16A"}'
   WebhookExecutorFunction:
@@ -287,7 +287,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: dbops-demo-HighCPU
-      AlarmDescription: RDS CPU utilization high — triggers DevOps Agent 
+      AlarmDescription: RDS CPU utilization high — triggers Ops Agent 
         investigation
       Namespace: AWS/RDS
       MetricName: CPUUtilization
@@ -309,7 +309,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: dbops-demo-HighConnections
-      AlarmDescription: RDS database connections high — triggers DevOps Agent 
+      AlarmDescription: RDS database connections high — triggers Ops Agent 
         investigation
       Namespace: AWS/RDS
       MetricName: DatabaseConnections
@@ -331,7 +331,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: dbops-demo-HighReadLatency
-      AlarmDescription: RDS read latency high — triggers DevOps Agent 
+      AlarmDescription: RDS read latency high — triggers Ops Agent 
         investigation
       Namespace: AWS/RDS
       MetricName: ReadLatency
@@ -594,7 +594,7 @@ Outputs:
       - SigningRole
       - Arn
   AgentSpaceId:
-    Description: DevOps Agent Space ID
+    Description: Ops Agent Space ID
     Value:
       Fn::GetAtt:
       - AgentSpace

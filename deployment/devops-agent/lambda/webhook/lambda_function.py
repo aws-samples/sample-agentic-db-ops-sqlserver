@@ -1,8 +1,8 @@
-"""Webhook Executor Lambda — bridges CloudWatch Alarms to AWS DevOps Agent.
+"""Webhook Executor Lambda — bridges CloudWatch Alarms to AWS Ops Agent.
 
 When a CloudWatch Alarm enters ALARM state it directly invokes this Lambda.
 The function retrieves webhook credentials from Secrets Manager, constructs
-an HMAC-SHA256 signed payload, and POSTs it to the DevOps Agent webhook
+an HMAC-SHA256 signed payload, and POSTs it to the Ops Agent webhook
 endpoint to trigger an autonomous investigation.
 """
 
@@ -86,7 +86,7 @@ def lambda_handler(event, context):
         "x-amzn-event-timestamp": timestamp,
     }
 
-    print(f"Sending webhook request to DevOps Agent (payload size: {len(payload_json)})")
+    print(f"Sending webhook request to Ops Agent (payload size: {len(payload_json)})")
 
     req = urllib.request.Request(
         webhook_url,

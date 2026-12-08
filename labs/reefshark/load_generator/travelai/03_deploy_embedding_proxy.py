@@ -4,12 +4,25 @@ Deploy the Bedrock Embedding Proxy (Lambda + API Gateway).
 This creates the serverless translation layer that allows SQL Server
 to call Bedrock via CREATE EXTERNAL MODEL + AI_GENERATE_EMBEDDINGS.
 
+The API is PRIVATE: it is reachable only through an execute-api interface VPC
+endpoint (with private DNS enabled) in the RDS instance's VPC, and its resource
+policy denies every caller outside that VPC. The script exits with an error if
+that VPC endpoint does not exist; it never falls back to a public API.
+
 Usage:
     python3 03_deploy_embedding_proxy.py
+
+Environment:
+    AWS_REGION       Region to deploy to (default us-west-2)
+    DB_INSTANCE_ID   RDS instance whose VPC is allowed to call the API
+                     (default dbops-infra-sqlserver)
 """
 import boto3
 import json
 import os
+import secrets
+import string
+import sys
 import time
 import zipfile
 import tempfile
@@ -24,6 +37,30 @@ print(f"  Account: {account_id}")
 iam = boto3.client('iam')
 lam = boto3.client('lambda', region_name=region)
 apigw = boto3.client('apigateway', region_name=region)
+ec2 = boto3.client('ec2', region_name=region)
+rds = boto3.client('rds', region_name=region)
+
+# Step 0: Find the VPC and the execute-api VPC endpoint (required for a PRIVATE API)
+print("\n0. Checking VPC and execute-api VPC endpoint...")
+DB_INSTANCE_ID = os.getenv('DB_INSTANCE_ID', 'dbops-infra-sqlserver')
+vpc_id = rds.describe_db_instances(DBInstanceIdentifier=DB_INSTANCE_ID)['DBInstances'][0]['DBSubnetGroup']['VpcId']
+print(f"   RDS instance {DB_INSTANCE_ID} VPC: {vpc_id}")
+
+vpces = ec2.describe_vpc_endpoints(Filters=[
+    {'Name': 'service-name', 'Values': [f'com.amazonaws.{region}.execute-api']},
+    {'Name': 'vpc-id', 'Values': [vpc_id]},
+])['VpcEndpoints']
+vpces = [v for v in vpces if v.get('State') == 'available' and v.get('VpcEndpointType') == 'Interface']
+vpce_ids = [v['VpcEndpointId'] for v in vpces if v.get('PrivateDnsEnabled')]
+if not vpce_ids:
+    reason = ("none found" if not vpces else "found, but private DNS is not enabled")
+    print(f"\nERROR: no usable execute-api interface VPC endpoint in {vpc_id} ({reason}).", file=sys.stderr)
+    print(f"  The embedding proxy is a PRIVATE API Gateway API. It needs an interface VPC endpoint for\n"
+          f"  com.amazonaws.{region}.execute-api in {vpc_id} with private DNS enabled, and a security\n"
+          f"  group that allows inbound HTTPS (443) from the RDS instance. Create it, then re-run.\n"
+          f"  This script will not create a public (REGIONAL) API as a fallback.", file=sys.stderr)
+    sys.exit(1)
+print(f"   execute-api VPC endpoint(s): {', '.join(vpce_ids)}")
 
 def lab_role_boundary_arn():
     """Workshop permissions boundary that every lab role must carry."""
@@ -67,9 +104,10 @@ print("\n2. Creating Lambda function...")
 
 lambda_code = '''
 import json
+import os
 import boto3
 
-bedrock = boto3.client('bedrock-runtime', region_name='us-west-2')
+bedrock = boto3.client('bedrock-runtime', region_name=os.environ['AWS_REGION'])
 
 def lambda_handler(event, context):
     try:
@@ -130,16 +168,39 @@ except lam.exceptions.ResourceConflictException:
 
 time.sleep(5)
 
-# Step 3: Create API Gateway
-print("\n3. Creating API Gateway...")
-apis = apigw.get_rest_apis()['items']
-existing = [a for a in apis if a['name'] == 'bedrock-embedding-api']
+# Step 3: Create API Gateway (PRIVATE, restricted to the RDS VPC)
+print("\n3. Creating API Gateway (private)...")
+API_NAME = 'bedrock-embedding-api'
+STAGE = 'prod'
+api_policy = json.dumps({
+    "Version": "2012-10-17",
+    "Statement": [
+        {"Effect": "Allow", "Principal": "*", "Action": "execute-api:Invoke", "Resource": "execute-api:/*"},
+        {"Effect": "Deny", "Principal": "*", "Action": "execute-api:Invoke", "Resource": "execute-api:/*",
+         "Condition": {"StringNotEquals": {"aws:SourceVpc": vpc_id}}}
+    ]
+})
+
+existing = [a for p in apigw.get_paginator('get_rest_apis').paginate() for a in p['items'] if a['name'] == API_NAME]
 
 if existing:
     api_id = existing[0]['id']
     print(f"   API already exists: {api_id}")
+    ops = [{'op': 'replace', 'path': '/policy', 'value': api_policy}]
+    types = existing[0].get('endpointConfiguration', {}).get('types', [])
+    if types != ['PRIVATE']:
+        # An earlier version of this script created a public REGIONAL API; convert it.
+        ops.append({'op': 'add', 'path': '/endpointConfiguration/types/PRIVATE'})
+        for t in types:
+            ops.append({'op': 'remove', 'path': f'/endpointConfiguration/types/{t}'})
+        print(f"   Converting endpoint type {types} -> ['PRIVATE']")
+    apigw.update_rest_api(restApiId=api_id, patchOperations=ops)
 else:
-    api = apigw.create_rest_api(name='bedrock-embedding-api', endpointConfiguration={'types': ['REGIONAL']})
+    api = apigw.create_rest_api(
+        name=API_NAME,
+        endpointConfiguration={'types': ['PRIVATE'], 'vpcEndpointIds': vpce_ids},
+        policy=api_policy,
+    )
     api_id = api['id']
     print(f"   API created: {api_id}")
 
@@ -155,30 +216,39 @@ else:
     resource = apigw.create_resource(restApiId=api_id, parentId=root_id, pathPart='embed')
     resource_id = resource['id']
 
-# Create POST method
+# Create POST method. SQL Server's CREATE EXTERNAL MODEL cannot sign SigV4 requests,
+# so access control is network-level: the API is PRIVATE and its resource policy
+# denies every caller outside the RDS VPC.
+METHOD_AUTH = 'NONE'
 try:
-    apigw.put_method(restApiId=api_id, resourceId=resource_id, httpMethod='POST', authorizationType='NONE')
-except:
+    apigw.put_method(restApiId=api_id, resourceId=resource_id, httpMethod='POST', authorizationType=METHOD_AUTH)
+except apigw.exceptions.ConflictException:
     pass
 
 # Create Lambda integration
 lambda_uri = f"arn:aws:apigateway:{region}:lambda:path/2015-03-31/functions/arn:aws:lambda:{region}:{account_id}:function:{FUNCTION_NAME}/invocations"
 try:
     apigw.put_integration(restApiId=api_id, resourceId=resource_id, httpMethod='POST', type='AWS_PROXY', integrationHttpMethod='POST', uri=lambda_uri)
-except:
+except apigw.exceptions.ConflictException:
     pass
 
-# Add Lambda permission
+# Allow only this API's POST /embed to invoke the function
 try:
-    lam.add_permission(FunctionName=FUNCTION_NAME, StatementId='apigateway-invoke', Action='lambda:InvokeFunction', Principal='apigateway.amazonaws.com')
-except:
+    lam.remove_permission(FunctionName=FUNCTION_NAME, StatementId='apigateway-invoke')
+except lam.exceptions.ResourceNotFoundException:
     pass
+lam.add_permission(
+    FunctionName=FUNCTION_NAME, StatementId='apigateway-invoke', Action='lambda:InvokeFunction',
+    Principal='apigateway.amazonaws.com',
+    SourceArn=f"arn:aws:execute-api:{region}:{account_id}:{api_id}/*/POST/embed",
+)
 
-# Deploy
-apigw.create_deployment(restApiId=api_id, stageName='prod')
+# Deploy (also publishes the resource policy)
+apigw.create_deployment(restApiId=api_id, stageName=STAGE)
 
-endpoint = f"https://{api_id}.execute-api.{region}.amazonaws.com/prod/embed"
-print(f"\n   Endpoint: {endpoint}")
+# Private DNS form of the invoke URL; resolves only inside the VPC with the endpoint
+endpoint = f"https://{api_id}.execute-api.{region}.amazonaws.com/{STAGE}/embed"
+print(f"\n   Endpoint (VPC-only): {endpoint}")
 
 # Step 4: Save endpoint for SQL scripts
 env_file = '/tmp/embedding_endpoint.txt'
@@ -188,7 +258,7 @@ with open(env_file, 'w') as f:
 print(f"\n{'='*60}")
 print(f"DONE! Embedding proxy deployed.")
 print(f"Endpoint: {endpoint}")
-print(f"\nNext: python3.11 run_sql_file.py load_generator/04_register_model.sql")
+print(f"\nNext: python3.11 run_sql_file.py load_generator/travelai/04_populate_vectors.sql")
 print(f"{'='*60}")
 
 # Step 5: Register External Model in SQL Server
@@ -201,8 +271,21 @@ conn = pymssql.connect(server=creds['host'], user=creds['username'], password=cr
 conn.autocommit(True)
 cur = conn.cursor()
 
-# Create master key if not exists
-cur.execute("IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = N'##MS_DatabaseMasterKey##') CREATE MASTER KEY ENCRYPTION BY PASSWORD = N'Str0ngP@ss2026!'")
+# Create master key if not exists, with a random password that is never printed or stored.
+# SQL Server also protects the key with the service master key, so the password is not
+# needed for later use of database scoped credentials.
+def random_master_key_password():
+    symbols = '!#%^*-_'
+    chars = [secrets.choice(string.ascii_uppercase), secrets.choice(string.ascii_lowercase),
+             secrets.choice(string.digits), secrets.choice(symbols)]
+    chars += list(secrets.token_urlsafe(24))
+    secrets.SystemRandom().shuffle(chars)
+    return ''.join(chars)
+
+cur.execute(
+    "IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = N'##MS_DatabaseMasterKey##') "
+    f"CREATE MASTER KEY ENCRYPTION BY PASSWORD = N'{random_master_key_password()}'"
+)
 
 # Drop existing if re-running
 try:
@@ -244,5 +327,5 @@ print(f"\n{'='*60}")
 print(f"ALL DONE! Pipeline ready.")
 print(f"  Endpoint: {endpoint}")
 print(f"  Model: bedrock_embed")
-print(f"\nNext: python3.11 run_sql_file.py load_generator/04_populate_vectors.sql")
+print(f"\nNext: python3.11 run_sql_file.py load_generator/travelai/04_populate_vectors.sql")
 print(f"{'='*60}")

@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Simulate a blocking incident to trigger a DevOps Agent investigation (DEMO ONLY).
+  Simulate a blocking incident to trigger an Ops Agent investigation (DEMO ONLY).
 
 .DESCRIPTION
   Creates a 15-deep blocking chain and pushes connections past the alarm threshold
   so that the dbops-demo-HighConnections CloudWatch alarm trips and triggers an
-  autonomous DevOps Agent investigation via the webhook executor Lambda.
+  autonomous Ops Agent investigation via the webhook executor Lambda.
 
   Run from the Windows bastion host. Requires the TravelHub database (created by the
   workshop bootstrap) and the dbo.BlockingDemo table (run setup first — see below).
@@ -90,7 +90,7 @@ for ($i = 1; $i -le 5; $i++) { Start-Worker $paddingSql }
 Write-Host ""
 Write-Host "INCIDENT LIVE: 20 connections, 15-deep blocking chain." -ForegroundColor Green
 Write-Host "HighConnections alarm will trip in ~1-2 minutes." -ForegroundColor Green
-Write-Host "DevOps Agent will start investigation via webhook." -ForegroundColor Green
+Write-Host "Ops Agent will start investigation via webhook." -ForegroundColor Green
 Write-Host ""
 Write-Host "Hold for $DurationSeconds seconds, then sessions auto-release."
 Write-Host "Press Ctrl+C to release early."

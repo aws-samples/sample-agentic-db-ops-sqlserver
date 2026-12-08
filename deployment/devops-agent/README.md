@@ -1,7 +1,7 @@
-# AWS DevOps Agent Integration
+# AWS Ops Agent Integration
 
-Connects [AWS DevOps Agent](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html)
-to the SQL Server diagnostic tools in this repo. DevOps Agent reads CloudWatch and
+Connects [AWS Ops Agent (formerly AWS DevOps Agent)](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html)
+to the SQL Server diagnostic tools in this repo. Ops Agent reads CloudWatch and
 Database Insights on its own. For SQL-level data (blocking, Query Store, plan cache,
 indexes) it calls 13 tools hosted in a Lambda function behind an AgentCore Gateway.
 CloudWatch alarms on the RDS instance start investigations automatically.
@@ -14,7 +14,7 @@ creating the webhook credentials (console, Step 3).
 
 ```
 ┌───────────────────┐      ┌───────────────────┐      ┌───────────────────┐
-│ DevOps Agent      │─────▶│ AgentCore Gateway │─────▶│ dbops-query-tools │
+│ Ops Agent         │─────▶│ AgentCore Gateway │─────▶│ dbops-query-tools │
 │ (web app)         │      │ (MCP, SigV4 auth) │      │ Lambda            │
 └───────────────────┘      └───────────────────┘      └─────────┬─────────┘
           ▲                                                     │ T-SQL
@@ -27,7 +27,7 @@ creating the webhook credentials (console, Step 3).
 
 1. The `dbops-query-tools` Lambda runs T-SQL diagnostics against the RDS instance.
 2. AgentCore Gateway exposes those tools as an MCP server with IAM (SigV4) authentication.
-3. DevOps Agent is registered with the gateway and allowed to call all 13 tools.
+3. Ops Agent is registered with the gateway and allowed to call all 13 tools.
 4. The `sql-server-investigation` skill tells the agent which tools to use and in what order.
 5. When an alarm fires, the webhook executor Lambda sends a signed request to the Agent
    Space webhook, which starts an investigation.
@@ -44,7 +44,7 @@ the stack.
 - **`dbops-query-tools`** (Lambda in your VPC): 13 tools covering blocking chains,
   Query Store, slow queries, plan cache, and index usage and suggestions.
 - **`dbops-webhook-executor`** (Lambda, no VPC): receives a CloudWatch alarm and sends
-  an HMAC-signed request to the DevOps Agent webhook.
+  an HMAC-signed request to the Ops Agent webhook.
 - **Invoke permissions**: let the gateway call the query Lambda and the alarms call the
   webhook executor.
 
@@ -53,7 +53,7 @@ the stack.
 - **`<stack name>-signing`**: execution role for the query Lambda, the gateway's role,
   and the SigV4 signing role for the MCP service. Read access to CloudWatch,
   Database Insights, RDS, the DB secret, and SNS.
-- **`<stack name>-AgentSpace`**: assumed by DevOps Agent to read your account.
+- **`<stack name>-AgentSpace`**: assumed by Ops Agent to read your account.
 - **`<stack name>-WebappAdmin`**: used by the operator web app.
 
 ### AgentCore Gateway
@@ -61,7 +61,7 @@ the stack.
 - **`dbops-mcp-gateway`**: MCP gateway with IAM (SigV4) inbound authentication.
 - **Gateway target**: registers the query Lambda with the schemas for all 13 tools.
 
-### DevOps Agent
+### Ops Agent
 
 - **Agent Space `sql-server-dbops`** (set with the `AgentSpaceName` parameter), with
   the operator web app enabled.
@@ -219,7 +219,7 @@ aws cloudformation describe-stacks --stack-name dbops-devops-agent \
 ## Step 2: Upload the investigation skill
 
 The skill (`skills/sql-server-investigation/`) and the agent instructions (`AGENTS.md`)
-aren't part of the stack. You upload them to the Agent Space with the DevOps Agent asset
+aren't part of the stack. You upload them to the Agent Space with the Ops Agent asset
 API, so you can change them without redeploying. Set `AGENT_SPACE_ID` from the Step 1
 outputs, then:
 
@@ -252,7 +252,7 @@ To change the skill later, edit the Markdown and upload it again with
 
 The console generates the webhook URL and HMAC secret. CloudFormation can't create them.
 
-1. Open the [DevOps Agent console](https://console.aws.amazon.com/aidevops/home#/agent-spaces).
+1. Open the [Ops Agent console](https://console.aws.amazon.com/aidevops/home#/agent-spaces).
 2. Choose **sql-server-dbops**, then **Capabilities**, **Webhooks**, **Agent Space Webhook**, **Add**.
 3. Copy the **Webhook URL** and **Secret Key**.
 4. Store them in the secret the stack created:
@@ -269,7 +269,7 @@ values, alarms start investigations.
 
 ## Step 4: Verify
 
-Open the web app from the [DevOps Agent console](https://console.aws.amazon.com/aidevops/home#/agent-spaces)
+Open the web app from the [Ops Agent console](https://console.aws.amazon.com/aidevops/home#/agent-spaces)
 (choose **sql-server-dbops**), or get its URL:
 
 ```bash
@@ -312,7 +312,7 @@ Are there any blocking sessions affecting performance?
 |---|---|---|
 | `dbops-query-tools` (13) | Slow queries, blocking, Query Store, indexes, execution plans | SQL Server DMVs and Query Store |
 
-In DevOps Agent, tool names take the form `<target>___<tool>` (three underscores), for
+In Ops Agent, tool names take the form `<target>___<tool>` (three underscores), for
 example `dbops-query-tools___get_blocking_sessions`.
 
 ## Cleanup

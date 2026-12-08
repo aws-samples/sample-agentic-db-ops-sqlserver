@@ -2,7 +2,7 @@
 
 [← Back to the main README](../../README.md#demo-faresearch-api)
 
-CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver` keeps saturating whenever fare-search traffic rises. AWS DevOps Agent investigates the recurring CPU alarms, finds the release that caused them, and proposes a fix for the DBA team to apply.
+CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver` keeps saturating whenever fare-search traffic rises. AWS Ops Agent (formerly AWS DevOps Agent) investigates the recurring CPU alarms, finds the release that caused them, and proposes a fix for the DBA team to apply.
 
 | | |
 |---|---|
@@ -14,17 +14,17 @@ CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver` keeps saturati
 
 ## Architecture
 
-![Architecture diagram showing AWS DevOps Agent investigating Amazon RDS for SQL Server through Amazon Bedrock AgentCore Gateway](../images/devops-agent-architecture.png)
+![Architecture diagram showing AWS Ops Agent investigating Amazon RDS for SQL Server through Amazon Bedrock AgentCore Gateway](../images/devops-agent-architecture.png)
 
 ## 1. Investigation summary
 
-DevOps Agent reports the incident, the confirmed root cause, and the recommended mitigation. CPU jumps from about 4% to 88–95% whenever fare-search-api connections rise to 65–70. All load is CPU wait, with no blocking or I/O waits.
+Ops Agent reports the incident, the confirmed root cause, and the recommended mitigation. CPU jumps from about 4% to 88–95% whenever fare-search-api connections rise to 65–70. All load is CPU wait, with no blocking or I/O waits.
 
-![DevOps Agent investigation summary with incident, root cause, and mitigation](../images/demo/flight-lookup/01-summary.png)
+![Ops Agent investigation summary with incident, root cause, and mitigation](../images/demo/flight-lookup/01-summary.png)
 
 ## 2. Symptoms and findings
 
-CPU rises and falls with connections, and the CPU alarm fires on each peak. DevOps Agent links the recurring saturation to Release 4.13. It also notes an earlier episode caused by `UPPER()` in `usp_GetSeatMap`, and lists the facts it could not confirm.
+CPU rises and falls with connections, and the CPU alarm fires on each peak. Ops Agent links the recurring saturation to Release 4.13. It also notes an earlier episode caused by `UPPER()` in `usp_GetSeatMap`, and lists the facts it could not confirm.
 
 ![CPU and connections over time, and findings and evidence](../images/demo/flight-lookup/02-cpu-connections-and-findings.png)
 
@@ -36,7 +36,7 @@ The procedure's cached plan was created in the same second that the SQL Server A
 
 ## 4. Mitigation plan and alternatives
 
-DevOps Agent proposes Release 4.13.1 and explains why it rejected scaling up, throttling fare-search-api, and adding an index on a computed column. It also gives an emergency fallback and lists what it couldn't confirm. The plan has five phases: prepare, pre-validate, apply, post-validate, and rollback. The DBA team applies each step.
+Ops Agent proposes Release 4.13.1 and explains why it rejected scaling up, throttling fare-search-api, and adding an index on a computed column. It also gives an emergency fallback and lists what it couldn't confirm. The plan has five phases: prepare, pre-validate, apply, post-validate, and rollback. The DBA team applies each step.
 
 ![Mitigation plan for Release 4.13.1 with alternatives and phases](../images/demo/flight-lookup/04-mitigation-plan.png)
 
@@ -48,6 +48,6 @@ Deploy Release 4.13.1 as a SQL Server Agent job. `CREATE OR ALTER` keeps the `fa
 
 ## 6. Prevent it from happening again
 
-DevOps Agent writes a code change specification: keep the 4.13.1 rewrite in source control, and add a pre-release plan check that rejects index scans, leading wildcards, and functions on indexed columns. This is the second regression of this kind in two days (4.12 `UPPER()`, then 4.13 leading wildcard).
+Ops Agent writes a code change specification: keep the 4.13.1 rewrite in source control, and add a pre-release plan check that rejects index scans, leading wildcards, and functions on indexed columns. This is the second regression of this kind in two days (4.12 `UPPER()`, then 4.13 leading wildcard).
 
 ![Code change specification and key metrics: peak CPU, DB load, CPU and reads per call](../images/demo/flight-lookup/06-code-change-spec-and-kpis.png)

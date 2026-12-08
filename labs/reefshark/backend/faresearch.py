@@ -8,7 +8,7 @@ load_generator/travelhub/07_faresearch_schema.sql):
   hold     usp_HoldSeat           app FareSearchAPI            regression 4.16: NVARCHAR parameters
 
 Traffic: each scenario runs its own pool of tagged worker processes. Each worker
-connects with the scenario's application name so Database Insights and DevOps
+connects with the scenario's application name so Database Insights and Ops
 Agent attribute the load to the right app.
 
 Releases: shipping a regression or a fix creates a SQL Server Agent job named

@@ -64,7 +64,7 @@ def get_db_connection():
 
 # Define the AI model
 model = BedrockModel(
-    model_id=os.getenv('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-5-5'),
+    model_id=os.getenv('BEDROCK_MODEL_ID', 'us.anthropic.claude-opus-5'),
     region_name=AWS_REGION
 )
 

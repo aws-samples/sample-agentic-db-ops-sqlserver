@@ -2,7 +2,7 @@
 
 [← Back to the main README](../../README.md#demo-faresearch-api)
 
-Partners hold seats through the FareSearch booking API. After a release, seat holds on the RDS for SQL Server DB instance `dbops-infra-sqlserver` become thousands of times slower and start failing with deadlocks. AWS DevOps Agent investigates, finds the release that caused it, and proposes a fix for the DBA team to apply.
+Partners hold seats through the FareSearch booking API. After a release, seat holds on the RDS for SQL Server DB instance `dbops-infra-sqlserver` become thousands of times slower and start failing with deadlocks. AWS Ops Agent (formerly AWS DevOps Agent) investigates, finds the release that caused it, and proposes a fix for the DBA team to apply.
 
 | | |
 |---|---|
@@ -18,9 +18,9 @@ Partners hold seats through the FareSearch booking API. After a release, seat ho
 
 ## 1. Investigation summary
 
-DevOps Agent reports the incident, the confirmed root cause, the recommended mitigation, and the key metrics. Since 14:45 UTC, seat holds take 2.8–5.6 seconds at p50 instead of about 19 ms, and fail with SQL Server deadlock errors (1205). DB load is 21–24 average active sessions on a 4-vCPU instance. Flight search is unaffected.
+Ops Agent reports the incident, the confirmed root cause, the recommended mitigation, and the key metrics. Since 14:45 UTC, seat holds take 2.8–5.6 seconds at p50 instead of about 19 ms, and fail with SQL Server deadlock errors (1205). DB load is 21–24 average active sessions on a 4-vCPU instance. Flight search is unaffected.
 
-![DevOps Agent investigation summary with incident, root cause, and mitigation](../images/demo/seat-hold/01-summary.png)
+![Ops Agent investigation summary with incident, root cause, and mitigation](../images/demo/seat-hold/01-summary.png)
 
 ## 2. Key metrics
 
@@ -32,7 +32,7 @@ CPU stays at 23–30%, so the CPU alarm stays OK. Unlike the seat-map and flight
 
 ## 3. Findings and evidence
 
-DevOps Agent separates the root cause from the symptoms. It also recognizes the earlier flight-lookup bursts as a separate, resolved episode.
+Ops Agent separates the root cause from the symptoms. It also recognizes the earlier flight-lookup bursts as a separate, resolved episode.
 
 ![CPU and connections over time, and findings and evidence](../images/demo/seat-hold/03-findings-and-evidence.png)
 
@@ -44,7 +44,7 @@ The SQL Server Agent job `FareSearch release 4.16` ran on its one-time schedule 
 
 ## 5. Mitigation
 
-DevOps Agent proposes steps for the DBA team to run. It applies nothing itself.
+Ops Agent proposes steps for the DBA team to run. It applies nothing itself.
 
 1. Confirm the column types.
 2. Alter `usp_HoldSeat` back to `VARCHAR(8)` and `VARCHAR(4)`.

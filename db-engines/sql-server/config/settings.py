@@ -10,7 +10,7 @@ AWS_REGION = os.getenv('AWS_REGION', 'us-east-1')
 SNS_TOPIC_NAME = os.getenv('SNS_TOPIC_NAME', 'sqlserver-database-alerts')
 
 # ===== BEDROCK =====
-LLM_MODEL = os.getenv('BEDROCK_MODEL_ID', 'us.anthropic.claude-sonnet-5-5')
+LLM_MODEL = os.getenv('BEDROCK_MODEL_ID', 'us.anthropic.claude-opus-5')
 
 # ===== AGENTCORE MEMORY =====
 MEMORY_ID = os.getenv('MEMORY_ID', '')

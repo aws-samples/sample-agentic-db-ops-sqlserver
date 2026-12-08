@@ -1,7 +1,7 @@
 SET QUOTED_IDENTIFIER ON;
 GO
 -- TravelAI Database Setup: CREATE DATABASE + Schema + Indexes + Seed Data
--- Usage: python3.11 run_sql_file.py load_generator/01_create_database.sql
+-- Usage: python3.11 run_sql_file.py load_generator/travelai/01_create_database.sql
 
 IF NOT EXISTS (SELECT name FROM sys.databases WHERE name = 'TravelAI')
     CREATE DATABASE TravelAI;

@@ -10,7 +10,7 @@ Run every command in this guide from the repo root.
 
 ### Prerequisites
 
-- AWS account with Amazon Bedrock model access (Claude Sonnet)
+- AWS account with Amazon Bedrock model access (Claude Opus 5)
 - Amazon RDS for SQL Server instance (see [Infrastructure Setup](#2-infrastructure-setup) below)
 - Python 3.10+
 - [AgentCore Starter Toolkit](https://aws.github.io/bedrock-agentcore-starter-toolkit/) installed:
@@ -240,7 +240,7 @@ See [config/settings.py](../../db-engines/sql-server/config/settings.py) for the
 
 The AgentCore execution role (`templates/agentcore-role.yaml`) follows least-privilege principles:
 
-- Bedrock model invocation (Claude Sonnet)
+- Bedrock model invocation (Claude Opus 5)
 - A2A agent invocation (Supervisor → sub-agents)
 - Database Insights read access
 - CloudWatch metrics and logs read access

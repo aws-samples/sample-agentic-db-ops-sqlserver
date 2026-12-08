@@ -2,7 +2,7 @@
 
 [← Back to the main README](../../README.md#demo-faresearch-api)
 
-During a fare sale, a CloudWatch alarm fires for high CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver`. AWS DevOps Agent investigates the alarm, finds the release that caused it, and proposes a fix for the DBA team to apply.
+During a fare sale, a CloudWatch alarm fires for high CPU on the RDS for SQL Server DB instance `dbops-infra-sqlserver`. AWS Ops Agent (formerly AWS DevOps Agent) investigates the alarm, finds the release that caused it, and proposes a fix for the DBA team to apply.
 
 | | |
 |---|---|
@@ -14,13 +14,13 @@ During a fare sale, a CloudWatch alarm fires for high CPU on the RDS for SQL Ser
 
 ## Architecture
 
-![Architecture diagram showing AWS DevOps Agent investigating Amazon RDS for SQL Server through Amazon Bedrock AgentCore Gateway](../images/devops-agent-architecture.png)
+![Architecture diagram showing AWS Ops Agent investigating Amazon RDS for SQL Server through Amazon Bedrock AgentCore Gateway](../images/devops-agent-architecture.png)
 
 ## 1. Investigation summary
 
-DevOps Agent reports the incident, the confirmed root cause, the recommended mitigation, and the key metrics on one page.
+Ops Agent reports the incident, the confirmed root cause, the recommended mitigation, and the key metrics on one page.
 
-![DevOps Agent investigation summary with root cause, mitigation, and KPIs](../images/demo/seat-map/01-summary.png)
+![Ops Agent investigation summary with root cause, mitigation, and KPIs](../images/demo/seat-map/01-summary.png)
 
 ## 2. Symptoms
 
@@ -32,7 +32,7 @@ CPU climbed from about 4% to 98%, DB load reached 10.9 average active sessions o
 
 ## 3. Findings and evidence
 
-DevOps Agent separates the root cause from the plan regression it caused and from the symptoms.
+Ops Agent separates the root cause from the plan regression it caused and from the symptoms.
 
 ![Findings and evidence: root cause, cause, and symptoms](../images/demo/seat-map/04-findings-and-evidence.png)
 
@@ -46,13 +46,13 @@ A SQL Server Agent job deployed Release 4.12, which wrapped the indexed `FlightN
 
 ### Recommended fix and alternatives
 
-DevOps Agent recommends restoring a seekable predicate and explains why it rejected scaling up, throttling the API, and adding a computed column.
+Ops Agent recommends restoring a seekable predicate and explains why it rejected scaling up, throttling the API, and adding a computed column.
 
 ![Mitigation reasoning and alternatives](../images/demo/seat-map/06-mitigation-reasoning.png)
 
 ### Mitigation plan
 
-The plan has five phases: prepare, pre-validate, apply, post-validate, and rollback. DevOps Agent proposes each step, and the DBA team applies it.
+The plan has five phases: prepare, pre-validate, apply, post-validate, and rollback. Ops Agent proposes each step, and the DBA team applies it.
 
 ![Mitigation phases: prepare, pre-validate, apply, post-validate, rollback](../images/demo/seat-map/07-mitigation-phases.png)
 
@@ -70,6 +70,6 @@ Alter `usp_GetSeatMap` to compare the column directly, then recompile it.
 
 ## 6. Prevent it from happening again
 
-DevOps Agent writes a code change specification: fix the release source, and add a pre-release plan check that blocks a release when a seek turns into a scan or logical reads per call grow more than 10 times.
+Ops Agent writes a code change specification: fix the release source, and add a pre-release plan check that blocks a release when a seek turns into a scan or logical reads per call grow more than 10 times.
 
 ![Code change specification with acceptance criteria](../images/demo/seat-map/10-code-change-spec.png)

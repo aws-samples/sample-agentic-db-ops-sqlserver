@@ -75,7 +75,7 @@ def main():
         print(f"Connected! {len(tools)} tools available via Gateway.\n")
 
         model = BedrockModel(
-            model_id=os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5-5"),
+            model_id=os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5"),
             region_name=region,
             streaming=True,
         )

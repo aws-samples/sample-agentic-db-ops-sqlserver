@@ -60,7 +60,7 @@ Resources:
                   - iam:TagRole
                 Resource: '*'
               # First AgentSpace in a fresh account triggers creation of the
-              # AWS DevOps Agent service-linked role.
+              # AWS Ops Agent service-linked role.
               - Sid: CreateAIDevOpsServiceLinkedRole
                 Effect: Allow
                 Action: iam:CreateServiceLinkedRole
@@ -107,7 +107,7 @@ Resources:
                   - bedrock-agentcore:UntagResource
                   - bedrock-agentcore:ListTagsForResource
                 Resource: '*'
-              # Enumerated (no wildcards). DevOps Agent IAM actions use the
+              # Enumerated (no wildcards). Ops Agent IAM actions use the
               # `aidevops:` namespace (NOT the `devops-agent:` CLI name). Covers the
               # agent space + operator app, service registration, associations, and
               # skill / agents_md assets — create/read/update/delete/list + tagging.

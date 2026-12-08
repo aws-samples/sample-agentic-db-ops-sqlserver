@@ -37,12 +37,13 @@ cloudwatch.GetMetricData      # CPUUtilization, DatabaseConnections,
 pi.GetResourceMetrics         # db.load — Average Active Sessions (AAS)
 ```
 
-**Severity thresholds:**
+**Severity thresholds** (AAS values assume 4 vCPUs, as on `db.r7i.xlarge`; scale
+them to the instance: WARNING above the vCPU count, CRITICAL above 2x vCPUs):
 
 | Severity | Criteria |
 |----------|----------|
-| CRITICAL | CPU > 90% OR AAS > 8 OR connections near max OR FreeableMemory < 1 GB |
-| WARNING | CPU > 70% OR AAS > 4 OR memory declining OR connections > 70% of max |
+| CRITICAL | CPU > 90% OR AAS > 8 (2x vCPUs) OR connections > 90% of max OR FreeableMemory < 1 GB |
+| WARNING | CPU > 70% OR AAS > 4 (number of vCPUs) OR memory declining OR connections > 80% of max |
 | INFO | All metrics within normal ranges |
 
 ### Step 2: DIAGNOSE — Identify Bottleneck Type

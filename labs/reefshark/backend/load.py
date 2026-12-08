@@ -1,8 +1,8 @@
 """Load-generation control for the SRE console.
 
-Spawns/kills a pool of tagged worker processes (console_workload.py) that drive a
-read-only proc mix against TravelHub. Tagged so Stop only affects console load,
-not the standalone benchmark. Capped for safety on the small RDS instance.
+Spawns/kills a pool of tagged worker processes (console_workload.py) that drive the
+TravelHub proc mix (mostly reads; sp_CheckAndBookAvailability updates inventory).
+Tagged so Stop only affects console load, not the standalone benchmark. Capped for safety on the small RDS instance.
 """
 import os
 import time
@@ -16,22 +16,34 @@ MAX_WORKERS = 64
 TAG = "console_workload.py"
 
 WORKLOAD_SRC = r'''
-import pymssql, random, time, os
+import pymssql, random, time, os, datetime
 host=os.environ["DB_HOST"]; user=os.environ["DB_USER"]; password=os.environ["DB_PASS"]
 port=int(os.environ["DB_PORT"]); end_time=int(os.environ["END_TIME"])
 tmin=float(os.environ.get("THINK_MIN","0.05")); tmax=float(os.environ.get("THINK_MAX","0.2"))
-conn=pymssql.connect(server=host,user=user,password=password,port=port,database="TravelHub")
+# autocommit so sp_CheckAndBookAvailability's UPDATE does not leave an open transaction
+conn=pymssql.connect(server=host,user=user,password=password,port=port,database="TravelHub",
+                     appname="ReefShark-Console",autocommit=True)
 cur=conn.cursor()
-procs=["sp_SearchFlightsByRoute"]*6+["sp_SearchDestinationsByDescription"]
-def params(sp):
-    if sp=="sp_SearchFlightsByRoute":
-        o=random.choice(["JFK","LAX","ORD","ATL","DFW","SFO","MIA"]) ; d=random.choice(["CDG","NRT","LHR","SYD","DXB","SIN","FCO"]) ; return "'%s','%s'"%(o,d)
+procs=["sp_MatchDestinationsByPreferences","sp_SearchDestinationsByDescription",
+       "sp_FilterDestinationsAdvanced","sp_SearchFlightsByRoute","sp_CheckAndBookAvailability"]
+def get_params(sp):
+    if sp=="sp_MatchDestinationsByPreferences":
+        return (random.randint(1,1000),)
     if sp=="sp_SearchDestinationsByDescription":
-        return "'%s'"%random.choice(["beach resort","luxury spa","adventure hiking"])
-    return ""
+        return (random.choice(["beach resort","eco-friendly diving","luxury spa","adventure hiking","family snorkeling"]),)
+    if sp=="sp_FilterDestinationsAdvanced":
+        return (random.randint(50,200),random.randint(300,800),round(random.uniform(3.0,4.5),1))
+    if sp=="sp_SearchFlightsByRoute":
+        return (random.choice(["JFK","LAX","ORD","ATL","DFW","SFO","MIA"]),
+                random.choice(["CDG","NRT","LHR","SYD","DXB","SIN","FCO"]))
+    if sp=="sp_CheckAndBookAvailability":
+        d=datetime.date.today()+datetime.timedelta(days=random.randint(1,60))
+        return (random.choice(["Flight","Hotel","Activity"]),random.randint(1,5000),d.isoformat())
+    return ()
 while time.time()<end_time:
     try:
-        sp=random.choice(procs); cur.execute("EXEC %s %s"%(sp,params(sp)))
+        sp=random.choice(procs); p=get_params(sp)
+        cur.execute("EXEC %s %s"%(sp,", ".join(["%s"]*len(p))),p)
         while cur.nextset(): pass
         time.sleep(random.uniform(tmin,tmax))
     except Exception:

@@ -22,7 +22,7 @@ All configuration lives in `settings.py`. Values are read from environment varia
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BEDROCK_MODEL_ID` | `us.anthropic.claude-sonnet-5-5` | LLM model for agent reasoning |
+| `BEDROCK_MODEL_ID` | `us.anthropic.claude-opus-5` | LLM model for agent reasoning |
 
 ### AgentCore Memory
 

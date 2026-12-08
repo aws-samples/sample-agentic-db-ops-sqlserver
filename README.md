@@ -8,7 +8,7 @@
 
 ## Demo: FareSearch API
 
-FareSearch API is a sample airline booking application used in the demos. Travelers search for flights and view seat maps, and partners hold seats through a booking API. Every call runs a stored procedure against the same table, `dbo.SeatInventory` (6.2 million rows), on an RDS for SQL Server DB instance, and uses the same index, `IX_SeatInventory_Flight_Departure`. In each scenario, a release adds one T-SQL anti-pattern that turns an index seek into an index scan. DevOps Agent starts from the CloudWatch alarm, finds the release and the query that caused it, and proposes a fix for the DBA team to apply.
+FareSearch API is a sample airline booking application used in the demos. Travelers search for flights and view seat maps, and partners hold seats through a booking API. Every call runs a stored procedure against the same table, `dbo.SeatInventory` (6.2 million rows), on an RDS for SQL Server DB instance, and uses the same index, `IX_SeatInventory_Flight_Departure`. In each scenario, a release adds one T-SQL anti-pattern that turns an index seek into an index scan. AWS Ops Agent (formerly AWS DevOps Agent) starts from the CloudWatch alarm, finds the release and the query that caused it, and proposes a fix for the DBA team to apply.
 
 ![FareSearch API demo: usp_HoldSeat before and after the implicit conversion fix](documentation/images/demo/faresearch-demo-implicit-conversion.png)
 
@@ -22,7 +22,7 @@ The diagram shows the seat-hold scenario. A partner holds seat 14C on flight RA1
 
 ## How the agents investigate
 
-In each demo scenario, the agent finds the root cause by correlating several sources: Amazon CloudWatch metrics, Amazon CloudWatch Database Insights, logs, and SQL Server dynamic management views (DMVs) such as blocking sessions, Query Store, and execution plans. This sample shows two deployment options for AI agents that read these sources and report a root cause with recommended fixes: a managed option that uses AWS DevOps Agent, and a custom multi-agent system that you build and run on Amazon Bedrock AgentCore. Both options use the same SQL Server query performance tools.
+In each demo scenario, the agent finds the root cause by correlating several sources: Amazon CloudWatch metrics, Amazon CloudWatch Database Insights, logs, and SQL Server dynamic management views (DMVs) such as blocking sessions, Query Store, and execution plans. This sample shows two deployment options for AI agents that read these sources and report a root cause with recommended fixes: a managed option that uses AWS Ops Agent, and a custom multi-agent system that you build and run on Amazon Bedrock AgentCore. Both options use the same SQL Server query performance tools.
 
 In both deployment options in this repository, the SQL tools only read DMVs and Query Store and don't change your database. The only action the tools take is sending optional email notifications through Amazon Simple Notification Service (Amazon SNS).
 
@@ -30,27 +30,27 @@ In both deployment options in this repository, the SQL tools only read DMVs and 
 
 | Option | Choose this option if you want to | Deployment guide |
 |---|---|---|
-| [AWS DevOps Agent](#aws-devops-agent-for-amazon-rds-for-sql-server) | Use a managed agent that starts investigations from CloudWatch alarms or from chat | [Deploy with AWS DevOps Agent](deployment/devops-agent/README.md) |
+| [AWS Ops Agent](#aws-ops-agent-for-amazon-rds-for-sql-server) | Use a managed agent that starts investigations from CloudWatch alarms or from chat | [Deploy with AWS Ops Agent](deployment/devops-agent/README.md) |
 | [Custom multi-agent system](#custom-multi-agent-system-on-amazon-bedrock-agentcore) | Run and customize your own Strands agents on Amazon Bedrock AgentCore | [Deploy to AgentCore Runtime](deployment/agentcore/README.md) |
 
-## AWS DevOps Agent for Amazon RDS for SQL Server
+## AWS Ops Agent for Amazon RDS for SQL Server
 
-This option connects [AWS DevOps Agent](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html) to Amazon RDS for SQL Server.
+This option connects [AWS Ops Agent](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html) to Amazon RDS for SQL Server.
 
-- **Built-in telemetry** – DevOps Agent reads CloudWatch metrics, Database Insights, Amazon CloudWatch Logs, and AWS CloudTrail without additional setup.
-- **SQL Server data** – For blocking chains, Query Store, plan cache, and index usage, DevOps Agent calls custom Model Context Protocol (MCP) tools. The tools run in an AWS Lambda function behind [Amazon Bedrock AgentCore Gateway](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway.html).
+- **Built-in telemetry** – Ops Agent reads CloudWatch metrics, Database Insights, Amazon CloudWatch Logs, and AWS CloudTrail without additional setup.
+- **SQL Server data** – For blocking chains, Query Store, plan cache, and index usage, Ops Agent calls custom Model Context Protocol (MCP) tools. The tools run in an AWS Lambda function behind [Amazon Bedrock AgentCore Gateway](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway.html).
 - **Agent skill** – A skill defines the investigation steps, severity thresholds, and report format.
 - **Alarm-triggered investigations** – CloudWatch alarms on the DB instance start investigations automatically. You can also ask questions in chat.
 
-![Architecture diagram showing AWS DevOps Agent investigating Amazon RDS for SQL Server through Amazon Bedrock AgentCore Gateway](documentation/images/devops-agent-architecture.png)
+![Architecture diagram showing AWS Ops Agent investigating Amazon RDS for SQL Server through Amazon Bedrock AgentCore Gateway](documentation/images/devops-agent-architecture.png)
 
 ### How it works
 
-1. A CloudWatch alarm invokes the webhook executor Lambda function, which starts an investigation in DevOps Agent. An on-call engineer can also start an investigation by asking a question in chat.
-2. DevOps Agent loads the `sql-server-investigation` skill, which sets the investigation steps, thresholds, and report format.
-3. DevOps Agent reads CloudWatch metrics, Database Insights, CloudWatch Logs, and CloudTrail through the Agent Space IAM role.
-4. When it needs SQL Server data, DevOps Agent calls tools through AgentCore Gateway. The `dbops-query-tools` Lambda function retrieves database credentials from AWS Secrets Manager and runs T-SQL queries against the DB instance on port 1433 from a private subnet.
-5. DevOps Agent reports the root cause and recommended fixes in the DevOps Agent web app. If you connect DevOps Agent to Slack, ServiceNow, or PagerDuty, it also sends findings there. You can escalate to AWS Support from the investigation.
+1. A CloudWatch alarm invokes the webhook executor Lambda function, which starts an investigation in Ops Agent. An on-call engineer can also start an investigation by asking a question in chat.
+2. Ops Agent loads the `sql-server-investigation` skill, which sets the investigation steps, thresholds, and report format.
+3. Ops Agent reads CloudWatch metrics, Database Insights, CloudWatch Logs, and CloudTrail through the Agent Space IAM role.
+4. When it needs SQL Server data, Ops Agent calls tools through AgentCore Gateway. The `dbops-query-tools` Lambda function retrieves database credentials from AWS Secrets Manager and runs T-SQL queries against the DB instance on port 1433 from a private subnet.
+5. Ops Agent reports the root cause and recommended fixes in the Ops Agent web app. If you connect Ops Agent to Slack, ServiceNow, or PagerDuty, it also sends findings there. You can escalate to AWS Support from the investigation.
 
 ### Resources created
 
@@ -61,10 +61,10 @@ One AWS CloudFormation stack, [`dbops-devops-agent.yaml`](deployment/devops-agen
 | `dbops-query-tools` Lambda function | Runs in your VPC and provides 13 tools: 12 SQL Server diagnostic tools (blocking, slow queries, Query Store, plan cache, index usage, and index suggestions) and 1 tool that sends email notifications through Amazon SNS. |
 | `dbops-webhook-executor` Lambda function | Receives a CloudWatch alarm and sends an HMAC-signed request to the Agent Space webhook. |
 | `dbops-mcp-gateway` AgentCore gateway | Exposes the query tools as an MCP server with IAM (SigV4) authentication. |
-| Agent Space (`sql-server-dbops` by default) | The DevOps Agent workspace, with the operator web app, the AWS account association, and the MCP tool registration. |
+| Agent Space (`sql-server-dbops` by default) | The Ops Agent workspace, with the operator web app, the AWS account association, and the MCP tool registration. |
 | `dbops-devops-agent-webhook` secret | Stores the webhook URL and HMAC key. The stack creates it with placeholder values that you replace. |
 | CloudWatch alarms | Three demo alarms: `dbops-demo-HighCPU`, `dbops-demo-HighConnections`, and `dbops-demo-HighReadLatency`. |
-| IAM roles and Lambda layer | Permissions for DevOps Agent, the gateway, and the Lambda functions, and a layer with the `pymssql` SQL Server driver. |
+| IAM roles and Lambda layer | Permissions for Ops Agent, the gateway, and the Lambda functions, and a layer with the `pymssql` SQL Server driver. |
 
 You upload the [`sql-server-investigation`](deployment/devops-agent/skills/sql-server-investigation) skill and the [`AGENTS.md`](deployment/devops-agent/AGENTS.md) agent instructions to the Agent Space separately, so you can update them without redeploying the stack.
 
@@ -72,7 +72,7 @@ You upload the [`sql-server-investigation`](deployment/devops-agent/skills/sql-s
 
 **Prerequisites**
 
-- An AWS account and an AWS Region where AWS DevOps Agent is available
+- An AWS account and an AWS Region where AWS Ops Agent is available
 - AWS Command Line Interface (AWS CLI) version 2
 - `jq`, `zip`, and Python 3
 
@@ -83,12 +83,12 @@ git clone https://github.com/aws-samples/sample-agentic-db-ops-sqlserver.git
 cd sample-agentic-db-ops-sqlserver/deployment/devops-agent
 ```
 
-Then follow the [AWS DevOps Agent deployment guide](deployment/devops-agent/README.md), which walks you through these steps:
+Then follow the [AWS Ops Agent deployment guide](deployment/devops-agent/README.md), which walks you through these steps:
 
 1. Deploy the base infrastructure from [`templates/infrastructure.yaml`](templates/infrastructure.yaml). This template creates a VPC, an RDS for SQL Server DB instance, a database secret, an SNS topic, and a Windows bastion host. If you already have these resources, you can enter their values in `parameters.json` instead.
-2. Deploy the DevOps Agent stack.
+2. Deploy the Ops Agent stack.
 3. Upload the investigation skill and the agent instructions.
-4. Create the webhook credentials in the DevOps Agent console.
+4. Create the webhook credentials in the Ops Agent console.
 5. Verify the setup with an alarm-triggered investigation and a question in chat.
 
 To simulate a blocking incident, run [`run_blocking_demo.ps1`](deployment/devops-agent/run_blocking_demo.ps1) from the bastion host. The script creates a blocking chain and raises the connection count above the `dbops-demo-HighConnections` alarm threshold, which starts an investigation.
@@ -99,13 +99,13 @@ To delete the resources, see [Cleanup](deployment/devops-agent/README.md#cleanup
 
 ## Custom multi-agent system on Amazon Bedrock AgentCore
 
-The MCP tools that DevOps Agent calls come from a larger tool library in this repository. The library covers database health, query performance, security audit, data lifecycle, and orchestration. The DevOps Agent option uses the 13 query performance tools in [`query_performance_tools.py`](db-engines/sql-server/tools/query_performance_tools.py), packaged as a Lambda function behind AgentCore Gateway.
+The MCP tools that Ops Agent calls come from a larger tool library in this repository. The library covers database health, query performance, security audit, data lifecycle, and orchestration. The Ops Agent option uses the 13 query performance tools in [`query_performance_tools.py`](db-engines/sql-server/tools/query_performance_tools.py), packaged as a Lambda function behind AgentCore Gateway.
 
-You can also run the full library as a multi-agent system that you control. Five [Strands Agents](https://github.com/strands-agents/sdk-python) agents with 70 tools run on [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html), and you invoke them with the `agentcore` CLI or from your own code. Choose this option to customize agent behavior, add tools, or generate reports outside DevOps Agent. You don't need it for the DevOps Agent option. To deploy it, follow the [AgentCore deployment guide](deployment/agentcore/README.md).
+You can also run the full library as a multi-agent system that you control. Five [Strands Agents](https://github.com/strands-agents/sdk-python) agents with 70 tools run on [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html), and you invoke them with the `agentcore` CLI or from your own code. Choose this option to customize agent behavior, add tools, or generate reports outside Ops Agent. You don't need it for the Ops Agent option. To deploy it, follow the [AgentCore deployment guide](deployment/agentcore/README.md).
 
-| | AWS DevOps Agent | Custom multi-agent system |
+| | AWS Ops Agent | Custom multi-agent system |
 |---|---|---|
-| Runs the investigation | AWS DevOps Agent (managed) | Your Strands agents on AgentCore Runtime |
+| Runs the investigation | AWS Ops Agent (managed) | Your Strands agents on AgentCore Runtime |
 | Starts an investigation | CloudWatch alarm or chat in the web app | `agentcore invoke` command or the AgentCore Runtime API |
 | SQL Server tools | 13 query performance tools through AgentCore Gateway | 70 tools across 5 agents |
 | Investigation logic | Agent skill (`SKILL.md`) | Agent system prompts and the Supervisor agent |
