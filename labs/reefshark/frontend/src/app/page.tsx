@@ -369,9 +369,13 @@ export default function Home() {
         <div className="bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
           <div className="p-4 border-b border-slate-100">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Agent Kai &mdash; Travel Planner
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Meet Your Travel Planner: Agent Kai
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">Island getaways, coastal escapes, and global itineraries. Ask me anything.</p>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+              Agent Kai specializes in seamless island getaways, coastal escapes, and effortless global itineraries.
+              Whether you are chasing hidden beaches, luxury resorts, or last-minute flight deals, Kai navigates the
+              details so you can simply show up and explore.
+            </p>
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {!wizardStarted ? (
