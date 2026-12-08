@@ -92,14 +92,18 @@ def graph_search(text, top_k=5):
             _add(results, r["d"], r["dl"], points, note, r["src"])
 
     for t in travelers:
-        for r in sparql(f"""SELECT ?d ?dl ?x ?xl ?src ?ok FROM <{GRAPH}> WHERE {{
+        for r in sparql(f"""SELECT ?d ?dl ?x ?xl ?src ?ok (GROUP_CONCAT(DISTINCT ?am; separator=", ") AS ?amenities)
+              FROM <{GRAPH}> WHERE {{
               ?d (atl:offersActivity|atl:hasStay) ?x . ?x rdfs:label ?xl ; atl:sourceRecord ?src . ?d rdfs:label ?dl .
-              {{ ?x atl:suitableFor <{t}> BIND(true AS ?ok) }} UNION {{ ?x atl:notSuitableFor <{t}> BIND(false AS ?ok) }} }}"""):
+              {{ ?x atl:suitableFor <{t}> BIND(true AS ?ok) }} UNION {{ ?x atl:notSuitableFor <{t}> BIND(false AS ?ok) }}
+              OPTIONAL {{ ?x atl:amenity ?am }} }} GROUP BY ?d ?dl ?x ?xl ?src ?ok"""):
             ok = r["ok"] == "true"
             if any(f["source"] == r["src"] for f in results.get(r["d"], {}).get("facts", [])):
                 continue  # already counted as a matching activity
-            _add(results, r["d"], r["dl"], 1.0 if ok else -0.5,
-                 f"{r['xl']} is {'suitable' if ok else 'not suitable'} for {local(t)}", r["src"])
+            fact = f"{r['xl']} is {'suitable' if ok else 'not suitable'} for {local(t)}"
+            if r.get("amenities"):
+                fact += f" (amenities: {r['amenities']})"
+            _add(results, r["d"], r["dl"], 1.0 if ok else -0.5, fact, r["src"])
 
     ranked = sorted((r for r in results.values() if r["score"] > 0), key=lambda r: -r["score"])[:top_k]
     for i, r in enumerate(ranked, 1):

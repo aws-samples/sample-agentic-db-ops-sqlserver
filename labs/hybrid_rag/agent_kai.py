@@ -25,7 +25,13 @@ from common import GRAPH, REGION, local, sparql, sql
 from rank import search
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
-CITATION = re.compile(r"\[((?:Destinations|Activities|Properties)#\d+)\]")
+RECORD_ID = re.compile(r"(?:Destinations|Activities|Properties)#\d+")
+# A citation is a bracket holding one or more record IDs: [Activities#10] or [Properties#11; Properties#12]
+CITATION_GROUP = re.compile(r"\[((?:Destinations|Activities|Properties)#\d+(?:\s*[;,]\s*(?:Destinations|Activities|Properties)#\d+)*)\]")
+
+
+def citations(text):
+    return [rid for group in CITATION_GROUP.findall(text) for rid in RECORD_ID.findall(group)]
 TABLES = {
     "Destinations": ("destination_id", "name, country_code, CAST(region AS NVARCHAR(200)) AS region, climate, best_season, CAST(description AS NVARCHAR(MAX)) AS description"),
     "Activities": ("activity_id", "name, category, duration_minutes, price_usd, difficulty, CAST(tags AS NVARCHAR(400)) AS tags, CAST(description AS NVARCHAR(MAX)) AS description"),
@@ -125,6 +131,7 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
    "Snorkel trips leave daily [Activities#13]." Use only facts the tools returned.
 4. Say plainly when the data does not support part of the request (for example, no
    family-suitable stay, or a month outside the best season). Do not guess.
+5. Before you say an amenity or feature is missing, read the record with get_record.
 Answer in at most 150 words: your top two destinations with reasons, then one caveat."""
 
 agent = Agent(
@@ -143,13 +150,13 @@ def check_answer(text):
         s = sentence.strip()
         if len(s.split()) < 4 or s.endswith("?"):
             continue
-        cited = CITATION.findall(s)
+        cited = citations(s)
         for c in cited:
             if c not in EVIDENCE:
                 problems.append(f"cites {c}, which no tool returned: \"{s[:80]}\"")
         if any(n in s for n in names) and not cited:
             problems.append(f"names a destination without a citation: \"{s[:80]}\"")
-        numbers = re.findall(r"\d+(?:\.\d+)?", CITATION.sub("", s))
+        numbers = re.findall(r"\d+(?:\.\d+)?", CITATION_GROUP.sub("", s))
         if numbers and cited:
             records = " ".join(json.dumps(EVIDENCE.get(c) or _fetch(c), default=str) for c in cited if c in EVIDENCE)
             for n in numbers:
