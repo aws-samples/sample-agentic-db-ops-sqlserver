@@ -1,0 +1,15 @@
+# Multi-hop: destinations good in July that have a family-suitable stay, a rental car whose
+# class suits families, and direct July flights from London. Five relationships in one query.
+SELECT ?destination ?stay ?car ?fare ?flight
+FROM <http://atlas.example/graph/travel>
+WHERE {
+  ?d a atl:Destination ; rdfs:label ?destination ;
+     atl:goodIn/atl:includesMonth atl:July ;
+     atl:hasStay ?s .
+  ?s atl:suitableFor atl:Family ; rdfs:label ?stay .
+  ?c atl:availableIn ?d ; atl:hasVehicleClass ?vc ; rdfs:label ?car .
+  ?vc atl:suitableFor atl:Family .
+  ?r atl:toDestination ?d ; atl:fromCity/rdfs:label "London" ; atl:operatesIn atl:July ;
+     atl:cheapestFare ?fare ; atl:sourceRecord ?flight .
+}
+ORDER BY ?fare
