@@ -130,6 +130,7 @@ SCENARIOS = {
         "endpoint": "GET /api/v1/seatmap?flight=ra1042",
         "situation": "A traveler types the flight number in lowercase, for example ra1042.",
         "anti_pattern": "Function on an indexed column",
+        "change": "A release wraps the indexed column in UPPER(), and CPU crosses the 80% alarm during a fare sale.",
         "regression": {"version": "4.12", "ticket": "FS-2291", "sql": _BAD_SEATMAP},
         "fix": {"version": "4.12.1", "ticket": "FS-2291", "sql": _GOOD_SEATMAP},
     },
@@ -138,6 +139,7 @@ SCENARIOS = {
         "endpoint": "GET /api/v1/flights?flight=1042",
         "situation": "A traveler searches by flight number without the airline code, for example 1042.",
         "anti_pattern": "Leading wildcard",
+        "change": "A release matches it with LIKE '%' + @Flight, so every call scans the index.",
         "regression": {"version": "4.13", "ticket": "FS-2318", "sql": _BAD_LOOKUP},
         "fix": {"version": "4.13.1", "ticket": "FS-2318", "sql": _GOOD_LOOKUP},
     },
@@ -146,6 +148,7 @@ SCENARIOS = {
         "endpoint": "POST /api/v1/holds {flight, seat}",
         "situation": "A partner holds a seat through the booking API, for example RA1042/14C.",
         "anti_pattern": "Implicit conversion",
+        "change": "A release changes the parameters to NVARCHAR while the columns are VARCHAR, so the UPDATE scans the index and seat holds can start failing with deadlocks.",
         "regression": {"version": "4.16", "ticket": "FS-2355", "sql": _BAD_HOLD},
         "fix": {"version": "4.16.1", "ticket": "FS-2355", "sql": _GOOD_HOLD},
     },
@@ -349,7 +352,7 @@ def status():
                                 "run_time": j.get("run_time"), "message": j.get("message")}
         out.append({
             "key": key, "name": sc["name"], "proc": sc["proc"], "app": sc["app"],
-            "endpoint": sc["endpoint"], "situation": sc["situation"], "anti_pattern": sc["anti_pattern"],
+            "endpoint": sc["endpoint"], "situation": sc["situation"], "change": sc["change"], "anti_pattern": sc["anti_pattern"],
             "regression_version": sc["regression"]["version"], "fix_version": sc["fix"]["version"],
             "workers": _count(key), "release": releases.get(sc["proc"]),
             "stats": stats.get(sc["proc"]), "last_job": last_job,

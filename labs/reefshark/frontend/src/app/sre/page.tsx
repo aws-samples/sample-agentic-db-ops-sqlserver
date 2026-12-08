@@ -110,31 +110,31 @@ export default function DBOpsPage() {
           <div className="col-span-7 space-y-4">
             {/* Metrics Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-white rounded-lg border border-slate-200 p-4 text-center">
-                <Cpu className="w-4 h-4 text-orange-400 mx-auto mb-1" />
-                <p className={`text-2xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
-                <p className="text-[10px] text-slate-500">CPU</p>
+              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+                <Cpu className="w-5 h-5 text-orange-400 mx-auto mb-1" />
+                <p className={`text-3xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
+                <p className="text-xs text-slate-500">CPU</p>
               </div>
-              <div className="bg-white rounded-lg border border-slate-200 p-4 text-center">
-                <AlertTriangle className="w-4 h-4 text-red-400 mx-auto mb-1" />
-                <p className="text-2xl font-bold text-red-400">{fmt(metrics?.blocking)}</p>
-                <p className="text-[10px] text-slate-500">Blocking</p>
+              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+                <AlertTriangle className="w-5 h-5 text-red-400 mx-auto mb-1" />
+                <p className="text-3xl font-bold text-red-400">{fmt(metrics?.blocking)}</p>
+                <p className="text-xs text-slate-500">Blocking</p>
               </div>
-              <div className="bg-white rounded-lg border border-slate-200 p-4 text-center">
-                <Activity className="w-4 h-4 text-blue-400 mx-auto mb-1" />
-                <p className="text-2xl font-bold text-blue-400">{fmt(metrics?.qps)}</p>
-                <p className="text-[10px] text-slate-500">QPS</p>
+              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+                <Activity className="w-5 h-5 text-blue-400 mx-auto mb-1" />
+                <p className="text-3xl font-bold text-blue-400">{fmt(metrics?.qps)}</p>
+                <p className="text-xs text-slate-500">QPS</p>
               </div>
-              <div className="bg-white rounded-lg border border-slate-200 p-4 text-center">
-                <Zap className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
-                <p className="text-2xl font-bold text-emerald-400">
+              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+                <Zap className="w-5 h-5 text-emerald-400 mx-auto mb-1" />
+                <p className="text-3xl font-bold text-emerald-400">
                   {Array.isArray(metrics?.faresearch)
                     ? metrics.faresearch.reduce((n: number, r: any) => n + (r.workers || 0), 0)
                     : "n/a"}
                 </p>
-                <p className="text-[10px] text-slate-500">FareSearch workers</p>
+                <p className="text-xs text-slate-500">FareSearch workers</p>
                 {(metrics?.faresearch || []).map((r: any) => (
-                  <p key={r.key} className="text-[10px] font-mono text-slate-600 truncate" title={r.app}>
+                  <p key={r.key} className="text-xs font-mono text-slate-600 truncate" title={r.app}>
                     {r.proc} × {r.workers}
                   </p>
                 ))}
@@ -142,12 +142,12 @@ export default function DBOpsPage() {
             </div>
 
             {/* CPU Chart */}
-            <div className="bg-white rounded-lg border border-slate-200 p-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold text-slate-500">CPU Utilization (last 10 min)</span>
+                <span className="text-sm font-bold text-slate-600">CPU Utilization (last 10 min)</span>
                 <span className="text-xs text-slate-500">{metricsError ? "metrics unavailable" : `Peak: ${peak === null ? "n/a" : `${peak}%`}`}</span>
               </div>
-              <div className="flex items-end gap-1 h-16">
+              <div className="flex items-end gap-1 h-24">
                 {cpuData.map((v, i) => (
                   <div
                     key={i}
@@ -156,22 +156,22 @@ export default function DBOpsPage() {
                   />
                 ))}
               </div>
-              <div className="flex justify-between mt-1 text-[9px] text-slate-600">
+              <div className="flex justify-between mt-1 text-xs text-slate-600">
                 <span>-10min</span><span>-5min</span><span>Now</span>
               </div>
             </div>
 
             {/* Alerts Feed */}
-            <div className="bg-white rounded-lg border border-slate-200 p-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold text-slate-500">🔔 Real-Time Alerts</span>
-                <span className="text-[10px] text-slate-500">{alertsData.length} events</span>
+                <span className="text-sm font-bold text-slate-600">🔔 Real-Time Alerts</span>
+                <span className="text-xs text-slate-500">{alertsData.length} events</span>
               </div>
-              <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
+              <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
                 {alertsData.map((alert, idx) => (
                   <div
                     key={idx}
-                    className={`border-l-2 px-3 py-2 rounded-r-lg text-xs ${alertColor(alert.type)}`}
+                    className={`border-l-2 px-3 py-2 rounded-r-lg text-sm ${alertColor(alert.type)}`}
                   >
                     <span className="text-slate-500 font-mono mr-2">{alert.time}</span>
                     <span className="font-semibold text-slate-600 mr-1">[{alert.agent}]</span>
@@ -182,19 +182,19 @@ export default function DBOpsPage() {
             </div>
 
             {/* Remediation Trace */}
-            <div className="bg-white rounded-lg border border-slate-200 p-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
               <div className="flex items-center gap-2 mb-3">
                 <Brain className="w-4 h-4 text-purple-400" />
-                <span className="text-xs font-bold text-slate-500">Agent Remediation Trace</span>
-                <span className="ml-auto text-[10px] bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded">{remediation?.status || "monitoring"}</span>
+                <span className="text-sm font-bold text-slate-600">Agent Remediation Trace</span>
+                <span className="ml-auto text-xs bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded">{remediation?.status || "monitoring"}</span>
               </div>
               <div className="space-y-2">
                 {(remediation?.steps || []).map((step: any, idx: number) => (
                   <div key={idx} className="flex gap-3 items-start">
                     <span className="text-sm shrink-0 text-purple-400 font-bold">{idx + 1}</span>
                     <div>
-                      <span className="text-[10px] font-bold text-purple-400 uppercase">{step.step}</span>
-                      <p className="text-xs text-slate-600 mt-0.5">{step.content}</p>
+                      <span className="text-xs font-bold text-purple-400 uppercase">{step.step}</span>
+                      <p className="text-sm text-slate-600 mt-0.5">{step.content}</p>
                     </div>
                   </div>
                 ))}
@@ -203,14 +203,14 @@ export default function DBOpsPage() {
               {/* Before/After */}
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="bg-red-900/20 rounded-lg p-3 border border-red-800/30 text-center">
-                  <p className="text-[10px] text-red-400 font-bold uppercase">Peak</p>
+                  <p className="text-xs text-red-400 font-bold uppercase">Peak</p>
                   <p className="text-lg font-bold text-red-400">{remediation?.cpu_before != null ? `${remediation.cpu_before}%` : "n/a"}</p>
-                  <p className="text-[10px] text-slate-500">CPU before</p>
+                  <p className="text-xs text-slate-500">CPU before</p>
                 </div>
                 <div className="bg-emerald-900/20 rounded-lg p-3 border border-emerald-800/30 text-center">
-                  <p className="text-[10px] text-emerald-400 font-bold uppercase">Now</p>
+                  <p className="text-xs text-emerald-400 font-bold uppercase">Now</p>
                   <p className="text-lg font-bold text-emerald-400">{remediation?.cpu_after != null ? `${remediation.cpu_after}%` : "n/a"}</p>
-                  <p className="text-[10px] text-slate-500">CPU after</p>
+                  <p className="text-xs text-slate-500">CPU after</p>
                 </div>
               </div>
             </div>
