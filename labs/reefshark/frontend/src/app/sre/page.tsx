@@ -1,43 +1,18 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
 import Header from "../components/Header";
 import FareSearchPanel from "../components/FareSearchPanel";
-import {
-  Server, Cpu, Activity, AlertTriangle, CheckCircle2, Zap,
-  TrendingUp, Clock, Play, Square, Brain, Database,
-  RefreshCw, BarChart3, Shield, Flame,
-} from "lucide-react";
+import { Cpu, Activity, AlertTriangle, Zap } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
-
-const ALERTS = [
-  { time: "12:54:01", type: "warning", agent: "Health", msg: "CPU crossed 80% threshold (current: 87%)" },
-  { time: "12:54:03", type: "error", agent: "Performance", msg: "Plan regression detected on sp_SearchFlightsByRoute (query_id: 847)" },
-  { time: "12:54:05", type: "info", agent: "Performance", msg: "Root cause: Parameter sniffing — plan compiled for JFK→LHR, reused for all routes" },
-  { time: "12:54:07", type: "action", agent: "Actions", msg: "Recommending: Add OPTION(RECOMPILE) hint or force plan_id 12" },
-  { time: "12:54:08", type: "approval", agent: "Supervisor", msg: "Approved: Force plan_id 12 via sp_query_store_force_plan (low risk)" },
-  { time: "12:54:10", type: "success", agent: "Actions", msg: "Fix applied. Monitoring recovery..." },
-  { time: "12:54:15", type: "success", agent: "Health", msg: "CPU dropped to 42%. Latency recovered: 450ms → 28ms" },
-];
-
-const REMEDIATION_TRACE = [
-  { step: "Think", content: "CPU at 87% correlates with spike in sp_SearchFlightsByRoute executions. Checking Query Store for plan regression.", icon: "🧠" },
-  { step: "Act", content: "EXEC get_query_store_top_queries @hours_back=1, @metric='cpu' → Found query_id 847 with avg_cpu_ms: 340 (was 12ms yesterday)", icon: "🔧" },
-  { step: "Observe", content: "Plan compiled at 09:00 for JFK→LHR (2 rows). Now executing for all routes (avg 50K rows). Hash match spilling to TempDB.", icon: "👁️" },
-  { step: "Evaluate", content: "Confidence: 94%. Root cause confirmed: parameter sniffing. Best fix: force good plan (plan_id 12) or add recompile hint.", icon: "⚖️" },
-  { step: "Fix", content: "EXEC sp_query_store_force_plan @query_id=847, @plan_id=12 — Applied. CPU recovering.", icon: "✅" },
-];
 
 // ===== COMPONENT =====
 export default function DBOpsPage() {
   const [cpuData, setCpuData] = useState([25, 28, 30, 32, 35, 42, 55, 72, 87, 42]);
-  const [expandedAlert, setExpandedAlert] = useState<number | null>(null);
   const [metrics, setMetrics] = useState<any>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [alertsData, setAlertsData] = useState<any[]>([]);
-  const [remediation, setRemediation] = useState<any>(null);
 
   // Poll live RDS/SQL metrics every 5s.
   useEffect(() => {
@@ -54,11 +29,6 @@ export default function DBOpsPage() {
           const ra = await fetch(`${API_BASE}/api/alerts`);
           const da = await ra.json();
           if (active && Array.isArray(da?.alerts)) setAlertsData(da.alerts);
-        } catch {}
-        try {
-          const rr = await fetch(`${API_BASE}/api/remediation`);
-          const dr = await rr.json();
-          if (active) setRemediation(dr);
         } catch {}
       } catch (e: any) {
         if (active) setMetricsError(e?.message || "fetch failed");
@@ -91,131 +61,89 @@ export default function DBOpsPage() {
     }
   };
 
+  const fsWorkers = Array.isArray(metrics?.faresearch)
+    ? metrics.faresearch.reduce((n: number, r: any) => n + (r.workers || 0), 0)
+    : null;
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Header */}
       <Header />
 
-      <div className="max-w-7xl mx-auto px-6 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-          {/* LEFT: FareSearch */}
-          <div className="col-span-5 space-y-4">
-            {/* FareSearch */}
-            <FareSearchPanel />
-
+      <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
+        {/* Top: live metrics and the CPU chart side by side */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-5 grid grid-cols-2 gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+              <Cpu className="w-5 h-5 text-orange-400 mx-auto mb-1" />
+              <p className={`text-3xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
+              <p className="text-sm text-slate-500">CPU</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+              <AlertTriangle className="w-5 h-5 text-red-400 mx-auto mb-1" />
+              <p className="text-3xl font-bold text-red-400">{fmt(metrics?.blocking)}</p>
+              <p className="text-sm text-slate-500">Blocking</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+              <Activity className="w-5 h-5 text-blue-400 mx-auto mb-1" />
+              <p className="text-3xl font-bold text-blue-400">{fmt(metrics?.qps)}</p>
+              <p className="text-sm text-slate-500">QPS</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center min-w-0">
+              <Zap className="w-5 h-5 text-emerald-400 mx-auto mb-1" />
+              <p className="text-3xl font-bold text-emerald-400">{fsWorkers === null ? "n/a" : fsWorkers}</p>
+              <p className="text-sm text-slate-500">FareSearch workers</p>
+              {(metrics?.faresearch || []).map((r: any) => (
+                <p key={r.key} className="text-xs font-mono text-slate-600 truncate" title={r.app}>
+                  {r.proc} × {r.workers}
+                </p>
+              ))}
+            </div>
           </div>
 
-          {/* RIGHT: Metrics + Alerts + Remediation */}
-          <div className="col-span-7 space-y-4">
-            {/* Metrics Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-                <Cpu className="w-5 h-5 text-orange-400 mx-auto mb-1" />
-                <p className={`text-3xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
-                <p className="text-xs text-slate-500">CPU</p>
-              </div>
-              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-                <AlertTriangle className="w-5 h-5 text-red-400 mx-auto mb-1" />
-                <p className="text-3xl font-bold text-red-400">{fmt(metrics?.blocking)}</p>
-                <p className="text-xs text-slate-500">Blocking</p>
-              </div>
-              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-                <Activity className="w-5 h-5 text-blue-400 mx-auto mb-1" />
-                <p className="text-3xl font-bold text-blue-400">{fmt(metrics?.qps)}</p>
-                <p className="text-xs text-slate-500">QPS</p>
-              </div>
-              <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
-                <Zap className="w-5 h-5 text-emerald-400 mx-auto mb-1" />
-                <p className="text-3xl font-bold text-emerald-400">
-                  {Array.isArray(metrics?.faresearch)
-                    ? metrics.faresearch.reduce((n: number, r: any) => n + (r.workers || 0), 0)
-                    : "n/a"}
-                </p>
-                <p className="text-xs text-slate-500">FareSearch workers</p>
-                {(metrics?.faresearch || []).map((r: any) => (
-                  <p key={r.key} className="text-xs font-mono text-slate-600 truncate" title={r.app}>
-                    {r.proc} × {r.workers}
-                  </p>
-                ))}
-              </div>
+          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 flex flex-col">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-bold text-slate-600">CPU utilization (last 10 min)</span>
+              <span className="text-sm text-slate-500">{metricsError ? "metrics unavailable" : `Peak: ${peak === null ? "n/a" : `${peak}%`}`}</span>
             </div>
-
-            {/* CPU Chart */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-bold text-slate-600">CPU Utilization (last 10 min)</span>
-                <span className="text-xs text-slate-500">{metricsError ? "metrics unavailable" : `Peak: ${peak === null ? "n/a" : `${peak}%`}`}</span>
+            <div className="relative flex-1 min-h-[160px] flex items-end gap-1">
+              <div className="absolute inset-x-0 border-t border-dashed border-red-300" style={{ bottom: "80%" }}>
+                <span className="absolute right-0 -top-5 text-xs text-red-400">80% alarm</span>
               </div>
-              <div className="flex items-end gap-1 h-24">
-                {cpuData.map((v, i) => (
-                  <div
-                    key={i}
-                    className={`flex-1 rounded-sm transition-all ${v > 80 ? "bg-red-500" : v > 60 ? "bg-orange-500" : v > 40 ? "bg-yellow-500" : "bg-emerald-500"}`}
-                    style={{ height: `${v}%` }}
-                  />
-                ))}
-              </div>
-              <div className="flex justify-between mt-1 text-xs text-slate-600">
-                <span>-10min</span><span>-5min</span><span>Now</span>
-              </div>
+              {cpuData.map((v, i) => (
+                <div
+                  key={i}
+                  className={`flex-1 rounded-sm transition-all ${v > 80 ? "bg-red-500" : v > 60 ? "bg-orange-500" : v > 40 ? "bg-yellow-500" : "bg-emerald-500"}`}
+                  style={{ height: `${v}%` }}
+                  title={`${v}%`}
+                />
+              ))}
             </div>
-
-            {/* Alerts Feed */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm font-bold text-slate-600">🔔 Real-Time Alerts</span>
-                <span className="text-xs text-slate-500">{alertsData.length} events</span>
-              </div>
-              <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
-                {alertsData.map((alert, idx) => (
-                  <div
-                    key={idx}
-                    className={`border-l-2 px-3 py-2 rounded-r-lg text-sm ${alertColor(alert.type)}`}
-                  >
-                    <span className="text-slate-500 font-mono mr-2">{alert.time}</span>
-                    <span className="font-semibold text-slate-600 mr-1">[{alert.agent}]</span>
-                    <span className="text-slate-600">{alert.msg}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Remediation Trace */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Brain className="w-4 h-4 text-purple-400" />
-                <span className="text-sm font-bold text-slate-600">Agent Remediation Trace</span>
-                <span className="ml-auto text-xs bg-emerald-900/30 text-emerald-400 px-2 py-0.5 rounded">{remediation?.status || "monitoring"}</span>
-              </div>
-              <div className="space-y-2">
-                {(remediation?.steps || []).map((step: any, idx: number) => (
-                  <div key={idx} className="flex gap-3 items-start">
-                    <span className="text-sm shrink-0 text-purple-400 font-bold">{idx + 1}</span>
-                    <div>
-                      <span className="text-xs font-bold text-purple-400 uppercase">{step.step}</span>
-                      <p className="text-sm text-slate-600 mt-0.5">{step.content}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Before/After */}
-              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="bg-red-900/20 rounded-lg p-3 border border-red-800/30 text-center">
-                  <p className="text-xs text-red-400 font-bold uppercase">Peak</p>
-                  <p className="text-lg font-bold text-red-400">{remediation?.cpu_before != null ? `${remediation.cpu_before}%` : "n/a"}</p>
-                  <p className="text-xs text-slate-500">CPU before</p>
-                </div>
-                <div className="bg-emerald-900/20 rounded-lg p-3 border border-emerald-800/30 text-center">
-                  <p className="text-xs text-emerald-400 font-bold uppercase">Now</p>
-                  <p className="text-lg font-bold text-emerald-400">{remediation?.cpu_after != null ? `${remediation.cpu_after}%` : "n/a"}</p>
-                  <p className="text-xs text-slate-500">CPU after</p>
-                </div>
-              </div>
+            <div className="flex justify-between mt-1 text-xs text-slate-500">
+              <span>-10 min</span><span>-5 min</span><span>Now</span>
             </div>
           </div>
         </div>
+
+        {/* Middle: alerts */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-sm font-bold text-slate-600">🔔 Real-time alerts</span>
+            <span className="text-sm text-slate-500">{alertsData.length} events</span>
+          </div>
+          <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
+            {alertsData.length === 0 && <p className="text-sm text-slate-500">No alerts.</p>}
+            {alertsData.map((alert, idx) => (
+              <div key={idx} className={`border-l-2 px-3 py-2 rounded-r-lg text-sm ${alertColor(alert.type)}`}>
+                <span className="text-slate-500 font-mono mr-2">{alert.time}</span>
+                <span className="font-semibold text-slate-600 mr-1">[{alert.agent}]</span>
+                <span className="text-slate-600">{alert.msg}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom: the three FareSearch scenarios */}
+        <FareSearchPanel />
       </div>
     </div>
   );

@@ -148,7 +148,7 @@ SCENARIOS = {
         "endpoint": "POST /api/v1/holds {flight, seat}",
         "situation": "A partner holds a seat through the booking API, for example RA1042/14C.",
         "anti_pattern": "Implicit conversion",
-        "change": "A release changes the parameters to NVARCHAR while the columns are VARCHAR, so the UPDATE scans the index and seat holds can start failing with deadlocks.",
+        "change": "A release changes the parameters to NVARCHAR while the columns are VARCHAR, so the UPDATE scans the index and seat holds start failing with deadlocks.",
         "regression": {"version": "4.16", "ticket": "FS-2355", "sql": _BAD_HOLD},
         "fix": {"version": "4.16.1", "ticket": "FS-2355", "sql": _GOOD_HOLD},
     },

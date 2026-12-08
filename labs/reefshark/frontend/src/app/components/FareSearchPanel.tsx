@@ -77,7 +77,7 @@ export default function FareSearchPanel() {
           <li>Click <span className="font-semibold">Start traffic</span>.</li>
           <li>Watch reads per call and CPU climb until the 80% CPU alarm fires.</li>
           <li>Start an investigation in AWS Ops Agent and let it find the root cause.</li>
-          <li>Click <span className="font-semibold">Apply fix</span>, confirm CPU recovers, then click <span className="font-semibold">Stop</span>.</li>
+          <li>Click <span className="font-semibold">Apply fix</span> and confirm CPU recovers, then click <span className="font-semibold">Stop</span>. Seat hold has no fix button: click <span className="font-semibold">Stop</span>.</li>
         </ol>
       </div>
 
@@ -91,13 +91,14 @@ export default function FareSearchPanel() {
       {message && <div className="text-sm text-slate-700 bg-slate-100 rounded-lg p-3">{message}</div>}
       {error && <div className="text-sm text-red-700 bg-red-50 rounded-lg p-3">Status unavailable: {error}</div>}
 
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       {scenarios.map((sc) => {
         const regressed = sc.release?.Kind === "regression";
         const running = sc.workers > 0;
         return (
           <div
             key={sc.key}
-            className={`bg-white rounded-xl border p-4 space-y-3 ${running ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200"}`}
+            className={`bg-white rounded-xl border p-4 space-y-3 flex flex-col ${running ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200"}`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -119,7 +120,7 @@ export default function FareSearchPanel() {
               {sc.change && <p className="text-slate-600">{sc.change}</p>}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {[
                 ["Workers", sc.workers],
                 ["Reads/call", sc.stats?.avg_reads?.toLocaleString() ?? "n/a"],
@@ -136,7 +137,7 @@ export default function FareSearchPanel() {
             {running && regressed && (
               <div className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">
                 Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire and
-                AWS Ops Agent investigate, then click <span className="font-semibold">Apply fix {sc.fix_version}</span>.
+                AWS Ops Agent investigate, then {sc.key === "hold" ? "click Stop" : <>click <span className="font-semibold">Apply fix {sc.fix_version}</span></>}.
               </div>
             )}
             {sc.release?.Kind === "fix" && (
@@ -153,7 +154,7 @@ export default function FareSearchPanel() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 mt-auto pt-1">
               <label className="flex items-center gap-2 text-sm text-slate-600">
                 Workers
                 <input
@@ -177,6 +178,7 @@ export default function FareSearchPanel() {
               >
                 <Square className="w-4 h-4" /> Stop
               </button>
+              {sc.key !== "hold" && (
               <button
                 disabled={!!busy}
                 onClick={() => post(`${sc.key}-fix`, `${sc.key}/release`, { kind: "fix" })}
@@ -184,10 +186,12 @@ export default function FareSearchPanel() {
               >
                 <Wrench className="w-4 h-4" /> Apply fix {sc.fix_version}
               </button>
+              )}
             </div>
           </div>
         );
       })}
+      </div>
 
       {scenarios.length > 0 && (
         <button
