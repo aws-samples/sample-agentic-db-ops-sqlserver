@@ -16,7 +16,9 @@ Releases: shipping a regression or a fix creates a SQL Server Agent job named
 records the release in dbo.FareSearchReleaseLog, then starts the job. The
 investigation can then trace the plan change back to a real release job.
 """
+import logging
 import os
+import threading
 import time
 import subprocess
 
@@ -248,13 +250,33 @@ def stop(key=None):
     return {k: _count(k) for k in keys}
 
 
+log = logging.getLogger("faresearch")
+
+
 def ship(key, kind):
-    """Ship a regression or fix for a scenario as a SQL Server Agent job."""
+    """Ship a regression or fix as a SQL Server Agent job, in the background.
+
+    Creating the job can take longer than CloudFront's origin timeout when the
+    instance is CPU-saturated (exactly when a participant clicks Apply fix), so
+    the request returns at once and the status card shows the job outcome.
+    """
     sc = _scenario(key)
     if kind not in ("regression", "fix"):
         raise ValueError("kind must be 'regression' or 'fix'")
     rel = sc[kind]
     job = f"FareSearch release {rel['version']} - {sc['proc']}"
+    threading.Thread(target=_ship_job, args=(sc, kind, rel, job), daemon=True).start()
+    return {"scenario": key, "job": job, "version": rel["version"], "kind": kind, "started": True}
+
+
+def _ship_job(sc, kind, rel, job):
+    try:
+        _create_and_start_job(sc, kind, rel, job)
+    except Exception:
+        log.exception("release job %s failed to start", job)
+
+
+def _create_and_start_job(sc, kind, rel, job):
     definition = rel["sql"].replace("'", "''")
     command = (
         f"EXEC (N'{definition}');\n"
@@ -276,7 +298,6 @@ def ship(key, kind):
     finally:
         cur.close()
         conn.close()
-    return {"scenario": key, "job": job, "version": rel["version"], "kind": kind, "started": True}
 
 
 def status():
