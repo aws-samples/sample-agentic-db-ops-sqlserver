@@ -81,6 +81,11 @@ def api_metrics():
         m["load_running"] = load.running_count()
     except Exception:
         m["load_running"] = None
+    try:
+        import faresearch
+        m["faresearch"] = faresearch.running()
+    except Exception:
+        m["faresearch"] = []
     return m
 
 

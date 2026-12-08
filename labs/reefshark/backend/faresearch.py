@@ -241,6 +241,16 @@ def start(key, workers=20, think_min=0.05, think_max=0.2, duration_min=120):
             "capped_at": MAX_WORKERS_PER_SCENARIO}
 
 
+def running():
+    """FareSearch worker processes per scenario that has any running."""
+    out = []
+    for k, sc in SCENARIOS.items():
+        n = _count(k)
+        if n:
+            out.append({"key": k, "proc": sc["proc"], "app": sc["app"], "workers": n})
+    return out
+
+
 def stop(key=None):
     keys = [key] if key else list(SCENARIOS)
     for k in keys:

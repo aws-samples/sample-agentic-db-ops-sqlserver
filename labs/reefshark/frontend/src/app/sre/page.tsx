@@ -148,8 +148,17 @@ export default function DBOpsPage() {
               </div>
               <div className="bg-white rounded-lg border border-slate-200 p-4 text-center">
                 <Zap className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
-                <p className="text-2xl font-bold text-emerald-400">{fmt(metrics?.workers)}</p>
-                <p className="text-[10px] text-slate-500">Workers</p>
+                <p className="text-2xl font-bold text-emerald-400">
+                  {Array.isArray(metrics?.faresearch)
+                    ? metrics.faresearch.reduce((n: number, r: any) => n + (r.workers || 0), 0)
+                    : "n/a"}
+                </p>
+                <p className="text-[10px] text-slate-500">FareSearch workers</p>
+                {(metrics?.faresearch || []).map((r: any) => (
+                  <p key={r.key} className="text-[10px] font-mono text-slate-600 truncate" title={r.app}>
+                    {r.proc} × {r.workers}
+                  </p>
+                ))}
               </div>
             </div>
 
