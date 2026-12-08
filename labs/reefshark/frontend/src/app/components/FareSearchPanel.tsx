@@ -68,11 +68,17 @@ export default function FareSearchPanel() {
   return (
     <div className="space-y-3">
       <div className="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-lg p-3">
-        <span className="font-semibold">FareSearch API</span> runs three stored procedures against
-        <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. A recent release of each procedure
-        shipped a T-SQL anti-pattern. <span className="font-semibold">1 · Start traffic</span>, watch reads per call and
-        CPU climb past the 80% alarm, let AWS Ops Agent investigate, then
-        <span className="font-semibold"> 2 · Apply fix</span> to recover.
+        <p>
+          <span className="font-semibold">FareSearch API</span> runs three stored procedures against
+          <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. A recent release of each procedure
+          introduced a T-SQL anti-pattern. Run one scenario at a time:
+        </p>
+        <ol className="list-decimal ml-4 mt-1 space-y-0.5">
+          <li>Click <span className="font-semibold">Start traffic</span>.</li>
+          <li>Watch reads per call and CPU climb until the 80% CPU alarm fires.</li>
+          <li>Start an investigation in AWS Ops Agent and let it find the root cause.</li>
+          <li>Click <span className="font-semibold">Apply fix</span>, confirm CPU recovers, then click <span className="font-semibold">Stop</span>.</li>
+        </ol>
       </div>
 
       {!hasToken && (
@@ -110,7 +116,7 @@ export default function FareSearchPanel() {
             {sc.workers > 0 && regressed && (
               <div className="text-[10px] text-red-700 bg-red-50 rounded px-2 py-1">
                 Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire and
-                AWS Ops Agent investigate, then click <span className="font-semibold">2 · Apply fix {sc.fix_version}</span>.
+                AWS Ops Agent investigate, then click <span className="font-semibold">Apply fix {sc.fix_version}</span>.
               </div>
             )}
             {sc.release?.Kind === "fix" && (
@@ -126,9 +132,6 @@ export default function FareSearchPanel() {
                 to run the scenario again.
               </div>
             )}
-            {sc.last_job && (
-              <div className="text-[10px] text-slate-500">Last release job: {sc.last_job.job} ({sc.last_job.outcome})</div>
-            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -142,7 +145,7 @@ export default function FareSearchPanel() {
                 onClick={() => post(`${sc.key}-start`, `${sc.key}/start`, { workers: workers[sc.key] ?? 7 })}
                 className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
               >
-                <Play className="w-3 h-3" /> 1 · Start traffic
+                <Play className="w-3 h-3" /> Start traffic
               </button>
               <button
                 disabled={!!busy}
@@ -156,7 +159,7 @@ export default function FareSearchPanel() {
                 onClick={() => post(`${sc.key}-fix`, `${sc.key}/release`, { kind: "fix" })}
                 className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
               >
-                <Wrench className="w-3 h-3" /> 2 · Apply fix {sc.fix_version}
+                <Wrench className="w-3 h-3" /> Apply fix {sc.fix_version}
               </button>
             </div>
           </div>
