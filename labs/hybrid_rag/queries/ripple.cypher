@@ -11,6 +11,6 @@ RETURN b.record AS booking,
        bufferAfterDelay,
        CASE WHEN bufferAfterDelay IS NULL THEN 'arrives late'
             WHEN bufferAfterDelay < 45 THEN 'MISSED' ELSE 'ok' END AS connection,
-       h.name + ' (' + s.checkIn + ')' AS hotel,
-       tour.name + ' (' + t.date + ')' AS tour
+       h.name + ' (' + s.checkIn + ')' AS hotel, h.record AS hotelRecord,
+       tour.name + ' (' + t.date + ')' AS tour, tour.record AS tourRecord
 ORDER BY bufferAfterDelay

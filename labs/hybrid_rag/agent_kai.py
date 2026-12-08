@@ -23,11 +23,12 @@ from strands.models import BedrockModel
 
 from common import GRAPH, REGION, local, sparql, sql
 from rank import search
+from ops.disruption import assess
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
-RECORD_ID = re.compile(r"(?:Destinations|Activities|Properties|Cars|Flights)#\d+")
+RECORD_ID = re.compile(r"(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+")
 # A citation is a bracket holding one or more record IDs: [Activities#10] or [Properties#11; Properties#12]
-CITATION_GROUP = re.compile(r"\[((?:Destinations|Activities|Properties|Cars|Flights)#\d+(?:\s*[;,]\s*(?:Destinations|Activities|Properties|Cars|Flights)#\d+)*)\]")
+CITATION_GROUP = re.compile(r"\[((?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+(?:\s*[;,]\s*(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+)*)\]")
 
 
 def citations(text):
@@ -38,7 +39,11 @@ TABLES = {
     "Properties": ("property_id", "name, property_type, star_rating, nightly_price_usd, avg_review_score, CAST(amenities AS NVARCHAR(400)) AS amenities"),
     # Getting there and getting around live in the TravelHub database
     "Cars": ("CarID", "City, Company, CarType, Model, Seats, Transmission, PricePerDay", "TravelHub"),
-    "Flights": ("FlightID", "Airline, FlightNumber, OriginCity, DestCity, DepartDate, DurationMinutes, Price, CabinClass", "TravelHub"),
+    "Flights": ("FlightID", "Airline, FlightNumber, OriginCity, DestCity, DepartDate, DepartTime, ArriveTime, DurationMinutes, Price, CabinClass, SeatsAvailable", "TravelHub"),
+    # Bookings and what they hold (use case 2: disruption management)
+    "Bookings": ("BookingID", "UserID, TravelStartDate, TravelEndDate, TotalAmount, Status", "TravelHub"),
+    "Hotels": ("HotelID", "HotelName, City, StarRating, PricePerNight", "TravelHub"),
+    "TravelHub.Activities": ("ActivityID", "ActivityName, City, Price, DurationHours", "TravelHub"),
 }
 
 # Records the tools have returned in this session. Only these can be read or cited.
@@ -51,8 +56,10 @@ def _note(name, **args):
 
 def _fetch(source):
     table, key = source.split("#")
+    if table not in TABLES:
+        return None
     pk, cols, *db = TABLES[table]
-    rows = sql(f"SELECT {cols} FROM dbo.{table} WHERE {pk} = %s", (int(key),), database=db[0] if db else "TravelAI")
+    rows = sql(f"SELECT {cols} FROM dbo.{table.split('.')[-1]} WHERE {pk} = %s", (int(key),), database=db[0] if db else "TravelAI")
     return {k: (float(v) if hasattr(v, "is_finite") else v) for k, v in rows[0].items()} if rows else None
 
 
@@ -127,6 +134,22 @@ def get_record(record_id: str) -> str:
     return json.dumps(EVIDENCE[record_id], default=str)
 
 
+@tool
+def assess_flight_delay(flight_id: int, delay_minutes: int) -> str:
+    """Assess a delayed flight with the operations graph: the new arrival time, every booking on
+    the flight, which onward connections are missed (45-minute minimum connection), the hotel
+    night and tour each booking holds, the next same-airline rotation that may inherit the
+    delay, and the earliest rebooking options with seats for two. Every item has a record ID;
+    computed values (new arrival, buffers, inherited delay) are cited as Disruption#<flight_id>."""
+    _note("assess_flight_delay", flight_id=flight_id, delay_minutes=delay_minutes)
+    result = assess(int(flight_id), int(delay_minutes))
+    EVIDENCE[f"Disruption#{flight_id}"] = result
+    text = json.dumps(result, default=str)
+    for rid in RECORD_ID.findall(text):
+        EVIDENCE.setdefault(rid, None)
+    return json.dumps(result, indent=1, default=str)
+
+
 SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
 1. Call search_destinations first with the traveler's full request.
 2. For your top picks, call graph_facts, and call get_record before stating any price,
@@ -138,13 +161,18 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
 5. Before you say an amenity or feature is missing, read the record with get_record.
 6. If a graph fact marks an option "not suitable" for the traveler, name it and say why you
    ruled it out, for example an adults-only resort for a family.
-Answer in at most 170 words: your top two destinations with reasons (including how the
-traveler gets there and gets around, when they asked), then one caveat."""
+7. When a flight delay is reported, call assess_flight_delay instead of searching. Report the
+   new arrival, each booking that misses its connection with its hotel night and tour at risk,
+   the earliest rebooking with seats for it, and any knock-on rotation. Cite computed values
+   such as the new arrival or a buffer with [Disruption#<flight_id>].
+For trip requests, answer in at most 170 words: your top two destinations with reasons
+(including how the traveler gets there and gets around, when they asked), then one caveat.
+For a delay, answer in at most 250 words, one line per affected booking."""
 
 agent = Agent(
     model=BedrockModel(model_id=MODEL_ID, region_name=REGION),
     system_prompt=SYSTEM_PROMPT,
-    tools=[search_destinations, graph_facts, get_record],
+    tools=[search_destinations, graph_facts, get_record, assess_flight_delay],
     callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
 )
 
