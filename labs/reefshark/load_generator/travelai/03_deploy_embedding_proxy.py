@@ -160,11 +160,15 @@ try:
     )
     print(f"   Function created: {FUNCTION_NAME}")
 except lam.exceptions.ResourceConflictException:
+    # Re-run: each Lambda update must finish before the next one starts.
+    lam.get_waiter('function_updated_v2').wait(FunctionName=FUNCTION_NAME)
     lam.update_function_code(FunctionName=FUNCTION_NAME, ZipFile=zip_bytes)
+    lam.get_waiter('function_updated_v2').wait(FunctionName=FUNCTION_NAME)
     lam.update_function_configuration(FunctionName=FUNCTION_NAME, Handler='lambda_function.lambda_handler')
     print(f"   Function updated: {FUNCTION_NAME}")
 
-time.sleep(5)
+lam.get_waiter('function_active_v2').wait(FunctionName=FUNCTION_NAME)
+lam.get_waiter('function_updated_v2').wait(FunctionName=FUNCTION_NAME)
 
 # Step 3: Create API Gateway (PRIVATE, restricted to the RDS VPC)
 print("\n3. Creating API Gateway (private)...")
@@ -254,11 +258,25 @@ env_file = '/tmp/embedding_endpoint.txt'
 with open(env_file, 'w') as f:
     f.write(endpoint)
 
-print(f"\n{'='*60}")
-print(f"DONE! Embedding proxy deployed.")
-print(f"Endpoint: {endpoint}")
-print(f"\nNext: python3.11 run_sql_file.py load_generator/travelai/04_populate_vectors.sql")
-print(f"{'='*60}")
+print("   Embedding proxy deployed.")
+
+# Wait until the new hostname resolves in the VPC before SQL Server looks it up.
+# Windows caches a failed lookup for about 15 minutes, so an early query from
+# SQL Server would keep failing long after DNS is ready.
+import socket
+host = f"{api_id}-{vpce_ids[0]}.execute-api.{region}.amazonaws.com"
+print("\n   Waiting for the endpoint hostname to resolve in the VPC...")
+for attempt in range(60):
+    try:
+        socket.getaddrinfo(host, 443)
+        print("   Hostname resolves. Waiting 60 seconds more for DNS to settle...")
+        time.sleep(60)
+        break
+    except socket.gaierror:
+        time.sleep(10)
+else:
+    print(f"ERROR: {host} did not resolve after 10 minutes.", file=sys.stderr)
+    sys.exit(1)
 
 # Step 5: Register External Model in SQL Server
 print("\n5. Registering external model in SQL Server...")
@@ -316,10 +334,21 @@ WITH (
 """)
 print("   External model 'bedrock_embed' registered")
 
-# Test
-cur.execute("SELECT DATALENGTH(AI_GENERATE_EMBEDDINGS(N'test embedding' USE MODEL bedrock_embed))")
-row = cur.fetchone()
-print(f"   Test embedding: {row[0]} bytes")
+# Test. Retry for up to 20 minutes in case SQL Server's host cached a failed lookup.
+print("   Testing an embedding from SQL Server...")
+deadline = time.time() + 20 * 60
+while True:
+    try:
+        cur.execute("SELECT DATALENGTH(AI_GENERATE_EMBEDDINGS(N'test embedding' USE MODEL bedrock_embed))")
+        row = cur.fetchone()
+        print(f"   Test embedding: {row[0]} bytes")
+        break
+    except pymssql.Error as e:
+        if '0x80072ee7' not in str(e) or time.time() > deadline:
+            raise
+        left = int((deadline - time.time()) / 60)
+        print(f"   SQL Server cannot resolve the endpoint yet (DNS cache). Retrying in 60 seconds, up to {left} more minutes...")
+        time.sleep(60)
 conn.close()
 
 print(f"\n{'='*60}")

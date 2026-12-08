@@ -5,6 +5,12 @@ GO
 USE TravelAI;
 GO
 
+-- A table with a vector index cannot be updated. Drop it if this script is re-run;
+-- 05_create_vector_index.sql creates it again.
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Destinations_Vector')
+    DROP INDEX IX_Destinations_Vector ON Destinations;
+GO
+
 -- Embed all destinations (one line per table)
 UPDATE Destinations
 SET description_vector = AI_GENERATE_EMBEDDINGS(description USE MODEL bedrock_embed)
