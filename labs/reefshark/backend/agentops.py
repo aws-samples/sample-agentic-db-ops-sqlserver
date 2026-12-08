@@ -64,7 +64,10 @@ STATUS_MAP = {
 def alerts():
     out = []
     try:
-        series, cur = db.rds_cpu(10)
+        series = db.live_cpu_series()
+        cur = series[-1] if series else None
+        if cur is None:
+            series, cur = db.rds_cpu(10)
         if cur is not None:
             peak = max(series) if series else cur
             typ = "warning" if cur >= 80 else ("success" if cur < 50 else "info")

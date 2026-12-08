@@ -308,6 +308,13 @@ if os.path.isdir(_FRONTEND_OUT):
     app.mount("/app", StaticFiles(directory=_FRONTEND_OUT, html=True), name="ui")
 
 
+@app.on_event("startup")
+def _default_load():
+    import threading
+    import faresearch
+    threading.Thread(target=faresearch.start_default_load_on_boot, daemon=True).start()
+
+
 if __name__ == "__main__":
     import uvicorn
     # Loopback only: nginx on this host proxies /app from CloudFront to this port.

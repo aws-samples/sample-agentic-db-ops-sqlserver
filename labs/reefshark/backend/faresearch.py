@@ -275,6 +275,38 @@ def stop(key=None):
 
 log = logging.getLogger("faresearch")
 
+# One scenario runs from boot so the CPU alarm is already firing when
+# participants arrive. It starts once per boot: the marker lives in /tmp, which
+# is tmpfs and is cleared on reboot, so restarting the console service does not
+# bring the load back after a participant clicked Stop.
+DEFAULT_SCENARIO = os.getenv("FARESEARCH_DEFAULT_SCENARIO", "seatmap")
+DEFAULT_WORKERS = int(os.getenv("FARESEARCH_DEFAULT_WORKERS", "4"))
+DEFAULT_DURATION_MIN = int(os.getenv("FARESEARCH_DEFAULT_DURATION_MIN", str(72 * 60)))
+DEFAULT_MARKER = "/tmp/faresearch-default-load-started"
+
+
+def start_default_load_on_boot(wait_sec=30, give_up_sec=4 * 3600):
+    """Background thread body: wait until setup shipped the buggy release, then start load once."""
+    if not DEFAULT_SCENARIO or DEFAULT_SCENARIO == "none" or os.path.exists(DEFAULT_MARKER):
+        return
+    sc = _scenario(DEFAULT_SCENARIO)
+    deadline = time.time() + give_up_sec
+    while time.time() < deadline:
+        try:
+            rows, _ = db._run_db(
+                "SELECT TOP 1 Kind FROM dbo.FareSearchReleaseLog WHERE ProcName = %s ORDER BY LogID DESC",
+                (sc["proc"],))
+            if rows and rows[0]["Kind"] == "regression":
+                with open(DEFAULT_MARKER, "w") as f:
+                    f.write(str(int(time.time())))
+                if _count(DEFAULT_SCENARIO) == 0:
+                    start(DEFAULT_SCENARIO, workers=DEFAULT_WORKERS, duration_min=DEFAULT_DURATION_MIN)
+                    log.info("default load: started %s with %d workers", DEFAULT_SCENARIO, DEFAULT_WORKERS)
+                return
+        except Exception as e:
+            log.info("default load: waiting for TravelHub setup (%s)", e)
+        time.sleep(wait_sec)
+
 
 def ship(key, kind):
     """Ship a regression or fix as a SQL Server Agent job, in the background.
@@ -323,6 +355,37 @@ def _create_and_start_job(sc, kind, rel, job):
         conn.close()
 
 
+# Per-call numbers on the cards cover the last RECENT_SEC seconds, not the
+# lifetime of the cached plan, so they drop to "idle" soon after traffic stops.
+RECENT_SEC = 60
+_samples = {}   # proc -> list of (time, n, reads, cpu_us)
+_samples_lock = threading.Lock()
+
+
+def _recent_stats(cum):
+    now = time.time()
+    out = {}
+    with _samples_lock:
+        for proc, r in cum.items():
+            hist = _samples.setdefault(proc, [])
+            if hist and r["n"] < hist[-1][1]:
+                hist.clear()  # plan was recompiled, counters restarted
+            hist.append((now, r["n"], r["reads"], r["cpu_us"]))
+            while len(hist) > 1 and now - hist[1][0] >= RECENT_SEC:
+                hist.pop(0)
+            t0, n0, r0, c0 = hist[0]
+            calls = r["n"] - n0
+            if calls > 0:
+                out[proc] = {"execution_count": r["n"], "recent_calls": calls,
+                             "avg_reads": (r["reads"] - r0) // calls,
+                             "avg_cpu_ms": round((r["cpu_us"] - c0) / calls / 1000.0, 1),
+                             "cached_time": r["cached_time"]}
+            else:
+                out[proc] = {"execution_count": r["n"], "recent_calls": 0, "avg_reads": None,
+                             "avg_cpu_ms": None, "cached_time": r["cached_time"]}
+    return out
+
+
 def status():
     procs = [sc["proc"] for sc in SCENARIOS.values()]
     releases, stats, jobs = {}, {}, {}
@@ -334,13 +397,12 @@ def status():
             " FROM dbo.FareSearchReleaseLog) x WHERE rn = 1")
         releases = {r["ProcName"]: r for r in rows}
         rows, _ = db._run_db(
-            "SELECT OBJECT_NAME(object_id) AS ProcName, execution_count,"
-            " total_logical_reads / NULLIF(execution_count, 0) AS avg_reads,"
-            " CAST(total_worker_time / NULLIF(execution_count, 0) / 1000.0 AS DECIMAL(12,2)) AS avg_cpu_ms,"
+            "SELECT OBJECT_NAME(object_id) AS ProcName, execution_count AS n,"
+            " total_logical_reads AS reads, total_worker_time AS cpu_us,"
             " CONVERT(VARCHAR(19), cached_time, 120) AS cached_time"
             " FROM sys.dm_exec_procedure_stats WHERE database_id = DB_ID()"
             " AND OBJECT_NAME(object_id) IN (%s, %s, %s)", tuple(procs))
-        stats = {r["ProcName"]: r for r in rows}
+        stats = _recent_stats({r["ProcName"]: r for r in rows})
         rows, _ = db._run_db(
             "SELECT j.name, h.run_status, CONVERT(VARCHAR(8), h.run_date) AS run_date, h.run_time, h.message"
             " FROM msdb.dbo.sysjobs j OUTER APPLY (SELECT TOP 1 run_status, run_date, run_time, message"

@@ -76,7 +76,10 @@ export default function DBOpsPage() {
             <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
               <Cpu className="w-5 h-5 text-orange-400 mx-auto mb-1" />
               <p className={`text-3xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
-              <p className="text-sm text-slate-500">CPU</p>
+              <p className="text-sm text-slate-500">CPU (live)</p>
+              <p className="text-xs text-slate-400 mt-1" title="CloudWatch CPUUtilization, 1-minute data used by the 80% alarm">
+                CloudWatch: {metrics?.cpu?.cloudwatch != null ? `${metrics.cpu.cloudwatch}%` : "n/a"}
+              </p>
             </div>
             <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
               <AlertTriangle className="w-5 h-5 text-red-400 mx-auto mb-1" />
@@ -112,10 +115,10 @@ export default function DBOpsPage() {
 
           <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 flex flex-col">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-bold text-slate-600">CPU utilization (last 10 min)</span>
+              <span className="text-sm font-bold text-slate-600">CPU utilization (last 10 min, sampled every 5 s)</span>
               <span className="text-sm text-slate-500">{metricsError ? "metrics unavailable" : `Peak: ${peak === null ? "n/a" : `${peak}%`}`}</span>
             </div>
-            <div className="relative flex-1 min-h-[160px] flex items-end gap-1">
+            <div className="relative flex-1 min-h-[160px] flex items-end gap-px">
               <div className="absolute inset-x-0 border-t border-dashed border-red-300" style={{ bottom: "80%" }}>
                 <span className="absolute right-0 -top-5 text-xs text-red-400">80% alarm</span>
               </div>

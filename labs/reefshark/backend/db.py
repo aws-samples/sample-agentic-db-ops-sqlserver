@@ -292,29 +292,54 @@ def sql_activity():
             "SELECT COUNT(*) FROM sys.dm_exec_sessions "
             "WHERE is_user_process = 1 AND database_id = DB_ID(%s)", (TRAVELHUB_DB,))
         sessions = cur.fetchone()[0]
-        counter_sql = ("SELECT cntr_value FROM sys.dm_os_performance_counters "
-                       "WHERE counter_name = 'Batch Requests/sec'")
-        cur.execute(counter_sql); v1 = cur.fetchone()[0]; t1 = time.perf_counter()
-        time.sleep(1.0)
-        cur.execute(counter_sql); v2 = cur.fetchone()[0]; t2 = time.perf_counter()
+        counter_sql = ("SELECT (SELECT cntr_value FROM sys.dm_os_performance_counters "
+                       "WHERE counter_name = 'Batch Requests/sec'), "
+                       "(SELECT SUM(total_cpu_usage_ms) FROM sys.dm_resource_governor_resource_pools), "
+                       "(SELECT cpu_count FROM sys.dm_os_sys_info)")
+        cur.execute(counter_sql); v1, c1, ncpu = cur.fetchone(); t1 = time.perf_counter()
+        time.sleep(2.0)
+        cur.execute(counter_sql); v2, c2, _ = cur.fetchone(); t2 = time.perf_counter()
         qps = max(0, int((v2 - v1) / (t2 - t1)))
-        return {"blocking": blocking, "sessions": sessions, "qps": qps}
+        cpu = min(100.0, max(0.0, round((c2 - c1) / ((t2 - t1) * 1000.0 * ncpu) * 100.0, 1)))
+        return {"blocking": blocking, "sessions": sessions, "qps": qps, "cpu": cpu}
     finally:
         cur.close()
         conn.close()
 
 
+# Live CPU samples (SQL Server CPU from the resource pools, 2-second window),
+# kept for the last 10 minutes. CloudWatch CPUUtilization is 1-minute data that
+# arrives 1 to 2 minutes late, so it is shown separately as the alarm's view.
+LIVE_WINDOW_SEC = 600
+_live = []  # (time, cpu)
+
+
+def live_cpu_series():
+    now = time.time()
+    return [c for t, c in _live if now - t <= LIVE_WINDOW_SEC]
+
+
 def metrics():
     """Consolidated live metrics for the SRE dashboard."""
-    series, current = rds_cpu(10)
-    act = {"blocking": None, "sessions": None, "qps": None}
+    try:
+        cw_series, cw_current = rds_cpu(10)
+    except Exception:
+        cw_series, cw_current = [], None
+    act = {"blocking": None, "sessions": None, "qps": None, "cpu": None}
     try:
         act = sql_activity()
     except Exception as e:
         act["error"] = str(e)
+    now = time.time()
+    if act.get("cpu") is not None and (not _live or now - _live[-1][0] >= 4):
+        _live.append((now, act["cpu"]))
+    while _live and now - _live[0][0] > LIVE_WINDOW_SEC:
+        _live.pop(0)
+    series = live_cpu_series() or cw_series
+    current = act.get("cpu") if act.get("cpu") is not None else cw_current
     return {
         "instance": RDS_INSTANCE_ID,
-        "cpu": {"current": current, "series": series},
+        "cpu": {"current": current, "series": series, "cloudwatch": cw_current},
         "qps": act.get("qps"), "blocking": act.get("blocking"),
         "workers": act.get("sessions"), "error": act.get("error"),
     }

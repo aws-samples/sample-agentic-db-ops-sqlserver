@@ -109,8 +109,8 @@ export default function FareSearchPanel() {
             <div className="grid grid-cols-2 gap-2">
               {[
                 ["Workers", sc.workers],
-                ["Reads/call", sc.stats?.avg_reads?.toLocaleString() ?? "n/a"],
-                ["CPU ms/call", sc.stats?.avg_cpu_ms ?? "n/a"],
+                ["Reads/call (last min)", sc.stats?.avg_reads != null ? sc.stats.avg_reads.toLocaleString() : "idle"],
+                ["CPU ms/call (last min)", sc.stats?.avg_cpu_ms ?? "idle"],
                 ["App name", sc.app],
               ].map(([label, value]) => (
                 <div key={label as string} className="bg-slate-50 rounded-lg px-3 py-2 min-w-0">
