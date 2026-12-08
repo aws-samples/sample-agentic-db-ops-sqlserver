@@ -79,16 +79,28 @@ def graph_facts(destination: str) -> str:
         ?d a atl:Destination ; rdfs:label "{destination.replace('"', '')}" .
         OPTIONAL {{ ?d atl:goodIn ?s . ?s rdfs:label ?season }}
         ?d (atl:offersActivity|atl:hasStay) ?x . ?x rdfs:label ?xl ; a ?type ; atl:sourceRecord ?src .
-        OPTIONAL {{ ?x atl:suitableFor ?fit }} OPTIONAL {{ ?x atl:notSuitableFor ?unfit }} }}""")
-    facts = []
+        OPTIONAL {{ ?x atl:suitableFor ?fit }} OPTIONAL {{ ?x atl:notSuitableFor ?unfit }}
+        OPTIONAL {{ ?x atl:amenity ?amenity }} }}""")
+    merged = {}
     for r in rows:
         EVIDENCE[r["src"]] = None
-        fact = f"{r['xl']} is a {local(r['type'])}"
+        m = merged.setdefault(r["src"], {"name": r["xl"], "type": local(r["type"]), "fit": set(), "unfit": set(), "amenities": set()})
         if r.get("fit"):
-            fact += f", suitable for {local(r['fit'])}"
+            m["fit"].add(local(r["fit"]))
         if r.get("unfit"):
-            fact += f", not suitable for {local(r['unfit'])}"
-        facts.append({"fact": fact, "source": r["src"]})
+            m["unfit"].add(local(r["unfit"]))
+        if r.get("amenity"):
+            m["amenities"].add(r["amenity"])
+    facts = []
+    for src, m in merged.items():
+        fact = f"{m['name']} is a {m['type']}"
+        if m["fit"]:
+            fact += f", suitable for {', '.join(sorted(m['fit']))}"
+        if m["unfit"]:
+            fact += f", not suitable for {', '.join(sorted(m['unfit']))}"
+        if m["amenities"]:
+            fact += f"; amenities: {', '.join(sorted(m['amenities']))}"
+        facts.append({"fact": fact, "source": src})
     season = rows[0].get("season") if rows else None
     return json.dumps({"destination": destination, "best_season": season, "facts": facts}, indent=1)
 

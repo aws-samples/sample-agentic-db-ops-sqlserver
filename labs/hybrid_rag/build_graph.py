@@ -98,6 +98,8 @@ def build_instances(g):
         g.add((node, ATL.sourceRecord, Literal(f"Properties#{s['property_id']}")))
         g.add((node, ATL.inDestination, dest))
         g.add((dest, ATL.hasStay, node))
+        for amenity in sorted(amenities):
+            g.add((node, ATL.amenity, Literal(amenity)))
         if amenities & {"kids_club", "family_suites", "family_rooms"}:
             g.add((node, ATL.suitableFor, ATL.Family))
         if "adults_only" in amenities:

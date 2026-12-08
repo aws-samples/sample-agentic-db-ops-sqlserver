@@ -55,6 +55,7 @@ atl:hasFeature a owl:ObjectProperty ; rdfs:label "has feature" ; rdfs:domain atl
 atl:suitableFor a owl:ObjectProperty ; rdfs:label "suitable for" ; rdfs:range atl:TravelerType .
 atl:notSuitableFor a owl:ObjectProperty ; rdfs:label "not suitable for" ; rdfs:range atl:TravelerType .
 atl:inHemisphere a owl:DatatypeProperty ; rdfs:label "hemisphere" ; rdfs:domain atl:Destination .
+atl:amenity a owl:DatatypeProperty ; rdfs:label "amenity" ; rdfs:domain atl:Stay .
 atl:sourceRecord a owl:DatatypeProperty ; rdfs:label "TravelAI record" ;
     rdfs:comment "Table and key of the SQL Server row this node was built from, for example Activities#10" .
 
