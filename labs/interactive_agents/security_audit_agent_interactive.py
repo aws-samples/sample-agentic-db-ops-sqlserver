@@ -26,7 +26,7 @@ def get_db_connection():
             user=creds['username'],
             password=creds['password'],
             port=creds['port'],
-            database='master'
+            database=os.getenv('DB_NAME', 'TravelHub')
         )
         return conn
     except Exception as e:

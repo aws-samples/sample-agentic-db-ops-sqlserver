@@ -3,6 +3,7 @@ import os
 # ===== DATABASE =====
 DB_INSTANCE_ID = os.getenv('DB_INSTANCE_ID', 'dbops-infra-sqlserver')
 DB_SECRET_ID = os.getenv('DB_SECRET_ID', 'dbops-infra-sqlserver-secret')
+DB_NAME = os.getenv('DB_NAME', 'TravelHub')
 
 # ===== AWS =====
 AWS_REGION = os.getenv('AWS_REGION', 'us-east-1')

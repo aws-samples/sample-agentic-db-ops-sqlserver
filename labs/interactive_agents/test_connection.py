@@ -24,7 +24,7 @@ conn = pymssql.connect(
     user=creds['username'],
     password=creds['password'],
     port=creds['port'],
-    database='master'
+    database=os.getenv('DB_NAME', 'TravelHub')
 )
 
 print("4. Connection successful!")

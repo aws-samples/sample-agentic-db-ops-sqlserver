@@ -93,7 +93,7 @@ def _top_proc():
            "total_worker_time/NULLIF(execution_count,0)/1000 avg_cpu_ms "
            "FROM sys.dm_exec_procedure_stats WHERE OBJECT_NAME(object_id) LIKE 'sp_%' "
            "ORDER BY total_worker_time DESC")
-    rows, _ = db._run_db(db.TRAVELHUB_DB, sql)
+    rows, _ = db._run_db(sql, dbname=db.TRAVELHUB_DB)
     return rows[0] if rows else None
 
 

@@ -9,7 +9,7 @@ import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Dict, Any
-from config.settings import DB_INSTANCE_ID, DB_SECRET_ID, AWS_REGION, SNS_TOPIC_NAME
+from config.settings import DB_INSTANCE_ID, DB_SECRET_ID, DB_NAME, AWS_REGION, SNS_TOPIC_NAME
 
 
 def get_db_connection():
@@ -25,7 +25,7 @@ def get_db_connection():
     creds = json.loads(secret['SecretString'])
     return pymssql.connect(
         server=host, user=creds['username'],
-        password=creds['password'], port=port, database='master'
+        password=creds['password'], port=port, database=DB_NAME
     )
 
 
