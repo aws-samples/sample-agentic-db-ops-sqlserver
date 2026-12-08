@@ -280,7 +280,7 @@ log = logging.getLogger("faresearch")
 # is tmpfs and is cleared on reboot, so restarting the console service does not
 # bring the load back after a participant clicked Stop.
 DEFAULT_SCENARIO = os.getenv("FARESEARCH_DEFAULT_SCENARIO", "seatmap")
-DEFAULT_WORKERS = int(os.getenv("FARESEARCH_DEFAULT_WORKERS", "4"))
+DEFAULT_WORKERS = int(os.getenv("FARESEARCH_DEFAULT_WORKERS", "7"))
 DEFAULT_DURATION_MIN = int(os.getenv("FARESEARCH_DEFAULT_DURATION_MIN", str(72 * 60)))
 DEFAULT_MARKER = "/tmp/faresearch-default-load-started"
 
