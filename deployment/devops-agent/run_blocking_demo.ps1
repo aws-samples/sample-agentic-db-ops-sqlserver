@@ -7,8 +7,9 @@
   so that the dbops-demo-HighConnections CloudWatch alarm trips and triggers an
   autonomous DevOps Agent investigation via the webhook executor Lambda.
 
-  Run from the Windows bastion host. Requires the loadtest database and dbo.Orders
-  table (run setup first — see below).
+  Run from the Windows bastion host. Requires the TravelHub database (created by the
+  workshop bootstrap) and the dbo.BlockingDemo table (run setup first — see below).
+  The demo locks only dbo.BlockingDemo, so TravelHub application tables are not touched.
 
   Prerequisites — set these environment variables:
     $env:RDS_ENDPOINT   = "<your-rds-endpoint>"
@@ -17,13 +18,11 @@
 
   Setup (run once):
     Invoke-Sqlcmd -ServerInstance $env:RDS_ENDPOINT -Username $env:DB_USER -Password $env:DB_PASSWORD `
-      -Database master -TrustServerCertificate -Query "IF DB_ID('loadtest') IS NULL CREATE DATABASE loadtest;"
-    Invoke-Sqlcmd -ServerInstance $env:RDS_ENDPOINT -Username $env:DB_USER -Password $env:DB_PASSWORD `
-      -Database loadtest -TrustServerCertificate -Query @"
-        IF OBJECT_ID('dbo.Orders','U') IS NULL
+      -Database TravelHub -TrustServerCertificate -Query @"
+        IF OBJECT_ID('dbo.BlockingDemo','U') IS NULL
         BEGIN
-            CREATE TABLE dbo.Orders (OrderID INT PRIMARY KEY, Status NVARCHAR(50), Amount DECIMAL(10,2), CreatedAt DATETIME2 DEFAULT SYSUTCDATETIME());
-            INSERT INTO dbo.Orders (OrderID, Status, Amount) SELECT TOP 1000 ROW_NUMBER() OVER (ORDER BY a.object_id), 'OPEN', CAST(RAND(CHECKSUM(NEWID())) * 1000 AS DECIMAL(10,2)) FROM sys.all_objects a CROSS JOIN sys.all_objects b;
+            CREATE TABLE dbo.BlockingDemo (OrderID INT PRIMARY KEY, Status NVARCHAR(50), Amount DECIMAL(10,2), CreatedAt DATETIME2 DEFAULT SYSUTCDATETIME());
+            INSERT INTO dbo.BlockingDemo (OrderID, Status, Amount) SELECT TOP 1000 ROW_NUMBER() OVER (ORDER BY a.object_id), 'OPEN', CAST(RAND(CHECKSUM(NEWID())) * 1000 AS DECIMAL(10,2)) FROM sys.all_objects a CROSS JOIN sys.all_objects b;
         END
 "@
 
@@ -48,13 +47,13 @@ $server   = $env:RDS_ENDPOINT
 $user     = $env:DB_USER
 $password = $env:DB_PASSWORD
 
-$connStr = "Server=$server;Database=loadtest;User Id=$user;Password=$password;TrustServerCertificate=True;Connect Timeout=30"
+$connStr = "Server=$server;Database=TravelHub;User Id=$user;Password=$password;TrustServerCertificate=True;Connect Timeout=30"
 
 $holdSeconds = $DurationSeconds + 60
 $hms = '{0:00}:{1:00}:{2:00}' -f [int]($holdSeconds/3600), [int](($holdSeconds%3600)/60), [int]($holdSeconds%60)
 
-$headSql    = "BEGIN TRAN; UPDATE dbo.Orders SET Status = 'PROCESSING' WHERE OrderID = 1; WAITFOR DELAY '$hms'; COMMIT;"
-$waiterSql  = "UPDATE dbo.Orders SET Amount = Amount + 1 WHERE OrderID = 1;"
+$headSql    = "BEGIN TRAN; UPDATE dbo.BlockingDemo SET Status = 'PROCESSING' WHERE OrderID = 1; WAITFOR DELAY '$hms'; COMMIT;"
+$waiterSql  = "UPDATE dbo.BlockingDemo SET Amount = Amount + 1 WHERE OrderID = 1;"
 $paddingSql = "WAITFOR DELAY '$hms';"
 
 $pool = [runspacefactory]::CreateRunspacePool(1, 25)

@@ -1052,7 +1052,7 @@ def verify_plan_changed(object_name: str = None,
     inferring it from CPU movement. Works for stored procedures, triggers, views, functions, and
     for ad-hoc SQL via query_fragment.
 
-    Provide object_name (e.g. "sp_MonthlyOrderReport", "dbo.MyView") OR query_fragment.
+    Provide object_name (e.g. "sp_SearchFlightsByRoute", "dbo.MyView") OR query_fragment.
 
     Plan age is computed server-side with DATEDIFF against GETDATE(), so no timezone conversion
     is involved. A plan younger than within_minutes was compiled after your change.
@@ -1066,7 +1066,7 @@ def verify_plan_changed(object_name: str = None,
     than concluding the plan did not change.
 
     Args:
-        object_name: Object to inspect, e.g. "sp_MonthlyOrderReport" or "dbo.sp_MonthlyOrderReport"
+        object_name: Object to inspect, e.g. "sp_SearchFlightsByRoute" or "dbo.sp_SearchFlightsByRoute"
         query_fragment: SQL text fragment, for ad-hoc statements with no owning object
         within_minutes: A plan compiled this recently counts as new (default 10)
         baseline_plan_hash: query_plan_hash captured before the change; if it differs now,

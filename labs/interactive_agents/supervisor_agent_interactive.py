@@ -211,7 +211,7 @@ def invoke_schema_analysis(table_name: str) -> Dict[str, Any]:
     cardinality estimate instead of an index.
 
     Args:
-        table_name: table to inspect, e.g. "Orders"
+        table_name: table to inspect, e.g. "Flights"
     """
     prompt = f"""PHASE 3. Return raw tool output only, for table '{table_name}':
     1. get_table_schema('{table_name}')
@@ -349,7 +349,7 @@ def invoke_plan_change_check(object_name: str = None,
     Verdicts: PLAN_CHANGED / PLAN_UNCHANGED / NO_DATA.
 
     Args:
-        object_name: Any object, e.g. "sp_MonthlyOrderReport", "dbo.SomeView"
+        object_name: Any object, e.g. "sp_SearchFlightsByRoute", "dbo.SomeView"
         query_fragment: For ad-hoc SQL with no owning object
         within_minutes: A plan compiled this recently counts as new (default 10)
         baseline_plan_hash: query_plan_hash captured before the change, if you have it
@@ -462,7 +462,7 @@ def invoke_actions_agent(action_request: str) -> Dict[str, Any]:
     - "Create index: <the exact CREATE INDEX statement from suggest_indexes for the offending query>"
     - "Update statistics on <table> table"
     - "Rebuild index <index name> on <table>"
-    - "Recompile dbo.sp_MonthlyOrderReport"
+    - "Recompile dbo.sp_SearchFlightsByRoute"
 
     Examples of BAD requests (do NOT do this):
     - "Fix all the slow queries" (too broad)
@@ -751,7 +751,7 @@ FOLLOW-UP QUERIES:
 If the phased tools (invoke_wait_analysis, invoke_plan_analysis, invoke_schema_analysis) do
 not cover what you need, use invoke_custom_agent_query(agent_name, question) for targeted
 follow-ups to any agent. Examples:
-  - invoke_custom_agent_query("query_performance_agent", "Analyze sp_ProductSalesReport - check missing indexes")
+  - invoke_custom_agent_query("query_performance_agent", "Analyze sp_FilterDestinationsAdvanced - check missing indexes")
   - invoke_custom_agent_query("database_health_agent", "What are the top wait events in the last 5 minutes?")
 
 ADDITIONAL SAFETY RULES:

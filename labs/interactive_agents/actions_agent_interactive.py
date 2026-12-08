@@ -322,7 +322,7 @@ def create_index(create_index_statement: str, reason: str = "") -> Dict[str, Any
         create_index_statement: The CREATE INDEX SQL statement
         reason: Why this index is needed (for audit trail)
     
-    Example: CREATE NONCLUSTERED INDEX IX_Orders_ShippingState ON Orders(ShippingState) INCLUDE (OrderID, TotalAmount)
+    Example: CREATE NONCLUSTERED INDEX IX_Flights_Origin_Dest_Date ON dbo.Flights(Origin, Destination, DepartDate) INCLUDE (Price, SeatsAvailable)
     """
     try:
         # Validate it's a CREATE INDEX statement
@@ -409,7 +409,7 @@ def recompile_object(object_name: str) -> Dict[str, Any]:
     reports a timeout rather than hanging.
 
     Args:
-        object_name: Object to recompile, e.g. "sp_MonthlyOrderReport" or "dbo.sp_MonthlyOrderReport"
+        object_name: Object to recompile, e.g. "sp_SearchFlightsByRoute" or "dbo.sp_SearchFlightsByRoute"
     """
     import re
     target = (object_name or '').strip()
@@ -758,7 +758,7 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
         fix_sql: The full CREATE OR ALTER PROCEDURE statement
         reason: Why this fix is being applied (for audit trail)
 
-    Example: CREATE OR ALTER PROCEDURE dbo.sp_MonthlyOrderReport AS BEGIN ... END
+    Example: CREATE OR ALTER PROCEDURE dbo.sp_SearchFlightsByRoute AS BEGIN ... END
     """
     try:
         stmt = fix_sql.strip().upper()
