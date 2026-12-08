@@ -46,7 +46,10 @@ def link_concepts(text):
 
 
 def _add(results, dest, label, points, fact, source):
-    r = results.setdefault(dest, {"destination": label, "score": 0.0, "facts": []})
+    r = results.setdefault(dest, {"destination": label, "score": 0.0, "facts": [], "_seen": set()})
+    if (fact, source) in r["_seen"]:
+        return
+    r["_seen"].add((fact, source))
     r["score"] += points
     r["facts"].append({"fact": fact, "source": source})
 
@@ -56,10 +59,14 @@ def graph_search(text, top_k=5):
     results = {}
 
     for month in concepts.get("month", []):
-        for r in sparql(f"""SELECT ?d ?dl ?sl ?src FROM <{GRAPH}> WHERE {{
-              ?d atl:goodIn ?s . ?s atl:includesMonth <{month}> ; rdfs:label ?sl .
-              ?d rdfs:label ?dl ; atl:sourceRecord ?src }}"""):
-            _add(results, r["d"], r["dl"], 1.0, f"best in {local(month)}: {r['sl']}", r["src"])
+        # Every destination is checked: a month outside its best season counts against it.
+        for r in sparql(f"""SELECT ?d ?dl ?sl ?src ?inSeason FROM <{GRAPH}> WHERE {{
+              ?d atl:goodIn ?s . ?s rdfs:label ?sl . ?d rdfs:label ?dl ; atl:sourceRecord ?src .
+              BIND(EXISTS {{ ?s atl:includesMonth <{month}> }} AS ?inSeason) }}"""):
+            if r["inSeason"] == "true":
+                _add(results, r["d"], r["dl"], 1.0, f"best in {local(month)}: {r['sl']}", r["src"])
+            else:
+                _add(results, r["d"], r["dl"], -1.0, f"{local(month)} is outside its best season, {r['sl']}", r["src"])
 
     for feature in concepts.get("feature", []):
         for r in sparql(f"""SELECT ?d ?dl ?src FROM <{GRAPH}> WHERE {{
@@ -89,12 +96,15 @@ def graph_search(text, top_k=5):
               ?d (atl:offersActivity|atl:hasStay) ?x . ?x rdfs:label ?xl ; atl:sourceRecord ?src . ?d rdfs:label ?dl .
               {{ ?x atl:suitableFor <{t}> BIND(true AS ?ok) }} UNION {{ ?x atl:notSuitableFor <{t}> BIND(false AS ?ok) }} }}"""):
             ok = r["ok"] == "true"
+            if any(f["source"] == r["src"] for f in results.get(r["d"], {}).get("facts", [])):
+                continue  # already counted as a matching activity
             _add(results, r["d"], r["dl"], 1.0 if ok else -0.5,
                  f"{r['xl']} is {'suitable' if ok else 'not suitable'} for {local(t)}", r["src"])
 
-    ranked = sorted(results.values(), key=lambda r: -r["score"])[:top_k]
+    ranked = sorted((r for r in results.values() if r["score"] > 0), key=lambda r: -r["score"])[:top_k]
     for i, r in enumerate(ranked, 1):
         r["rank"] = i
+        r.pop("_seen", None)
     return concepts, ranked
 
 
