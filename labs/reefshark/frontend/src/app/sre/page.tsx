@@ -124,8 +124,9 @@ export default function DBOpsPage() {
           </div>
         </div>
 
-        {/* Middle: alerts */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
+        {/* Middle: alerts, with how to run the scenarios on the side */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-slate-600">🔔 Real-time alerts</span>
             <span className="text-sm text-slate-500">{alertsData.length} events</span>
@@ -140,6 +141,20 @@ export default function DBOpsPage() {
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
+          <p className="font-bold text-slate-600 mb-1">How to run a scenario</p>
+          <p className="text-slate-500 mb-2">
+            Each FareSearch procedure on <span className="font-mono">dbo.SeatInventory</span> has a buggy release live. Run one at a time.
+          </p>
+          <ol className="list-decimal ml-5 space-y-1">
+            <li><span className="font-semibold">Start traffic</span>.</li>
+            <li>Wait for the 80% CPU alarm.</li>
+            <li>Investigate with AWS Ops Agent.</li>
+            <li><span className="font-semibold">Apply fix</span>, then <span className="font-semibold">Stop</span> (Seat hold: <span className="font-semibold">Stop</span> only).</li>
+          </ol>
+        </div>
         </div>
 
         {/* Bottom: the three FareSearch scenarios */}

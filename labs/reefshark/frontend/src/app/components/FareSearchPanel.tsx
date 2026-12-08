@@ -67,20 +67,6 @@ export default function FareSearchPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="text-sm text-slate-700 bg-white border border-slate-200 rounded-xl p-4 leading-relaxed">
-        <p>
-          <span className="font-semibold">FareSearch API</span> runs three stored procedures against
-          <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. A recent release of each procedure
-          introduced a T-SQL anti-pattern. Run one scenario at a time:
-        </p>
-        <ol className="list-decimal ml-5 mt-2 space-y-1">
-          <li>Click <span className="font-semibold">Start traffic</span>.</li>
-          <li>Watch reads per call and CPU climb until the 80% CPU alarm fires.</li>
-          <li>Start an investigation in AWS Ops Agent and let it find the root cause.</li>
-          <li>Click <span className="font-semibold">Apply fix</span> and confirm CPU recovers, then click <span className="font-semibold">Stop</span>. Seat hold has no fix button: click <span className="font-semibold">Stop</span>.</li>
-        </ol>
-      </div>
-
       {!hasToken && (
         <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-4">
           If the buttons return &quot;Not authorized&quot;, open Code Editor from the workshop&apos;s Code Editor URL
