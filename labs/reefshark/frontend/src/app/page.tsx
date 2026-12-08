@@ -368,10 +368,10 @@ export default function Home() {
         {/* Right: Chat */}
         <div className="bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
           <div className="p-4 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Meet Your Travel Planner: Agent Kai
+            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" /> Meet Your Travel Planner: Agent Kai
             </h3>
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
               Agent Kai specializes in seamless island getaways, coastal escapes, and effortless global itineraries.
               Whether you are chasing hidden beaches, luxury resorts, or last-minute flight deals, Kai navigates the
               details so you can simply show up and explore.
