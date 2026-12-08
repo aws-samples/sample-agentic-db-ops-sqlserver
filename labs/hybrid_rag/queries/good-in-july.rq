@@ -1,0 +1,9 @@
+# Destinations whose best season includes July. Seasons depend on the hemisphere,
+# so July is summer in Santorini and winter in Cape Town.
+SELECT ?destination ?season
+FROM <http://atlas.example/graph/travel>
+WHERE {
+  ?d a atl:Destination ; rdfs:label ?destination ; atl:goodIn ?s .
+  ?s atl:includesMonth atl:July ; rdfs:label ?season .
+}
+ORDER BY ?destination

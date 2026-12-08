@@ -1,0 +1,10 @@
+# Every water activity, including the subclasses Surfing, Paddling and BoatTrip.
+# No activity record contains the words "water activity": the ontology supplies them.
+SELECT ?destination ?activity ?class ?record
+FROM <http://atlas.example/graph/travel>
+WHERE {
+  ?class rdfs:subClassOf* atl:WaterActivity .
+  ?a a ?class ; rdfs:label ?activity ; atl:inDestination ?d ; atl:sourceRecord ?record .
+  ?d rdfs:label ?destination .
+}
+ORDER BY ?destination

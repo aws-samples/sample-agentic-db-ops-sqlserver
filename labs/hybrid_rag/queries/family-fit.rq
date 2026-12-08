@@ -1,0 +1,11 @@
+# What the graph says about families: activities and stays marked suitable or not suitable.
+SELECT ?destination ?item ?fit ?record
+FROM <http://atlas.example/graph/travel>
+WHERE {
+  ?d rdfs:label ?destination ; (atl:offersActivity|atl:hasStay) ?x .
+  ?x rdfs:label ?item ; atl:sourceRecord ?record .
+  { ?x atl:suitableFor atl:Family BIND("suitable" AS ?fit) }
+  UNION
+  { ?x atl:notSuitableFor atl:Family BIND("not suitable" AS ?fit) }
+}
+ORDER BY ?destination
