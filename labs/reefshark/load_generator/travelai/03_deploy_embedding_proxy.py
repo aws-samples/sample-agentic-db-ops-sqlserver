@@ -248,10 +248,13 @@ lam.add_permission(
 # Deploy (also publishes the resource policy)
 apigw.create_deployment(restApiId=api_id, stageName=STAGE)
 
-# Endpoint-specific invoke URL (https://<api-id>-<vpce-id>.execute-api...): resolves to the
-# VPC endpoint and works without private DNS. Reachable only from inside the VPC.
-endpoint = f"https://{api_id}-{vpce_ids[0]}.execute-api.{region}.amazonaws.com/{STAGE}/embed"
-print(f"\n   Endpoint (VPC-only): {endpoint}")
+# Invoke the private API through the VPC endpoint's own DNS name, which exists as
+# soon as the endpoint does. The x-apigw-api-id header (set in the SQL Server
+# credential below) tells API Gateway which private API to call. This avoids
+# waiting for a new per-API hostname to appear in DNS.
+vpce_dns = vpces[0]['DnsEntries'][0]['DnsName']
+endpoint = f"https://{vpce_dns}/{STAGE}/embed"
+print(f"\n   Endpoint (VPC-only): {endpoint}  (header x-apigw-api-id: {api_id})")
 
 # Step 4: Save endpoint for SQL scripts
 env_file = '/tmp/embedding_endpoint.txt'
@@ -259,24 +262,6 @@ with open(env_file, 'w') as f:
     f.write(endpoint)
 
 print("   Embedding proxy deployed.")
-
-# Wait until the new hostname resolves in the VPC before SQL Server looks it up.
-# Windows caches a failed lookup for about 15 minutes, so an early query from
-# SQL Server would keep failing long after DNS is ready.
-import socket
-host = f"{api_id}-{vpce_ids[0]}.execute-api.{region}.amazonaws.com"
-print("\n   Waiting for the endpoint hostname to resolve in the VPC...")
-for attempt in range(60):
-    try:
-        socket.getaddrinfo(host, 443)
-        print("   Hostname resolves. Waiting 60 seconds more for DNS to settle...")
-        time.sleep(60)
-        break
-    except socket.gaierror:
-        time.sleep(10)
-else:
-    print(f"ERROR: {host} did not resolve after 10 minutes.", file=sys.stderr)
-    sys.exit(1)
 
 # Step 5: Register External Model in SQL Server
 print("\n5. Registering external model in SQL Server...")
@@ -318,7 +303,7 @@ except:
 cur.execute(f"""
 CREATE DATABASE SCOPED CREDENTIAL [{endpoint}]
 WITH IDENTITY = 'HTTPEndpointHeaders',
-     SECRET = '{{"x-api-key":"none"}}'
+     SECRET = '{{"x-apigw-api-id":"{api_id}"}}'
 """)
 
 # Create external model
@@ -334,21 +319,19 @@ WITH (
 """)
 print("   External model 'bedrock_embed' registered")
 
-# Test. Retry for up to 20 minutes in case SQL Server's host cached a failed lookup.
+# Test. A new deployment can take a few seconds to become callable, so retry briefly.
 print("   Testing an embedding from SQL Server...")
-deadline = time.time() + 20 * 60
-while True:
+for attempt in range(10):
     try:
         cur.execute("SELECT DATALENGTH(AI_GENERATE_EMBEDDINGS(N'test embedding' USE MODEL bedrock_embed))")
         row = cur.fetchone()
         print(f"   Test embedding: {row[0]} bytes")
         break
-    except pymssql.Error as e:
-        if '0x80072ee7' not in str(e) or time.time() > deadline:
+    except pymssql.Error:
+        if attempt == 9:
             raise
-        left = int((deadline - time.time()) / 60)
-        print(f"   SQL Server cannot resolve the endpoint yet (DNS cache). Retrying in 60 seconds, up to {left} more minutes...")
-        time.sleep(60)
+        print("   Endpoint not ready yet. Retrying in 15 seconds...")
+        time.sleep(15)
 conn.close()
 
 print(f"\n{'='*60}")
