@@ -386,9 +386,25 @@ def _recent_stats(cum):
     return out
 
 
+def _norm_sql(text):
+    return " ".join((text or "").split()).upper()
+
+
+def _live_matches_release(sc, release, live_def):
+    """False when the live procedure differs from the latest logged release.
+
+    That happens when someone changes the procedure outside a FareSearch release,
+    for example the Action Agent in the autonomous remediation lab. None means unknown.
+    """
+    if not release or live_def is None or release.get("Kind") not in ("regression", "fix"):
+        return None
+    expected = sc[release["Kind"]]["sql"]
+    return _norm_sql(live_def) == _norm_sql(expected)
+
+
 def status():
     procs = [sc["proc"] for sc in SCENARIOS.values()]
-    releases, stats, jobs = {}, {}, {}
+    releases, stats, jobs, live_defs = {}, {}, {}, {}
     err = None
     try:
         rows, _ = db._run_db(
@@ -396,6 +412,10 @@ def status():
             " SELECT *, ROW_NUMBER() OVER (PARTITION BY ProcName ORDER BY LogID DESC) rn"
             " FROM dbo.FareSearchReleaseLog) x WHERE rn = 1")
         releases = {r["ProcName"]: r for r in rows}
+        rows, _ = db._run_db(
+            "SELECT name AS ProcName, OBJECT_DEFINITION(object_id) AS def FROM sys.procedures"
+            " WHERE name IN (%s, %s, %s)", tuple(procs))
+        live_defs = {r["ProcName"]: r["def"] for r in rows}
         rows, _ = db._run_db(
             "SELECT OBJECT_NAME(object_id) AS ProcName, execution_count AS n,"
             " total_logical_reads AS reads, total_worker_time AS cpu_us,"
@@ -428,5 +448,6 @@ def status():
             "regression_version": sc["regression"]["version"], "fix_version": sc["fix"]["version"],
             "workers": _count(key), "release": releases.get(sc["proc"]),
             "stats": stats.get(sc["proc"]), "last_job": last_job,
+            "live_matches_release": _live_matches_release(sc, releases.get(sc["proc"]), live_defs.get(sc["proc"])),
         })
     return {"scenarios": out, "error": err}

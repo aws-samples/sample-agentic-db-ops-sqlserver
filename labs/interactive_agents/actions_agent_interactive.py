@@ -69,6 +69,7 @@ RISK_LEVELS = {
     'recompile_object': 'LOW',
     'create_index': 'MEDIUM',
     'force_query_plan': 'MEDIUM',
+    'apply_procedure_fix': 'MEDIUM',
     'rebuild_index': 'MEDIUM',
     'drop_index': 'HIGH',
 }
@@ -999,6 +1000,7 @@ system_prompt = """You are the Actions Agent. You execute exactly ONE database o
 
 RULES:
 1. Execute ONLY the single action requested. Nothing more. Do not add extra indexes or stats updates.
+   If the request contains a full CREATE OR ALTER PROCEDURE statement, pass it unchanged to apply_procedure_fix.
 2. DO NOT GUESS. Only act on what was explicitly requested.
 3. Workflow:
    a. Classify risk level
@@ -1013,12 +1015,13 @@ RULES:
 
 Risk levels:
 - LOW (auto-approve): update_statistics, unforce_query_plan, reorganize_index, recompile_object
-- MEDIUM (needs approval): create_index, force_query_plan, rebuild_index
+- MEDIUM (needs approval): create_index, apply_procedure_fix, force_query_plan, rebuild_index
 
 Tools:
 - classify_action_risk
 - request_human_approval
 - create_index (MEDIUM)
+- apply_procedure_fix (MEDIUM) - replaces a stored procedure with a CREATE OR ALTER PROCEDURE rewrite; use it when the fix is a query rewrite, not an index
 - update_statistics (LOW)
 - recompile_object (LOW) — sp_recompile; discards cached plans so the next call recompiles
 - check_stale_statistics (read-only)
@@ -1039,6 +1042,7 @@ agent = Agent(
         classify_action_risk,
         request_human_approval,
         create_index,
+        apply_procedure_fix,
         update_statistics,
         recompile_object,
         check_stale_statistics,

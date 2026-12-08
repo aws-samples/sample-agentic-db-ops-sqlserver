@@ -18,6 +18,7 @@ type Scenario = {
   regression_version: string;
   fix_version: string;
   workers: number;
+  live_matches_release?: boolean | null;
   release?: { Version: string; Kind: string; Ticket?: string; AppliedAt: string } | null;
   stats?: { execution_count: number; avg_reads: number; avg_cpu_ms: number; cached_time: string } | null;
 };
@@ -79,7 +80,8 @@ export default function FareSearchPanel() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       {scenarios.map((sc) => {
-        const regressed = sc.release?.Kind === "regression";
+        const changedOutside = sc.live_matches_release === false;
+        const regressed = sc.release?.Kind === "regression" && !changedOutside;
         const running = sc.workers > 0;
         return (
           <div
@@ -93,7 +95,7 @@ export default function FareSearchPanel() {
               </div>
               <div className="flex flex-col items-end gap-1 shrink-0">
                 <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${regressed ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
-                  {sc.release ? `${sc.release.Version} ${sc.release.Kind}` : "not set up"}
+                  {changedOutside ? "changed outside a release" : sc.release ? `${sc.release.Version} ${sc.release.Kind}` : "not set up"}
                 </span>
                 <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
                   {sc.anti_pattern}
@@ -126,9 +128,9 @@ export default function FareSearchPanel() {
                 AWS Ops Agent investigate, then click <span className="font-semibold">Stop</span>.
               </div>
             )}
-            {sc.release?.Kind === "fix" && (
+            {(sc.release?.Kind === "fix" || changedOutside) && (
               <div className="text-sm text-emerald-800 bg-emerald-50 rounded-lg px-3 py-2">
-                Fix {sc.fix_version} is live.{" "}
+                {changedOutside ? "The procedure was changed outside a release (for example by the Action Agent)." : `Fix ${sc.fix_version} is live.`}{" "}
                 <button
                   disabled={!!busy}
                   onClick={() => post(`${sc.key}-reg`, `${sc.key}/release`, { kind: "regression" })}

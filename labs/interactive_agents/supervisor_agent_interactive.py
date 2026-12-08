@@ -453,16 +453,18 @@ def invoke_actions_agent(action_request: str) -> Dict[str, Any]:
     IMPORTANT: Send ONE action at a time. Do NOT batch multiple actions in a single call.
     Call this tool multiple times sequentially if you need multiple actions executed.
 
-    The Actions Agent can: create indexes, update statistics, rebuild/reorganize indexes,
+    The Actions Agent can: create indexes, apply a stored procedure rewrite (a full
+    CREATE OR ALTER PROCEDURE statement), update statistics, rebuild/reorganize indexes,
     recompile objects (sp_recompile), and force/unforce query plans.
 
-    All MEDIUM risk actions (index creation) require human approval via email before execution.
+    All MEDIUM risk actions (index creation, procedure rewrites) require human approval via email before execution.
 
     Examples of good action requests:
     - "Create index: <the exact CREATE INDEX statement from suggest_indexes for the offending query>"
     - "Update statistics on <table> table"
     - "Rebuild index <index name> on <table>"
     - "Recompile dbo.sp_SearchFlightsByRoute"
+    - "Apply procedure fix: CREATE OR ALTER PROCEDURE dbo.usp_GetSeatMap ... (the full corrected T-SQL)"
 
     Examples of BAD requests (do NOT do this):
     - "Fix all the slow queries" (too broad)
