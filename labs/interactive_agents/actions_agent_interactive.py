@@ -1001,6 +1001,5 @@ if __name__ == "__main__":
             break
 
         if prompt.strip():
-            response = agent(prompt)
-            print(str(response))
+            agent(prompt)  # streams the answer to the terminal
             print()

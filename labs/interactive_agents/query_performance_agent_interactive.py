@@ -67,9 +67,7 @@ model = BedrockModel(
 def check_query_store_enabled() -> Dict[str, Any]:
     """Check if Query Store is enabled and get configuration"""
     try:
-        print("DEBUG: Attempting to connect to database...")
         conn = get_db_connection()
-        print("DEBUG: Connection successful, executing query...")
         cursor = conn.cursor()
         
         cursor.execute("""
@@ -1349,7 +1347,6 @@ if __name__ == "__main__":
             break
         
         if prompt.strip():
-            response = agent(prompt)
-            print(str(response))
+            agent(prompt)  # streams the answer to the terminal
             print()
 

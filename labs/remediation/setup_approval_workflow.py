@@ -121,20 +121,32 @@ def create_lambda_function(role_arn, table_name):
 
     # Lambda code
     lambda_code = """
+import base64
+import html as htmllib
 import json
 import boto3
 import os
 from datetime import datetime, timezone
+from urllib.parse import parse_qs
 
 dynamodb = boto3.resource('dynamodb')
 table = dynamodb.Table(os.environ['TABLE_NAME'])
 
 def handler(event, context):
-    # Get parameters from query string
+    # GET (the link in the email) shows a confirmation page. Only a POST from that
+    # page's form records the decision, so mail scanners that open links cannot
+    # approve or reject a request.
+    method = event.get('requestContext', {}).get('http', {}).get('method', 'GET')
     params = event.get('queryStringParameters', {}) or {}
+    if method == 'POST':
+        body = event.get('body') or ''
+        if event.get('isBase64Encoded'):
+            body = base64.b64decode(body).decode('utf-8')
+        params = {k: v[0] for k, v in parse_qs(body).items()}
     request_id = params.get('id', '')
     token = params.get('token', '')
-    confirm = params.get('confirm', '')
+    safe_id = htmllib.escape(request_id, quote=True)
+    safe_token = htmllib.escape(token, quote=True)
 
     # Determine action from path
     path = event.get('rawPath', '')
@@ -158,9 +170,8 @@ def handler(event, context):
     if not request_id:
         return {'statusCode': 400, 'body': 'Missing request ID'}
 
-    # Confirmation page to prevent link prefetching from auto-approving
-    if not confirm:
-        confirm_url = f"{path}?id={request_id}&token={token}&confirm=true"
+    # Confirmation page (GET). The button submits a POST form.
+    if method != 'POST':
         html = f'''<html>
         <head><title>DB Operations - Confirm {action_verb}</title></head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -173,13 +184,17 @@ def handler(event, context):
                 <p style="color: #64748b; margin: 0 0 24px; font-size: 16px;">Are you sure you want to {action_verb.lower()} this action?</p>
                 <div style="margin-bottom: 16px;">
                     <span style="color: #64748b; font-size: 13px;">Request ID: </span>
-                    <span style="color: #1e293b; font-size: 13px; font-family: monospace;">{request_id}</span>
+                    <span style="color: #1e293b; font-size: 13px; font-family: monospace;">{safe_id}</span>
                 </div>
-                <a href="{confirm_url}" style="display: inline-block; background: {color}; color: white; padding: 14px 36px;
-                   border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;
-                   box-shadow: 0 2px 8px rgba(0,0,0,0.15);">
-                  Yes, {action_verb} this action
-                </a>
+                <form method="POST" action="{path}" style="margin: 0;">
+                    <input type="hidden" name="id" value="{safe_id}">
+                    <input type="hidden" name="token" value="{safe_token}">
+                    <button type="submit" style="background: {color}; color: white; padding: 14px 36px; border: none;
+                       border-radius: 8px; font-weight: 600; font-size: 15px; cursor: pointer;
+                       box-shadow: 0 2px 8px rgba(0,0,0,0.15);">
+                      Yes, {action_verb} this action
+                    </button>
+                </form>
                 <p style="color: #94a3b8; font-size: 12px; margin-top: 24px;">
                     Autonomous DB Operations &bull; Actions Agent
                 </p>
@@ -235,7 +250,7 @@ def handler(event, context):
             <div style="background: #f1f5f9; border-radius: 8px; padding: 16px; text-align: left;">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
                     <span style="color: #64748b; font-size: 13px;">Request ID</span>
-                    <span style="color: #1e293b; font-size: 13px; font-family: monospace;">{request_id}</span>
+                    <span style="color: #1e293b; font-size: 13px; font-family: monospace;">{safe_id}</span>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
                     <span style="color: #64748b; font-size: 13px;">Status</span>
@@ -298,6 +313,26 @@ def handler(event, context):
     return response['FunctionArn']
 
 
+APPROVAL_ROUTES = ['GET /approve', 'GET /reject', 'POST /approve', 'POST /reject']
+
+
+def ensure_routes(api_id, lambda_arn):
+    """Add any approval routes missing from an API created by an earlier version of this script."""
+    existing = {r['RouteKey'] for r in apigateway_client.get_routes(ApiId=api_id).get('Items', [])}
+    missing = [r for r in APPROVAL_ROUTES if r not in existing]
+    if not missing:
+        return
+    integrations = apigateway_client.get_integrations(ApiId=api_id).get('Items', [])
+    integration_id = next((i['IntegrationId'] for i in integrations if i.get('IntegrationUri') == lambda_arn), None)
+    if integration_id is None:
+        integration_id = apigateway_client.create_integration(
+            ApiId=api_id, IntegrationType='AWS_PROXY', IntegrationUri=lambda_arn, PayloadFormatVersion='2.0'
+        )['IntegrationId']
+    for route in missing:
+        apigateway_client.create_route(ApiId=api_id, RouteKey=route, Target=f'integrations/{integration_id}')
+    print(f"  ✅ Added routes: {', '.join(missing)}")
+
+
 def create_api_gateway(lambda_arn):
     """Create HTTP API Gateway with /approve and /reject routes"""
     api_name = f'{STACK_PREFIX}-api'
@@ -309,6 +344,7 @@ def create_api_gateway(lambda_arn):
             api_id = api['ApiId']
             api_endpoint = api['ApiEndpoint']
             print(f"  API {api_name} already exists: {api_endpoint}")
+            ensure_routes(api_id, lambda_arn)
 
             # Verify $default stage exists; create if missing
             try:
@@ -359,7 +395,7 @@ def create_api_gateway(lambda_arn):
     integration_id = integration_response['IntegrationId']
 
     # Create routes
-    for route in ['GET /approve', 'GET /reject']:
+    for route in APPROVAL_ROUTES:
         apigateway_client.create_route(
             ApiId=api_id,
             RouteKey=route,
