@@ -1,18 +1,66 @@
 [
-  {"query": "Eco-friendly beach trip in Santorni for my family in July, kids love being in the water",
-   "relevant": ["Santorini", "Bali"], "why": "typo, coast, July (northern summer or Indonesian dry season), water activity"},
-  {"query": "See penguins with the kids in December",
-   "relevant": ["Cape Town"], "why": "wildlife activity for families; December is southern summer"},
-  {"query": "Ski holiday with a kids club in January",
-   "relevant": ["Zermatt"], "why": "snow activity, family stay with kids club, northern winter"},
-  {"query": "Northern lights in Reykjavk",
-   "relevant": ["Reykjavik"], "why": "mistyped name"},
-  {"query": "Safari to watch the great migration in August",
-   "relevant": ["Serengeti"], "why": "wildlife, East African dry season includes August"},
-  {"query": "Romantic sunset sail for a couple",
-   "relevant": ["Santorini"], "why": "boat trip suitable for couples"},
-  {"query": "Paddle a canoe on a mountain lake in July",
-   "relevant": ["Banff"], "why": "paddling is a water activity; northern summer"},
-  {"query": "Temples and a tea ceremony in spring",
-   "relevant": ["Kyoto"], "why": "culture activities, northern spring"}
+ {
+  "query": "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+  "relevant": [
+   "Santorini",
+   "Bali"
+  ],
+  "why": "typo, coast, July, water activity, family stay, SUV rental, direct flights from London"
+ },
+ {
+  "query": "Surf lessons for the kids in July, direct flights from London and an SUV for the boards",
+  "relevant": [
+   "Bali"
+  ],
+  "why": "surfing is the only matching water activity; July dry season; SUV rental; direct London flights"
+ },
+ {
+  "query": "See penguins with the kids in December",
+  "relevant": [
+   "Cape Town"
+  ],
+  "why": "wildlife activity for families; December is southern summer"
+ },
+ {
+  "query": "Ski holiday with a kids club in January",
+  "relevant": [
+   "Zermatt"
+  ],
+  "why": "snow activity, family stay with kids club, northern winter"
+ },
+ {
+  "query": "Northern lights in Reykjavk",
+  "relevant": [
+   "Reykjavik"
+  ],
+  "why": "mistyped name"
+ },
+ {
+  "query": "Safari to watch the great migration in August",
+  "relevant": [
+   "Serengeti"
+  ],
+  "why": "wildlife, East African dry season includes August"
+ },
+ {
+  "query": "Romantic sunset sail for a couple",
+  "relevant": [
+   "Santorini"
+  ],
+  "why": "boat trip suitable for couples"
+ },
+ {
+  "query": "Paddle a canoe on a mountain lake in July",
+  "relevant": [
+   "Banff"
+  ],
+  "why": "paddling is a water activity; northern summer"
+ },
+ {
+  "query": "Temples and a tea ceremony in spring",
+  "relevant": [
+   "Kyoto"
+  ],
+  "why": "culture activities, northern spring"
+ }
 ]
