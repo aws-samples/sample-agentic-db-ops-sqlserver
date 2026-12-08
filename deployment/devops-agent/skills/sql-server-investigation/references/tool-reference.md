@@ -27,6 +27,8 @@ These are the MCP query tools the agent calls for SQL-level detail.
 | `get_slow_queries` | `threshold_seconds` | 5 | Minimum elapsed time to qualify |
 | `get_expensive_queries_from_cache` | `metric` | `"cpu"` | Sort by: `"cpu"`, `"reads"`, `"duration"` |
 | `suggest_indexes` | `table_name` | None | Optional filter to specific table |
+| `get_recent_code_changes` | `hours_back` | 24 | Window for modified procedures and SQL Server Agent job runs |
+| `get_procedure_definition` | `procedure_name` | (required) | Schema-qualified name, for example `dbo.usp_GetSeatMap` |
 | `send_email_notification` | `severity` | `"INFO"` | `"INFO"`, `"WARNING"`, `"CRITICAL"` |
 
 ## Wait event categories

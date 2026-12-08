@@ -484,6 +484,27 @@ Resources:
                     table_name:
                       Type: string
                       Description: 'Optional: filter to specific table'
+              - Name: get_recent_code_changes
+                Description: List stored procedures modified recently and the SQL Server
+                  Agent jobs that ran in the same window, to tie a regression to the
+                  deployment that caused it
+                InputSchema:
+                  Type: object
+                  Properties:
+                    hours_back:
+                      Type: integer
+                      Description: Lookback window in hours (default 24)
+              - Name: get_procedure_definition
+                Description: Get the current T-SQL definition and modify date of a stored
+                  procedure or function
+                InputSchema:
+                  Type: object
+                  Properties:
+                    procedure_name:
+                      Type: string
+                      Description: Schema-qualified name, for example dbo.usp_GetSeatMap
+                  Required:
+                  - procedure_name
               - Name: send_email_notification
                 Description: Send an alert notification via SNS
                 InputSchema:
@@ -571,12 +592,14 @@ Resources:
           - dbops-query-tools___get_blocking_sessions
           - dbops-query-tools___get_expensive_queries_from_cache
           - dbops-query-tools___get_index_usage
+          - dbops-query-tools___get_procedure_definition
           - dbops-query-tools___get_query_execution_history
           - dbops-query-tools___get_query_plan_from_cache
           - dbops-query-tools___get_query_store_plan_summary
           - dbops-query-tools___get_query_store_regressed_queries
           - dbops-query-tools___get_query_store_top_queries
           - dbops-query-tools___get_query_store_wait_stats
+          - dbops-query-tools___get_recent_code_changes
           - dbops-query-tools___get_slow_queries
           - dbops-query-tools___send_email_notification
           - dbops-query-tools___suggest_indexes

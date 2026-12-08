@@ -8,6 +8,7 @@ from query_performance_tools import (
     get_query_store_plan_summary, get_query_store_regressed_queries,
     get_query_store_top_queries, get_query_store_wait_stats,
     get_slow_queries, suggest_indexes,
+    get_recent_code_changes, get_procedure_definition,
     send_email_notification,
 )
 
@@ -24,6 +25,8 @@ TOOL_MAP = {
     "get_expensive_queries_from_cache": get_expensive_queries_from_cache,
     "suggest_indexes": suggest_indexes,
     "get_index_usage": get_index_usage,
+    "get_recent_code_changes": get_recent_code_changes,
+    "get_procedure_definition": get_procedure_definition,
     "send_email_notification": send_email_notification,
 }
 

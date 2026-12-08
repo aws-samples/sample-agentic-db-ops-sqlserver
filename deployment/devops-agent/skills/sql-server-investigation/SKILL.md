@@ -110,16 +110,25 @@ pi.DescribeDimensionKeys           # connected applications driving traffic
 
 ```
 get_query_store_regressed_queries  # recent regression or chronic? (MCP)
+get_recent_code_changes            # procedures modified + SQL Server Agent jobs in the window (MCP)
+get_procedure_definition           # current T-SQL of the offending procedure (MCP)
 pi.GetResourceMetrics              # current load vs historical baseline
 pi.DescribeDimensionKeys           # which users and applications contribute most load
 ```
+
+When a procedure's cost per call jumped, check whether its `modify_date` or a SQL
+Server Agent job run lines up with the start of the regression. Read the current
+definition and name the exact anti-pattern: a function wrapped around an indexed
+column, a leading `%` wildcard, or a parameter type that differs from the column
+type (`CONVERT_IMPLICIT`). Name the job that shipped the change.
 
 ### Step 5: Recommend — produce actionable output
 
 Structure the response as:
 
 1. **Severity** — CRITICAL / WARNING / INFO with the supporting thresholds.
-2. **Root cause** — one-sentence diagnosis with metric values.
+2. **Root cause** — one-sentence diagnosis with metric values, and the change
+   (procedure, modify date, release job) that introduced it when one exists.
 3. **Evidence** — specific numbers, timestamps, percentages, session IDs, SQL
    text, `plan_id`s, and regression factor where applicable.
 4. **Recommendations** — ordered, most impactful first.

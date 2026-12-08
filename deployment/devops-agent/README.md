@@ -3,7 +3,7 @@
 Connects [AWS Ops Agent (formerly AWS DevOps Agent)](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent.html)
 to the SQL Server diagnostic tools in this repo. Ops Agent reads CloudWatch and
 Database Insights on its own. For SQL-level data (blocking, Query Store, plan cache,
-indexes) it calls 13 tools hosted in a Lambda function behind an AgentCore Gateway.
+indexes) it calls 15 tools hosted in a Lambda function behind an AgentCore Gateway.
 CloudWatch alarms on the RDS instance start investigations automatically.
 
 The integration is one CloudFormation stack ([`dbops-devops-agent.yaml`](dbops-devops-agent.yaml))
@@ -27,7 +27,7 @@ creating the webhook credentials (console, Step 3).
 
 1. The `dbops-query-tools` Lambda runs T-SQL diagnostics against the RDS instance.
 2. AgentCore Gateway exposes those tools as an MCP server with IAM (SigV4) authentication.
-3. Ops Agent is registered with the gateway and allowed to call all 13 tools.
+3. Ops Agent is registered with the gateway and allowed to call all 15 tools.
 4. The `sql-server-investigation` skill tells the agent which tools to use and in what order.
 5. When an alarm fires, the webhook executor Lambda sends a signed request to the Agent
    Space webhook, which starts an investigation.
@@ -41,8 +41,9 @@ the stack.
 
 - **pymssql Lambda layer**: the `pymssql` driver the query Lambda uses to connect to
   SQL Server.
-- **`dbops-query-tools`** (Lambda in your VPC): 13 tools covering blocking chains,
-  Query Store, slow queries, plan cache, and index usage and suggestions.
+- **`dbops-query-tools`** (Lambda in your VPC): 15 tools covering blocking chains,
+  Query Store, slow queries, plan cache, index usage and suggestions, and recent
+  procedure changes and SQL Server Agent job runs.
 - **`dbops-webhook-executor`** (Lambda, no VPC): receives a CloudWatch alarm and sends
   an HMAC-signed request to the Ops Agent webhook.
 - **Invoke permissions**: let the gateway call the query Lambda and the alarms call the
@@ -59,7 +60,7 @@ the stack.
 ### AgentCore Gateway
 
 - **`dbops-mcp-gateway`**: MCP gateway with IAM (SigV4) inbound authentication.
-- **Gateway target**: registers the query Lambda with the schemas for all 13 tools.
+- **Gateway target**: registers the query Lambda with the schemas for all 15 tools.
 
 ### Ops Agent
 
@@ -68,7 +69,7 @@ the stack.
 - **AWS account association**: lets the agent read your account through the Agent
   Space role.
 - **MCP service registration**: registers the gateway and allows the agent to call the
-  13 tools.
+  15 tools.
 
 ### Alarms
 
@@ -310,7 +311,7 @@ Are there any blocking sessions affecting performance?
 
 | Gateway target | Tools | Data source |
 |---|---|---|
-| `dbops-query-tools` (13) | Slow queries, blocking, Query Store, indexes, execution plans | SQL Server DMVs and Query Store |
+| `dbops-query-tools` (15) | Slow queries, blocking, Query Store, indexes, execution plans, recent procedure changes and SQL Server Agent jobs | SQL Server DMVs and Query Store |
 
 In Ops Agent, tool names take the form `<target>___<tool>` (three underscores), for
 example `dbops-query-tools___get_blocking_sessions`.

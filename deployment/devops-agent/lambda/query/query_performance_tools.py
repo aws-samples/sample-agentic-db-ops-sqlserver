@@ -446,6 +446,66 @@ def get_index_usage() -> Dict[str, Any]:
         return {'error': str(e)}
 
 
+# ===== CODE CHANGES =====
+
+@tool
+def get_recent_code_changes(hours_back: int = 24) -> Dict[str, Any]:
+    """List stored procedures modified recently and the SQL Server Agent jobs that ran in the
+    same window, so a plan or performance change can be tied to the deployment that caused it."""
+    try:
+        hours_back = _validate_int(hours_back, 'hours_back', 1, 720)
+        with db_cursor() as cursor:
+            cursor.execute("""
+            SELECT SCHEMA_NAME(schema_id) + '.' + name AS object_name, type_desc,
+                   create_date, modify_date
+            FROM sys.objects
+            WHERE type IN ('P', 'FN', 'IF', 'TF', 'V', 'TR')
+              AND is_ms_shipped = 0
+              AND modify_date >= DATEADD(HOUR, -%d, GETDATE())
+            ORDER BY modify_date DESC
+            """ % hours_back)
+            objects = fetch_all(cursor)
+            cursor.execute("""
+            SELECT TOP 50 j.name AS job_name, j.description,
+                   msdb.dbo.agent_datetime(h.run_date, h.run_time) AS run_at,
+                   CASE h.run_status WHEN 1 THEN 'succeeded' WHEN 0 THEN 'failed'
+                        WHEN 3 THEN 'canceled' ELSE 'other' END AS outcome,
+                   LEFT(s.command, 400) AS step_command
+            FROM msdb.dbo.sysjobs j
+            JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id AND h.step_id = 0
+            LEFT JOIN msdb.dbo.sysjobsteps s ON s.job_id = j.job_id AND s.step_id = 1
+            WHERE msdb.dbo.agent_datetime(h.run_date, h.run_time) >= DATEADD(HOUR, -%d, GETDATE())
+            ORDER BY run_at DESC
+            """ % hours_back)
+            jobs = fetch_all(cursor)
+        return {'hours_back': hours_back, 'modified_objects': objects, 'agent_jobs': jobs,
+                'note': 'Server times are SQL Server local time (UTC on RDS).'}
+    except Exception as e:
+        return {'error': str(e)}
+
+
+@tool
+def get_procedure_definition(procedure_name: str) -> Dict[str, Any]:
+    """Return the current T-SQL definition and modify date of a stored procedure or function,
+    for example dbo.usp_GetSeatMap, to find non-sargable predicates or type mismatches."""
+    try:
+        name = (procedure_name or '').strip()
+        if not name or len(name) > 256:
+            return {'error': 'procedure_name is required'}
+        with db_cursor() as cursor:
+            cursor.execute("""
+            SELECT SCHEMA_NAME(o.schema_id) + '.' + o.name AS object_name, o.type_desc,
+                   o.modify_date, OBJECT_DEFINITION(o.object_id) AS definition
+            FROM sys.objects o WHERE o.object_id = OBJECT_ID(%s)
+            """, (name,))
+            rows = fetch_all(cursor)
+        if not rows:
+            return {'error': f'object not found: {name}'}
+        return rows[0]
+    except Exception as e:
+        return {'error': str(e)}
+
+
 # ===== SNS =====
 
 @tool
