@@ -178,10 +178,13 @@ def check_answer(text):
 def answer(request):
     reply = str(agent(request)).strip()
     problems = check_answer(reply)
-    if problems:
+    for _ in range(2):  # up to two revisions
+        if not problems:
+            break
         print("  Citation check failed; asking Kai to revise:\n    " + "\n    ".join(problems), flush=True)
         reply = str(agent("Your answer failed the citation check:\n- " + "\n- ".join(problems) +
-                          "\nRewrite it using only facts from your tool results, each cited.")).strip()
+                          "\nRewrite it using only facts from your tool results, each cited. "
+                          "Copy numbers exactly from the records; do not add any that are not there.")).strip()
         problems = check_answer(reply)
     status = "passed" if not problems else "FAILED: " + "; ".join(problems)
     return reply, status
