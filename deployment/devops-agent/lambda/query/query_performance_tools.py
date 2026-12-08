@@ -469,11 +469,9 @@ def get_recent_code_changes(hours_back: int = 24) -> Dict[str, Any]:
             SELECT TOP 50 j.name AS job_name, j.description,
                    DATEADD(SECOND, (h.run_time / 10000) * 3600 + ((h.run_time / 100) %% 100) * 60 + (h.run_time %% 100), CONVERT(DATETIME, CONVERT(CHAR(8), h.run_date), 112)) AS run_at,
                    CASE h.run_status WHEN 1 THEN 'succeeded' WHEN 0 THEN 'failed'
-                        WHEN 3 THEN 'canceled' ELSE 'other' END AS outcome,
-                   LEFT(s.command, 400) AS step_command
+                        WHEN 3 THEN 'canceled' ELSE 'other' END AS outcome
             FROM msdb.dbo.sysjobs j
             JOIN msdb.dbo.sysjobhistory h ON h.job_id = j.job_id AND h.step_id = 0
-            LEFT JOIN msdb.dbo.sysjobsteps s ON s.job_id = j.job_id AND s.step_id = 1
             WHERE DATEADD(SECOND, (h.run_time / 10000) * 3600 + ((h.run_time / 100) %% 100) * 60 + (h.run_time %% 100), CONVERT(DATETIME, CONVERT(CHAR(8), h.run_date), 112)) >= DATEADD(HOUR, -%d, GETDATE())
             ORDER BY run_at DESC
             """ % hours_back)
