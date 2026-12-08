@@ -34,6 +34,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+
+@app.middleware("http")
+async def no_store_for_api(request, call_next):
+    """Live console data must never be cached (CloudFront or browser)."""
+    response = await call_next(request)
+    if request.url.path.startswith("/app/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 agent = TravelAgent()
 
 
