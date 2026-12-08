@@ -18,7 +18,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional
 
+from fastapi import Depends, HTTPException
+
 from agent import TravelAgent
+from console_auth import require_console_token
 from mock_data import rental_cars
 
 app = FastAPI(title="ReefShark Adventures", version="3.0.0")
@@ -76,7 +79,7 @@ class LoadRequest(BaseModel):
     scenarios: Optional[list] = None
 
 
-@app.post("/app/api/load/start")
+@app.post("/app/api/load/start", dependencies=[Depends(require_console_token)])
 def load_start(req: LoadRequest):
     import load
     try:
@@ -85,7 +88,7 @@ def load_start(req: LoadRequest):
         return {"error": str(e)}
 
 
-@app.post("/app/api/load/stop")
+@app.post("/app/api/load/stop", dependencies=[Depends(require_console_token)])
 def load_stop():
     import load
     try:
@@ -98,6 +101,52 @@ def load_stop():
 def load_status():
     import load
     return {"running": load.running_count()}
+
+
+# ---------------------------------------------------------------------------
+# FareSearch API demo: per-scenario traffic and release shipping.
+# ---------------------------------------------------------------------------
+class FareSearchStart(BaseModel):
+    workers: int = 20
+
+
+class FareSearchRelease(BaseModel):
+    kind: str  # "regression" or "fix"
+
+
+@app.get("/app/api/faresearch/status")
+def faresearch_status():
+    import faresearch
+    return faresearch.status()
+
+
+@app.post("/app/api/faresearch/{scenario}/start", dependencies=[Depends(require_console_token)])
+def faresearch_start(scenario: str, req: FareSearchStart):
+    import faresearch
+    try:
+        return faresearch.start(scenario, req.workers)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/app/api/faresearch/{scenario}/stop", dependencies=[Depends(require_console_token)])
+def faresearch_stop(scenario: str):
+    import faresearch
+    try:
+        return faresearch.stop(None if scenario == "all" else scenario)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/app/api/faresearch/{scenario}/release", dependencies=[Depends(require_console_token)])
+def faresearch_release(scenario: str, req: FareSearchRelease):
+    import faresearch
+    try:
+        return faresearch.ship(scenario, req.kind)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        return {"error": str(e)}
 
 
 @app.get("/app/api/alerts")
@@ -207,4 +256,5 @@ if os.path.isdir(_FRONTEND_OUT):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8081)
+    # Loopback only: nginx on this host proxies /app from CloudFront to this port.
+    uvicorn.run(app, host=os.getenv("APP_HOST", "127.0.0.1"), port=int(os.getenv("APP_PORT", "8081")))

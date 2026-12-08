@@ -74,4 +74,10 @@ fi
 echo "Creating app search stored procedures (06_app_search_procedures.sql)..."
 python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/06_app_search_procedures.sql
 
+# FareSearch API demo objects: FlightSchedule, SeatInventory (~6.2M rows),
+# IX_SeatInventory_Flight_Departure, and the baseline usp_GetSeatMap,
+# usp_FindSeatsByFlight, usp_HoldSeat. Idempotent; skips the data load if present.
+echo "Creating FareSearch objects (07_faresearch_schema.sql)..."
+python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/07_faresearch_schema.sql
+
 echo "TravelHub setup complete. Start load from the ReefShark console."
