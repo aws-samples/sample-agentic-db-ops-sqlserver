@@ -38,7 +38,7 @@ Ops Agent separates the root cause from the symptoms. It also recognizes the ear
 
 ## 4. Root cause
 
-The SQL Server Agent job `FareSearch release 4.16` ran on its one-time schedule at 14:45:00 UTC and recreated `dbo.usp_HoldSeat` at 14:45:15. The statement is unchanged. Only the parameter types changed. Query Store flags the regression: average duration rose from 1.65 ms (72,162 runs) to 4,136 ms. With many seat holds running at once, the parallel scans cause the `CXCONSUMER` waits and the 1205 deadlocks. There are no blocking chains and almost no lock or I/O waits.
+The SQL Server Agent job `FareSearch release 4.16 - usp_HoldSeat` ran on its one-time schedule at 14:45:00 UTC and recreated `dbo.usp_HoldSeat` at 14:45:15. The statement is unchanged. Only the parameter types changed. Query Store flags the regression: average duration rose from 1.65 ms (72,162 runs) to 4,136 ms. With many seat holds running at once, the parallel scans cause the `CXCONSUMER` waits and the 1205 deadlocks. There are no blocking chains and almost no lock or I/O waits.
 
 ![Root cause: Release 4.16 changed usp_HoldSeat parameters to NVARCHAR, so the seat UPDATE scans instead of seeking](../images/demo/seat-hold/04-root-cause.png)
 

@@ -22,7 +22,6 @@ from fastapi import Depends, HTTPException
 
 from agent import TravelAgent
 from console_auth import require_console_token
-from mock_data import rental_cars
 
 app = FastAPI(title="ReefShark Adventures", version="3.0.0")
 
@@ -184,11 +183,14 @@ def api_search(q: str = "", topk: int = 8):
 
 @app.get("/app/api/flights")
 def search_flights(origin: str = "", destination: str = "",
-                   date: str = "", return_date: str = "", topk: int = 8):
-    """Flights tab: text search over TravelHub.Flights. Round-trip when return_date is set."""
+                   date: str = "", return_date: str = "",
+                   cabin_class: str = "", passengers: int = 1, topk: int = 8):
+    """Flights tab: text search over TravelHub.Flights. Round-trip when return_date is set;
+    optional cabin_class (Economy/Business/First) and passenger-count filtering."""
     import db
     try:
-        results, ms = db.th_flights(origin, destination, date, return_date, topk)
+        results, ms = db.th_flights(origin, destination, date, return_date,
+                                    cabin_class, passengers, topk)
         return {"results": results, "count": len(results),
                 "latency_ms": ms, "source": "TravelHub.Flights"}
     except Exception as e:
@@ -197,11 +199,11 @@ def search_flights(origin: str = "", destination: str = "",
 
 @app.get("/app/api/hotels")
 def search_hotels(destination: str = "", checkin: str = "",
-                  checkout: str = "", topk: int = 8):
-    """Hotels tab: text search over TravelHub.Hotels."""
+                  checkout: str = "", rooms: int = 1, guests: int = 1, topk: int = 8):
+    """Hotels tab: text search over TravelHub.Hotels, filtered by room/guest capacity."""
     import db
     try:
-        results, ms = db.th_hotels(destination, checkin, checkout, topk)
+        results, ms = db.th_hotels(destination, checkin, checkout, rooms, guests, topk)
         return {"results": results, "count": len(results),
                 "latency_ms": ms, "source": "TravelHub.Hotels"}
     except Exception as e:
@@ -227,11 +229,16 @@ def chat(msg: ChatMessage):
 
 
 @app.get("/app/api/cars")
-def search_cars(location: str = "Los Angeles", pickup_date: str = "2024-12-01"):
-    results = [c for c in rental_cars if location.lower() in c["location"].lower()]
-    if not results:
-        results = rental_cars[:5]
-    return {"results": results, "count": len(results)}
+def search_cars(location: str = "", car_type: str = "", seats: int = 1,
+                days: int = 0, topk: int = 8):
+    """Cars tab: rental-car text search over TravelHub.Cars, filtered by type/seats."""
+    import db
+    try:
+        results, ms = db.th_cars(location, car_type, seats, days or None, topk)
+        return {"results": results, "count": len(results),
+                "latency_ms": ms, "source": "TravelHub.Cars"}
+    except Exception as e:
+        return {"results": [], "count": 0, "error": str(e)}
 
 
 # ---------------------------------------------------------------------------

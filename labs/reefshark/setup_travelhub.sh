@@ -80,4 +80,12 @@ python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/06_app_
 echo "Creating FareSearch objects (07_faresearch_schema.sql)..."
 python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/07_faresearch_schema.sql
 
+# App search enhancements (Flights.CabinClass, Hotels guest/room columns, refreshed
+# search procedures) and the Cars table + usp_App_SearchCars. Both are idempotent.
+echo "Applying app search enhancements (08_app_search_enhancements.sql)..."
+python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/08_app_search_enhancements.sql
+
+echo "Creating Cars data and search procedure (09_cars.sql)..."
+python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/09_cars.sql
+
 echo "TravelHub setup complete. Start load from the ReefShark console."

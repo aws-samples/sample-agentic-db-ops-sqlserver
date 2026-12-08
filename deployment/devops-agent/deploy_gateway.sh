@@ -6,7 +6,7 @@
 #
 # Prerequisites:
 #   - .env sourced (SUBNET1, SECURITY_GROUP_ID, AGENTCORE_ROLE_ARN, DB_SECRET_ID, DB_INSTANCE_ID, AWS_REGION, SNS_TOPIC_NAME)
-#   - bedrock-agentcore-starter-toolkit installed
+#   - Python 3.10+ with boto3 (installed below)
 #   - pymssql Lambda layer available (pymssql-layer-3.12.zip)
 #
 # Usage:
@@ -22,7 +22,7 @@ if [ -f "$ROOT_DIR/.env" ]; then
     source "$ROOT_DIR/.env"
 fi
 
-# Find Python 3.10+ (required by bedrock-agentcore-starter-toolkit)
+# Find Python 3.10+
 PYTHON=""
 for p in python3.12 python3.11 python3.10 python3; do
     if command -v $p &>/dev/null && $p -c "import sys; assert sys.version_info >= (3,10)" 2>/dev/null; then
@@ -36,7 +36,7 @@ if [ -z "$PYTHON" ]; then
 fi
 
 # Ensure required Python packages are installed
-$PYTHON -m pip install bedrock-agentcore-starter-toolkit pymssql boto3 -q 2>/dev/null || true 2>/dev/null || true
+$PYTHON -m pip install --upgrade boto3 pymssql -q 2>/dev/null || true
 
 # Health tools are optional. With --query-only we skip the dbops-health-tools
 # Lambda entirely (the investigation skill reads health signals via the agent's

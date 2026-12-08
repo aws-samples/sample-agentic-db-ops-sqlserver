@@ -9,7 +9,6 @@ const nextConfig: NextConfig = {
   assetPrefix: "/app",
   trailingSlash: true,
   images: { unoptimized: true },
-  eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: true },
 };
 

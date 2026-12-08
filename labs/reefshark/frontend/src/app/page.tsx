@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, type ReactNode } from "react";
-import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus } from "lucide-react";
+import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus, Car } from "lucide-react";
 import Header from "./components/Header";
 
 interface Message {
@@ -11,8 +11,8 @@ interface Message {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
-type Tab = "Destinations" | "Flights" | "Hotels" | "Activities" | "Plan Trip";
-type Component = "Flights" | "Hotels" | "Activities";
+type Tab = "Destinations" | "Flights" | "Hotels" | "Activities" | "Cars" | "Plan Trip";
+type Component = "Flights" | "Hotels" | "Activities" | "Cars";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
@@ -32,10 +32,18 @@ export default function Home() {
   const [flightTo, setFlightTo] = useState("");
   const [flightDate, setFlightDate] = useState("");
   const [flightReturn, setFlightReturn] = useState("");
+  const [tripType, setTripType] = useState<"round" | "oneway">("round");
+  const [cabinClass, setCabinClass] = useState("");
+  const [passengers, setPassengers] = useState(1);
   const [hotelDest, setHotelDest] = useState("");
   const [hotelCheckin, setHotelCheckin] = useState("");
   const [hotelCheckout, setHotelCheckout] = useState("");
+  const [rooms, setRooms] = useState(1);
+  const [guests, setGuests] = useState(2);
   const [actQ, setActQ] = useState("");
+  const [carLoc, setCarLoc] = useState("");
+  const [carType, setCarType] = useState("");
+  const [carSeats, setCarSeats] = useState(1);
 
   // Plan Trip state
   const [tripComponent, setTripComponent] = useState<Component>("Flights");
@@ -58,11 +66,14 @@ export default function Home() {
       if (kind === "Destinations") {
         url = `${API_BASE}/api/search?q=${encodeURIComponent(destQ)}&topk=8`;
       } else if (kind === "Flights") {
-        url = `${API_BASE}/api/flights?origin=${encodeURIComponent(flightFrom)}&destination=${encodeURIComponent(flightTo)}&date=${encodeURIComponent(flightDate)}&return_date=${encodeURIComponent(flightReturn)}&topk=8`;
+        const ret = tripType === "round" ? flightReturn : "";
+        url = `${API_BASE}/api/flights?origin=${encodeURIComponent(flightFrom)}&destination=${encodeURIComponent(flightTo)}&date=${encodeURIComponent(flightDate)}&return_date=${encodeURIComponent(ret)}&cabin_class=${encodeURIComponent(cabinClass)}&passengers=${passengers}&topk=8`;
       } else if (kind === "Hotels") {
-        url = `${API_BASE}/api/hotels?destination=${encodeURIComponent(hotelDest)}&checkin=${encodeURIComponent(hotelCheckin)}&checkout=${encodeURIComponent(hotelCheckout)}&topk=8`;
-      } else {
+        url = `${API_BASE}/api/hotels?destination=${encodeURIComponent(hotelDest)}&checkin=${encodeURIComponent(hotelCheckin)}&checkout=${encodeURIComponent(hotelCheckout)}&rooms=${rooms}&guests=${guests}&topk=8`;
+      } else if (kind === "Activities") {
         url = `${API_BASE}/api/activities?q=${encodeURIComponent(actQ)}&topk=8`;
+      } else {
+        url = `${API_BASE}/api/cars?location=${encodeURIComponent(carLoc)}&car_type=${encodeURIComponent(carType)}&seats=${carSeats}&topk=8`;
       }
 
       const res = await fetch(url);
@@ -104,6 +115,7 @@ export default function Home() {
   }
   function itemPrice(i: TripItem): number {
     if (i.type === "Hotels") return Number(i.data.total ?? i.data.price ?? 0);
+    if (i.type === "Cars") return Number(i.data.total ?? i.data.pricePerDay ?? 0);
     return Number(i.data.price ?? 0);
   }
   const tripTotal = Math.round(trip.reduce((s, i) => s + itemPrice(i), 0) * 100) / 100;
@@ -147,13 +159,39 @@ export default function Home() {
   const dateInput = "px-4 py-3 border-2 border-slate-200 rounded-xl text-sm text-slate-600 focus:outline-none focus:border-indigo-400";
   const btnCls = "px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-xl text-sm font-semibold hover:shadow-lg transition-all disabled:opacity-50";
 
-  const inTrip = activeTab === "Plan Trip";
-  const cardKind: Exclude<Tab, "Plan Trip"> = inTrip ? tripComponent : (activeTab as Exclude<Tab, "Plan Trip">);
+  const inTrip = false;
+  const cardKind: Exclude<Tab, "Plan Trip"> = activeTab as Exclude<Tab, "Plan Trip">;
+  // Map the current tab to the trip component it contributes (Destinations is
+  // browse-only and adds nothing to the itinerary).
+  const tabComponent: Component | null =
+    activeTab === "Flights" ? "Flights" :
+    activeTab === "Hotels" ? "Hotels" :
+    activeTab === "Activities" ? "Activities" :
+    activeTab === "Cars" ? "Cars" : null;
+  // Contextual bundle suggestions per tab (Expedia-style "+ Add ...").
+  function addLinks(tab: Tab): Tab[] {
+    if (tab === "Destinations") return ["Flights", "Hotels", "Cars"];
+    if (tab === "Flights") return ["Hotels", "Cars"];
+    if (tab === "Hotels") return ["Flights", "Activities"];
+    if (tab === "Activities") return ["Hotels", "Cars"];
+    if (tab === "Cars") return ["Flights", "Hotels"];
+    return [];
+  }
 
   // The search form for a given component (reused by standalone tabs + Plan Trip).
   function FlightsForm() {
     return (
       <div className="flex flex-col gap-3">
+        <div className="flex gap-4 text-xs font-medium text-slate-600">
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="tripType" className="accent-indigo-500"
+              checked={tripType === "round"} onChange={() => setTripType("round")} /> Round-trip
+          </label>
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="tripType" className="accent-indigo-500"
+              checked={tripType === "oneway"} onChange={() => setTripType("oneway")} /> One-way
+          </label>
+        </div>
         <div className="flex flex-col sm:flex-row gap-3">
           <input type="text" value={flightFrom} onChange={e => setFlightFrom(e.target.value)}
             onKeyDown={e => e.key === "Enter" && runSearch("Flights")}
@@ -167,10 +205,23 @@ export default function Home() {
             <Calendar className="w-4 h-4 text-slate-400" /> Departure
             <input type="date" value={flightDate} onChange={e => setFlightDate(e.target.value)} className={dateInput} />
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-500">
-            Return
-            <input type="date" value={flightReturn} min={flightDate || undefined} onChange={e => setFlightReturn(e.target.value)} className={dateInput} />
-          </label>
+          {tripType === "round" && (
+            <label className="flex items-center gap-2 text-xs text-slate-500">
+              Return
+              <input type="date" value={flightReturn} min={flightDate || undefined} onChange={e => setFlightReturn(e.target.value)} className={dateInput} />
+            </label>
+          )}
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select value={cabinClass} onChange={e => setCabinClass(e.target.value)} className={dateInput}>
+            <option value="">Any class</option>
+            <option value="Economy">Economy</option>
+            <option value="Business">Business</option>
+            <option value="First">First</option>
+          </select>
+          <select value={passengers} onChange={e => setPassengers(Number(e.target.value))} className={dateInput}>
+            {[1,2,3,4,5,6].map(n => <option key={n} value={n}>{n} passenger{n>1?"s":""}</option>)}
+          </select>
           <button onClick={() => runSearch("Flights")} disabled={searching} className={`${btnCls} sm:ml-auto`}>Search flights</button>
         </div>
       </div>
@@ -194,6 +245,14 @@ export default function Home() {
             Check-out
             <input type="date" value={hotelCheckout} onChange={e => setHotelCheckout(e.target.value)} className={dateInput} />
           </label>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select value={rooms} onChange={e => setRooms(Number(e.target.value))} className={dateInput}>
+            {[1,2,3,4].map(n => <option key={n} value={n}>{n} room{n>1?"s":""}</option>)}
+          </select>
+          <select value={guests} onChange={e => setGuests(Number(e.target.value))} className={dateInput}>
+            {[1,2,3,4,5,6,7,8].map(n => <option key={n} value={n}>{n} guest{n>1?"s":""}</option>)}
+          </select>
           <button onClick={() => runSearch("Hotels")} disabled={searching} className={`${btnCls} sm:ml-auto`}>Search hotels</button>
         </div>
       </div>
@@ -212,6 +271,28 @@ export default function Home() {
       </div>
     );
   }
+  function CarsForm() {
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input type="text" value={carLoc} onChange={e => setCarLoc(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && runSearch("Cars")}
+            placeholder="Pick-up city (e.g. Bali, Barcelona, Cape Town)" className={inputCls} />
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select value={carType} onChange={e => setCarType(e.target.value)} className={dateInput}>
+            <option value="">Any type</option>
+            {["Economy","Compact","SUV","Luxury","Van"].map(t => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <select value={carSeats} onChange={e => setCarSeats(Number(e.target.value))} className={dateInput}>
+            {[1,2,4,5,7,8].map(n => <option key={n} value={n}>{n}+ seats</option>)}
+          </select>
+          <button onClick={() => runSearch("Cars")} disabled={searching} className={`${btnCls} sm:ml-auto`}>Search cars</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <main className="min-h-screen flex flex-col">
@@ -226,30 +307,16 @@ export default function Home() {
 
           {/* Tabs */}
           <div className="flex gap-0 border-b-2 border-slate-200 mb-5 overflow-x-auto">
-            {(["Destinations", "Flights", "Hotels", "Activities", "Plan Trip"] as Tab[]).map(tab => (
+            {(["Destinations", "Flights", "Hotels", "Activities", "Cars"] as Tab[]).map(tab => (
               <button key={tab} onClick={() => switchTab(tab)}
-                className={`px-5 py-2.5 text-sm font-semibold border-b-2 -mb-[2px] whitespace-nowrap transition-colors ${activeTab === tab ? "border-indigo-500 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"} ${tab === "Plan Trip" ? "flex items-center gap-1.5" : ""}`}>
-                {tab === "Plan Trip" && <Briefcase className="w-4 h-4" />}
-                {tab === "Plan Trip" && trip.length > 0 ? `Plan Trip (${trip.length})` : tab}
+                className={`px-5 py-2.5 text-sm font-semibold border-b-2 -mb-[2px] whitespace-nowrap transition-colors ${activeTab === tab ? "border-indigo-500 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
+                {tab}
               </button>
             ))}
           </div>
 
-          {/* Plan Trip: component selector */}
-          {inTrip && (
-            <div className="flex gap-2 mb-4">
-              {(["Flights", "Hotels", "Activities"] as Component[]).map(c => (
-                <button key={c} onClick={() => switchComponent(c)}
-                  className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors flex items-center gap-1.5 ${tripComponent === c ? "bg-indigo-500 text-white border-indigo-500" : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300"}`}>
-                  {c === "Flights" ? <Plane className="w-3.5 h-3.5" /> : c === "Hotels" ? <Hotel className="w-3.5 h-3.5" /> : <Ticket className="w-3.5 h-3.5" />}
-                  {c}
-                </button>
-              ))}
-            </div>
-          )}
-
           {/* Search bar */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 mb-6 space-y-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-3">
             {(activeTab === "Destinations") && (
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="relative flex-1">
@@ -261,9 +328,20 @@ export default function Home() {
                 <button onClick={() => runSearch("Destinations")} disabled={searching} className={btnCls}>Search</button>
               </div>
             )}
-            {cardKind === "Flights" && activeTab !== "Destinations" && FlightsForm()}
-            {cardKind === "Hotels" && activeTab !== "Destinations" && HotelsForm()}
-            {cardKind === "Activities" && activeTab !== "Destinations" && ActivitiesForm()}
+            {activeTab === "Flights" && FlightsForm()}
+            {activeTab === "Hotels" && HotelsForm()}
+            {activeTab === "Activities" && ActivitiesForm()}
+            {activeTab === "Cars" && CarsForm()}
+
+            {/* Contextual "+ Add" quick links (Expedia-style bundling) */}
+            <div className="flex flex-wrap gap-2 pt-1">
+              {addLinks(activeTab).map(t => (
+                <button key={t} onClick={() => switchTab(t)}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 px-3 py-1.5 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors">
+                  <Plus className="w-3 h-3" /> Add {t === "Flights" ? "a flight" : t === "Hotels" ? "a hotel" : t === "Cars" ? "a car" : "activities"}
+                </button>
+              ))}
+            </div>
 
             <div className="flex items-center gap-2 text-[11px] text-slate-500">
               {searching ? <><Loader2 className="w-3 h-3 animate-spin" /> Searching...</>
@@ -272,14 +350,14 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Plan Trip: current itinerary */}
-          {inTrip && <TripCart items={trip} total={tripTotal} onRemove={removeFromTrip} onClear={() => setTrip([])} />}
+          {/* Current trip / package (persistent once items are added) */}
+          {trip.length > 0 && <TripCart items={trip} total={tripTotal} onRemove={removeFromTrip} onClear={() => setTrip([])} />}
 
           {/* Results */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {results.map((r, i) => (
               <ResultCard key={i} tab={cardKind} r={r}
-                onAdd={inTrip ? () => addToTrip(tripComponent, r) : undefined} />
+                onAdd={tabComponent ? () => addToTrip(tabComponent, r) : undefined} />
             ))}
             {!searching && results.length === 0 && !searchErr && (
               <div className="text-sm text-slate-400">No results &mdash; try a different search.</div>
@@ -395,7 +473,7 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
         <TagList tags={r.amenities} max={5} />
       </>
     );
-  } else {
+  } else if (tab === "Activities") {
     body = (
       <>
         <div className="flex items-start justify-between">
@@ -405,6 +483,18 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
         <p className="text-xs text-slate-500 mb-1">{r.city}{r.country ? `, ${r.country}` : ""}</p>
         <div className="flex gap-1.5 flex-wrap"><Tag>{r.difficulty}</Tag><Tag>{r.duration != null ? `${r.duration}h` : null}</Tag></div>
         <TagList tags={r.tags} />
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <div className="flex items-start justify-between">
+          <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><Car className="w-4 h-4 text-indigo-500" />{r.type} &mdash; {r.model}</h4>
+          {r.pricePerDay != null && <Price>${r.pricePerDay}/day</Price>}
+        </div>
+        <p className="text-xs text-slate-500 mb-1">{r.company} &middot; {r.city}{r.country ? `, ${r.country}` : ""}</p>
+        {r.total != null && <p className="text-xs text-slate-600 font-medium mb-1">{r.days} day{r.days === 1 ? "" : "s"} &middot; ${r.total} total</p>}
+        <div className="flex gap-1.5 flex-wrap"><Tag>{r.seats != null ? `${r.seats} seats` : null}</Tag><Tag>{r.transmission}</Tag></div>
       </>
     );
   }
@@ -425,6 +515,7 @@ function tripItemLabel(i: TripItem): string {
   const d = i.data;
   if (i.type === "Flights") return `${d.airline} ${d.flightNumber}: ${d.origin} \u2192 ${d.destination}${d.departDate ? ` (${d.departDate})` : ""}`;
   if (i.type === "Hotels") return `${d.name}${d.nights ? ` \u00b7 ${d.nights} night${d.nights === 1 ? "" : "s"}` : ""}`;
+  if (i.type === "Cars") return `${d.type} (${d.model}) \u00b7 ${d.company}${d.city ? ` in ${d.city}` : ""}`;
   return `${d.name}${d.city ? ` in ${d.city}` : ""}`;
 }
 
@@ -432,8 +523,11 @@ function TripCart({ items, total, onRemove, onClear }:
   { items: TripItem[]; total: number; onRemove: (id: number) => void; onClear: () => void }) {
   const icon = (t: Component) => t === "Flights" ? <Plane className="w-3.5 h-3.5 text-indigo-500" />
     : t === "Hotels" ? <Hotel className="w-3.5 h-3.5 text-indigo-500" />
+    : t === "Cars" ? <Car className="w-3.5 h-3.5 text-indigo-500" />
     : <Ticket className="w-3.5 h-3.5 text-indigo-500" />;
-  const price = (i: TripItem) => i.type === "Hotels" ? Number(i.data.total ?? i.data.price ?? 0) : Number(i.data.price ?? 0);
+  const price = (i: TripItem) => i.type === "Hotels" ? Number(i.data.total ?? i.data.price ?? 0)
+    : i.type === "Cars" ? Number(i.data.total ?? i.data.pricePerDay ?? 0)
+    : Number(i.data.price ?? 0);
   return (
     <div className="bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200 rounded-xl p-4 mb-6">
       <div className="flex items-center justify-between mb-3">

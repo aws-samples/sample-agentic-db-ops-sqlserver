@@ -3,8 +3,8 @@
 Three scenarios run against TravelHub (objects created by
 load_generator/travelhub/07_faresearch_schema.sql):
 
-  seatmap  usp_GetSeatMap         app FareSearch-SeatMap       regression 4.14: UPPER() on the column
-  lookup   usp_FindSeatsByFlight  app FareSearch-FlightLookup  regression 4.15: LIKE '%' + @Flight
+  seatmap  usp_GetSeatMap         app FareSearch-SeatMap       regression 4.12: UPPER() on the column
+  lookup   usp_FindSeatsByFlight  app FareSearch-FlightLookup  regression 4.13: LIKE '%' + @Flight
   hold     usp_HoldSeat           app FareSearchAPI            regression 4.16: NVARCHAR parameters
 
 Traffic: each scenario runs its own pool of tagged worker processes. Each worker
@@ -33,7 +33,7 @@ _GOOD_SEATMAP = """CREATE OR ALTER PROCEDURE dbo.usp_GetSeatMap
 AS
 BEGIN
     SET NOCOUNT ON;
-    -- Release 4.14.1 (FS-2340 fix): the column collation is case-insensitive, so '='
+    -- Release 4.12.1 (FS-2291 fix): the column collation is case-insensitive, so '='
     -- already matches regardless of case. Do NOT wrap the column in a function.
     SELECT s.SeatNumber, s.CabinClass, s.FareClass, s.Price, s.Status
     FROM dbo.SeatInventory AS s
@@ -49,7 +49,7 @@ _BAD_SEATMAP = """CREATE OR ALTER PROCEDURE dbo.usp_GetSeatMap
 AS
 BEGIN
     SET NOCOUNT ON;
-    -- Release 4.14 (FS-2340): seat map must match the flight number regardless of case.
+    -- Release 4.12 (FS-2291): seat map must match the flight number regardless of case.
     SELECT s.SeatNumber, s.CabinClass, s.FareClass, s.Price, s.Status
     FROM dbo.SeatInventory AS s
     WHERE UPPER(s.FlightNumber) = UPPER(@FlightNumber)
@@ -64,7 +64,7 @@ _GOOD_LOOKUP = """CREATE OR ALTER PROCEDURE dbo.usp_FindSeatsByFlight
 AS
 BEGIN
     SET NOCOUNT ON;
-    -- Release 4.15.1 (FS-2318 fix): build the full flight number from the digits
+    -- Release 4.13.1 (FS-2318 fix): build the full flight number from the digits
     -- ('1042' becomes 'RA1042') and compare with '=' so the index can seek.
     DECLARE @FlightNumber VARCHAR(8) =
         CASE WHEN @Flight LIKE '[0-9]%' THEN 'RA' + @Flight ELSE @Flight END;
@@ -82,7 +82,7 @@ _BAD_LOOKUP = """CREATE OR ALTER PROCEDURE dbo.usp_FindSeatsByFlight
 AS
 BEGIN
     SET NOCOUNT ON;
-    -- Release 4.15 (FS-2318): let travelers find a flight by its number without the
+    -- Release 4.13 (FS-2318): let travelers find a flight by its number without the
     -- airline code ('1042').
     SELECT TOP (60) s.FlightNumber, s.SeatNumber, s.CabinClass, s.FareClass, s.Price
     FROM dbo.SeatInventory AS s
@@ -128,16 +128,16 @@ SCENARIOS = {
         "endpoint": "GET /api/v1/seatmap?flight=ra1042",
         "situation": "A traveler types the flight number in lowercase, for example ra1042.",
         "anti_pattern": "Function on an indexed column",
-        "regression": {"version": "4.14", "ticket": "FS-2340", "sql": _BAD_SEATMAP},
-        "fix": {"version": "4.14.1", "ticket": "FS-2340", "sql": _GOOD_SEATMAP},
+        "regression": {"version": "4.12", "ticket": "FS-2291", "sql": _BAD_SEATMAP},
+        "fix": {"version": "4.12.1", "ticket": "FS-2291", "sql": _GOOD_SEATMAP},
     },
     "lookup": {
         "name": "Flight lookup", "proc": "usp_FindSeatsByFlight", "app": "FareSearch-FlightLookup",
         "endpoint": "GET /api/v1/flights?flight=1042",
         "situation": "A traveler searches by flight number without the airline code, for example 1042.",
         "anti_pattern": "Leading wildcard",
-        "regression": {"version": "4.15", "ticket": "FS-2318", "sql": _BAD_LOOKUP},
-        "fix": {"version": "4.15.1", "ticket": "FS-2318", "sql": _GOOD_LOOKUP},
+        "regression": {"version": "4.13", "ticket": "FS-2318", "sql": _BAD_LOOKUP},
+        "fix": {"version": "4.13.1", "ticket": "FS-2318", "sql": _GOOD_LOOKUP},
     },
     "hold": {
         "name": "Seat hold", "proc": "usp_HoldSeat", "app": "FareSearchAPI",

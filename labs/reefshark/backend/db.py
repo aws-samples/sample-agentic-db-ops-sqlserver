@@ -138,10 +138,11 @@ def search_destinations(q, topk=8):
 
 # --- Flights ---------------------------------------------------------------
 
-def _flight_leg(origin, destination, depart_date, k):
+def _flight_leg(origin, destination, depart_date, k, cabin_class="", passengers=1):
     return _run_db(
-        "EXEC dbo.usp_App_SearchFlights %s, %s, %s, %d",
-        (origin or "", destination or "", depart_date or None, k))
+        "EXEC dbo.usp_App_SearchFlights %s, %s, %s, %s, %d, %d",
+        (origin or "", destination or "", depart_date or None,
+         cabin_class or "", int(passengers or 1), k))
 
 
 def _fmt_flight(r, leg):
@@ -152,21 +153,25 @@ def _fmt_flight(r, leg):
         "departDate": r["DepartDate"], "departTime": r["DepartTime"], "arriveTime": r["ArriveTime"],
         "durationMinutes": r["DurationMinutes"], "price": _f(r["Price"]),
         "seats": r["SeatsAvailable"], "aircraft": r["Aircraft"],
+        "cabinClass": r.get("CabinClass"),
     }
 
 
-def th_flights(origin="", destination="", depart_date="", return_date="", topk=8):
+def th_flights(origin="", destination="", depart_date="", return_date="",
+               cabin_class="", passengers=1, topk=8):
     """
     Flight text search over TravelHub.Flights. If return_date is supplied a
     round-trip is returned: outbound (origin -> destination, on/after the
     departure date) plus the return leg (destination -> origin, on/after the
     return date). Each row is tagged via the `leg` field ("Outbound"/"Return").
+    Optional cabin_class (Economy/Business/First) and passengers (>= seats
+    available) narrow the results.
     """
     k = _clamp(topk)
-    rows_out, ms = _flight_leg(origin, destination, depart_date, k)
+    rows_out, ms = _flight_leg(origin, destination, depart_date, k, cabin_class, passengers)
     out = [_fmt_flight(r, "Outbound") for r in rows_out]
     if return_date:
-        rows_ret, ms2 = _flight_leg(destination, origin, return_date, k)
+        rows_ret, ms2 = _flight_leg(destination, origin, return_date, k, cabin_class, passengers)
         out += [_fmt_flight(r, "Return") for r in rows_ret]
         ms += ms2
     return out, ms
@@ -174,17 +179,19 @@ def th_flights(origin="", destination="", depart_date="", return_date="", topk=8
 
 # --- Hotels ----------------------------------------------------------------
 
-def th_hotels(destination="", checkin="", checkout="", topk=8):
+def th_hotels(destination="", checkin="", checkout="", rooms=1, guests=1, topk=8):
     """
-    Hotel text search by city / name / amenities. When check-in and check-out
-    are supplied, the number of nights and the total stay price (nights x
-    nightly rate) are computed. TravelHub has no per-night availability table,
-    so all text matches are treated as available for the requested dates.
+    Hotel text search by city / name / amenities, filtered by room / guest
+    capacity. When check-in and check-out are supplied, the number of nights
+    and the total stay price (nights x nightly rate) are computed. TravelHub
+    has no per-night availability table, so all capacity-matching text hits are
+    treated as available for the requested dates.
     """
     k = _clamp(topk)
     have_dates = bool(checkin and checkout)
     nights = _nights(checkin, checkout) if have_dates else None
-    rows, ms = _run_db("EXEC dbo.usp_App_SearchHotels %s, %d", (destination or "", k))
+    rows, ms = _run_db("EXEC dbo.usp_App_SearchHotels %s, %d, %d, %d",
+                       (destination or "", int(rooms or 1), int(guests or 1), k))
     out = []
     for r in rows:
         price = _f(r["PricePerNight"])
@@ -192,6 +199,8 @@ def th_hotels(destination="", checkin="", checkout="", topk=8):
             "name": r["HotelName"], "city": r["City"], "country": r["Country"],
             "stars": r["StarRating"], "price": price,
             "review": _f(r["ReviewScore"]), "amenities": r["Amenities"],
+            "maxGuests": r.get("MaxGuests"), "roomsAvailable": r.get("RoomsAvailable"),
+            "rooms": int(rooms or 1), "guests": int(guests or 1),
             "checkin": checkin or None, "checkout": checkout or None,
             "nights": nights,
             "total": round(price * nights, 2) if (price is not None and nights) else None,
@@ -209,6 +218,27 @@ def th_activities(q="", topk=8):
         "city": r["City"], "country": r["Country"], "price": _f(r["Price"]),
         "duration": _f(r["DurationHours"]), "difficulty": r["DifficultyLevel"],
     } for r in rows]
+    return out, ms
+
+
+# --- Cars ------------------------------------------------------------------
+
+def th_cars(location="", car_type="", seats=1, days=None, topk=8):
+    """Rental-car text search over TravelHub.Cars, filtered by type / seats.
+    When `days` is given, a total (pricePerDay x days) is computed."""
+    k = _clamp(topk)
+    rows, ms = _run_db("EXEC dbo.usp_App_SearchCars %s, %s, %d, %d",
+                       (location or "", car_type or "", int(seats or 1), k))
+    out = []
+    for r in rows:
+        ppd = _f(r["PricePerDay"])
+        out.append({
+            "company": r["Company"], "type": r["CarType"], "model": r["Model"],
+            "seats": r["Seats"], "transmission": r["Transmission"],
+            "city": r["City"], "country": r["Country"], "pricePerDay": ppd,
+            "days": days,
+            "total": round(ppd * days, 2) if (ppd is not None and days) else None,
+        })
     return out, ms
 
 

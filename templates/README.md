@@ -101,13 +101,22 @@ aws iam put-role-policy \
 
 ## Operator Role — Permissions
 
+Written for AgentCore CLI v1, which deploys through AWS CDK/CloudFormation. Account and region fields use `*`; tighten them to your account ID and region if you want a stricter policy. The policy grants no IAM write actions other than `iam:PassRole` on the execution role.
+
 | Sid | Actions | Purpose |
 |-----|---------|---------|
-| AgentCoreManagement | Create, update, delete, get, list, invoke agent runtimes | `agentcore deploy`, `agentcore invoke`, `agentcore status` |
-| AgentCoreMemoryManagement | Create, delete, get, list memories | `agentcore add memory` + `agentcore deploy`, `agentcore status` |
-| ECRRepositoryManagement | Create repo, push/pull images | Agent container image build and push |
-| PassRoleToAgentCore | `iam:PassRole` (scoped to AgentCoreDBOpsRole + condition) | Pass execution role during deployment |
+| AgentCoreRuntimeManagement | Runtime and endpoint create/update/delete/get/invoke, scoped to `runtime/dbopsAgents_*` | `agentcore status`, `agentcore invoke`, API cleanup |
+| AgentCoreRuntimeList | `ListAgentRuntimes`, `ListMemories` (list calls cannot be resource-scoped) | `agentcore status`, `scripts/cleanup_agents.py` |
+| AgentCoreMemoryManagement | Create/update/delete/get memory, scoped to `memory/dbopsAgents_*` | Shared memory resource and API cleanup |
+| CloudFormationProjectStacks | Stack and change-set actions on `AgentCore-dbopsAgents-*`, `CDKToolkit`, `dbops-agentcore-role` | `agentcore deploy`, teardown, execution-role stack |
+| CloudFormationList | `cloudformation:ListStacks` | Stack discovery |
+| AssumeCdkBootstrapRoles | `sts:AssumeRole` on `arn:aws:iam::*:role/cdk-*` | CDK deploy, file-publishing and lookup roles |
+| CdkStagingBucket | S3 get/put/list on `cdk-*` buckets | CDK asset upload |
+| CdkContainerRepositories / EcrAuthToken | ECR push/pull on `cdk-*` repositories, auth token | Agent container images |
+| CdkBootstrapVersion | `ssm:GetParameter` on `/cdk-bootstrap/*` | Bootstrap version check |
+| PassRoleToAgentCore | `iam:PassRole` on `AgentCoreDBOpsRole`, only to `bedrock-agentcore.amazonaws.com` | Pass the execution role |
 | IAMReadForValidation | `iam:GetRole` | Validate role exists before deploy |
 | CloudWatchLogsForDeployment | Create log group, put resource policy | Agent log group setup |
 | VPCReadForDeployment | Describe VPCs, subnets, security groups | VPC configuration validation |
-| CloudFormationForIAMSetup | Stack operations (scoped to `dbops-agentcore-role/*`) | Deploy the execution role via CFN |
+
+CDK bootstrap (`cdk bootstrap`, once per account and region) needs broader permissions and is outside this policy. If you named the execution role something other than `AgentCoreDBOpsRole`, edit the two `arn:aws:iam::*:role/AgentCoreDBOpsRole` entries.

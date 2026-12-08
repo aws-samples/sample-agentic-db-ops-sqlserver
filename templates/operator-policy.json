@@ -2,55 +2,129 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "AgentCoreManagement",
+      "Sid": "AgentCoreRuntimeManagement",
       "Effect": "Allow",
       "Action": [
         "bedrock-agentcore:CreateAgentRuntime",
         "bedrock-agentcore:UpdateAgentRuntime",
         "bedrock-agentcore:DeleteAgentRuntime",
         "bedrock-agentcore:GetAgentRuntime",
-        "bedrock-agentcore:ListAgentRuntimes",
+        "bedrock-agentcore:CreateAgentRuntimeEndpoint",
+        "bedrock-agentcore:UpdateAgentRuntimeEndpoint",
+        "bedrock-agentcore:DeleteAgentRuntimeEndpoint",
+        "bedrock-agentcore:GetAgentRuntimeEndpoint",
+        "bedrock-agentcore:ListAgentRuntimeEndpoints",
+        "bedrock-agentcore:ListAgentRuntimeVersions",
         "bedrock-agentcore:InvokeAgentRuntime"
       ],
-      "Resource": "arn:aws:bedrock-agentcore:*:*:runtime/*"
+      "Resource": [
+        "arn:aws:bedrock-agentcore:*:*:runtime/dbopsAgents_*",
+        "arn:aws:bedrock-agentcore:*:*:runtime/dbopsAgents_*/runtime-endpoint/*"
+      ]
+    },
+    {
+      "Sid": "AgentCoreRuntimeList",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:ListAgentRuntimes",
+        "bedrock-agentcore:ListMemories"
+      ],
+      "Resource": "*"
     },
     {
       "Sid": "AgentCoreMemoryManagement",
       "Effect": "Allow",
       "Action": [
         "bedrock-agentcore:CreateMemory",
+        "bedrock-agentcore:UpdateMemory",
         "bedrock-agentcore:DeleteMemory",
-        "bedrock-agentcore:GetMemory",
-        "bedrock-agentcore:ListMemories",
-        "bedrock-agentcore:GetMemoryStrategies"
+        "bedrock-agentcore:GetMemory"
       ],
-      "Resource": "arn:aws:bedrock-agentcore:*:*:memory/*"
+      "Resource": "arn:aws:bedrock-agentcore:*:*:memory/dbopsAgents_*"
     },
     {
-      "Sid": "ECRRepositoryManagement",
+      "Sid": "CloudFormationProjectStacks",
       "Effect": "Allow",
       "Action": [
-        "ecr:CreateRepository",
+        "cloudformation:CreateStack",
+        "cloudformation:UpdateStack",
+        "cloudformation:DeleteStack",
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:GetTemplate",
+        "cloudformation:CreateChangeSet",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:GetTemplateSummary"
+      ],
+      "Resource": [
+        "arn:aws:cloudformation:*:*:stack/AgentCore-dbopsAgents-*/*",
+        "arn:aws:cloudformation:*:*:stack/CDKToolkit/*",
+        "arn:aws:cloudformation:*:*:stack/dbops-agentcore-role/*"
+      ]
+    },
+    {
+      "Sid": "CloudFormationList",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ListStacks"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AssumeCdkBootstrapRoles",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:aws:iam::*:role/cdk-*"
+    },
+    {
+      "Sid": "CdkStagingBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": [
+        "arn:aws:s3:::cdk-*",
+        "arn:aws:s3:::cdk-*/*"
+      ]
+    },
+    {
+      "Sid": "CdkContainerRepositories",
+      "Effect": "Allow",
+      "Action": [
         "ecr:DescribeRepositories",
-        "ecr:GetAuthorizationToken",
+        "ecr:DescribeImages",
         "ecr:BatchCheckLayerAvailability",
         "ecr:InitiateLayerUpload",
         "ecr:UploadLayerPart",
         "ecr:CompleteLayerUpload",
         "ecr:PutImage",
         "ecr:BatchGetImage",
-        "ecr:GetDownloadUrlForLayer",
-        "ecr:DeleteRepository",
-        "ecr:BatchDeleteImage"
+        "ecr:GetDownloadUrlForLayer"
       ],
+      "Resource": "arn:aws:ecr:*:*:repository/cdk-*"
+    },
+    {
+      "Sid": "EcrAuthToken",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
       "Resource": "*"
+    },
+    {
+      "Sid": "CdkBootstrapVersion",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:*:*:parameter/cdk-bootstrap/*"
     },
     {
       "Sid": "PassRoleToAgentCore",
       "Effect": "Allow",
-      "Action": [
-        "iam:PassRole"
-      ],
+      "Action": "iam:PassRole",
       "Resource": "arn:aws:iam::*:role/AgentCoreDBOpsRole",
       "Condition": {
         "StringEquals": {
@@ -61,9 +135,7 @@
     {
       "Sid": "IAMReadForValidation",
       "Effect": "Allow",
-      "Action": [
-        "iam:GetRole"
-      ],
+      "Action": "iam:GetRole",
       "Resource": "arn:aws:iam::*:role/AgentCoreDBOpsRole"
     },
     {
@@ -84,18 +156,6 @@
         "ec2:DescribeSecurityGroups"
       ],
       "Resource": "*"
-    },
-    {
-      "Sid": "CloudFormationForIAMSetup",
-      "Effect": "Allow",
-      "Action": [
-        "cloudformation:CreateStack",
-        "cloudformation:UpdateStack",
-        "cloudformation:DeleteStack",
-        "cloudformation:DescribeStacks",
-        "cloudformation:ListStacks"
-      ],
-      "Resource": "arn:aws:cloudformation:*:*:stack/dbops-agentcore-role/*"
     }
   ]
 }

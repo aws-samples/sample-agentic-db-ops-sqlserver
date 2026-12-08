@@ -3,7 +3,6 @@ Connect to AgentCore Gateway and verify SQL Server diagnostic tools work end-to-
 
 Usage:
     python3 agent_gateway.py              # IAM SigV4 auth (default)
-    python3 agent_gateway.py --cognito    # Cognito OAuth
 
 Requires gateway_config.json (created by setup_gateway.py).
 """
@@ -45,7 +44,6 @@ class SigV4AuthHttpx(httpx.Auth):
 
 
 def main():
-    use_cognito = "--cognito" in sys.argv
 
     with open("gateway_config.json", "r") as f:
         config = json.load(f)
@@ -53,22 +51,10 @@ def main():
     region = config["region"]
     gateway_url = config["gateway_url"]
 
-    if use_cognito:
-        from bedrock_agentcore_starter_toolkit.operations.gateway.client import GatewayClient
-        print("Connecting to AgentCore Gateway (Cognito OAuth)...")
-        client = GatewayClient(region_name=region)
-        access_token = client.get_access_token_for_cognito(config["client_info"])
-        mcp_client = MCPClient(
-            lambda: streamablehttp_client(
-                gateway_url,
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
-        )
-    else:
-        print("Connecting to AgentCore Gateway (IAM auth)...")
-        mcp_client = MCPClient(
-            lambda: streamablehttp_client(gateway_url, auth=SigV4AuthHttpx(region))
-        )
+    print("Connecting to AgentCore Gateway (IAM auth)...")
+    mcp_client = MCPClient(
+        lambda: streamablehttp_client(gateway_url, auth=SigV4AuthHttpx(region))
+    )
 
     with mcp_client:
         tools = mcp_client.list_tools_sync()

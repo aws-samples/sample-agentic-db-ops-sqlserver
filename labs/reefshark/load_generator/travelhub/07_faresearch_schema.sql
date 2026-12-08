@@ -180,9 +180,9 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM dbo.FareSearchReleaseLog)
     INSERT INTO dbo.FareSearchReleaseLog (ProcName, Version, Ticket, Kind) VALUES
-        ('usp_GetSeatMap', '4.13', NULL, 'baseline'),
-        ('usp_FindSeatsByFlight', '4.13', NULL, 'baseline'),
-        ('usp_HoldSeat', '4.13', NULL, 'baseline');
+        ('usp_GetSeatMap', '4.11', NULL, 'baseline'),
+        ('usp_FindSeatsByFlight', '4.11', NULL, 'baseline'),
+        ('usp_HoldSeat', '4.11', NULL, 'baseline');
 GO
 
 ALTER DATABASE TravelHub SET QUERY_STORE = ON;

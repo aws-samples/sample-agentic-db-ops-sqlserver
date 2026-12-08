@@ -15,7 +15,7 @@ import sys
 import time
 import logging
 
-from bedrock_agentcore_starter_toolkit.operations.gateway.client import GatewayClient
+import boto3
 
 # The toolkit's gateway logger dumps full target payloads at INFO. Quiet it to
 # WARNING so deploy output stays readable (set to INFO/DEBUG to troubleshoot).
@@ -101,7 +101,6 @@ def _wait_lambda_active(region, function_name, timeout=180):
     provision, and CreateGatewayTarget rejects a not-yet-Active function with
     'is not ready or has a resource conflict'. Poll until it's ready.
     """
-    import boto3
     lam = boto3.client("lambda", region_name=region)
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -131,15 +130,9 @@ def _wait_gateway_ready(cp, gateway_id):
 
 
 def deploy(query_only=False):
-    client = GatewayClient(region_name=REGION)
-    cp = client.client
+    cp = boto3.client("bedrock-agentcore-control", region_name=REGION)
 
-    # Create (or reuse) the MCP Gateway with AWS IAM auth.
-    # The toolkit's create_mcp_gateway() hardcodes authorizerType=CUSTOM_JWT (Cognito)
-    # and exposes no way to request IAM auth, so we call the underlying
-    # bedrock-agentcore-control create_gateway API directly with AWS_IAM. The toolkit's
-    # create_mcp_gateway_target() only reads gatewayId + roleArn from the gateway dict,
-    # so the raw boto3 response is compatible for target registration below.
+    # Create (or reuse) the MCP Gateway with AWS IAM (SigV4) inbound auth.
     existing = _find_gateway_by_name(cp, GATEWAY_NAME)
     if existing:
         gateway = existing
@@ -175,14 +168,19 @@ def deploy(query_only=False):
         lambda_arn = f"arn:aws:lambda:{REGION}:{ACCOUNT_ID}:function:{target_name}"
         _wait_lambda_active(REGION, target_name)
         print(f"  Registering {target_name} target ({label})...")
-        client.create_mcp_gateway_target(
-            gateway=gateway,
+        cp.create_gateway_target(
+            gatewayIdentifier=gateway["gatewayId"],
             name=target_name,
-            target_type="lambda",
-            target_payload={
-                "lambdaArn": lambda_arn,
-                "toolSchema": {"inlinePayload": schema},
+            targetConfiguration={
+                "mcp": {
+                    "lambda": {
+                        "lambdaArn": lambda_arn,
+                        "toolSchema": {"inlinePayload": schema},
+                    }
+                }
             },
+            # The gateway calls the Lambda with its own execution role (roleArn above).
+            credentialProviderConfigurations=[{"credentialProviderType": "GATEWAY_IAM_ROLE"}],
         )
         print(f"  ✅ {target_name} registered")
 
@@ -198,11 +196,9 @@ def deploy(query_only=False):
 
 
 def cleanup():
-    # The toolkit has no delete_mcp_gateway in this version, so use the boto3
-    # control client directly. A gateway can't be deleted while it has targets,
-    # so delete all targets first, then the gateway. Find the gateway by name.
-    client = GatewayClient(region_name=REGION)
-    cp = client.client
+    # A gateway can't be deleted while it has targets, so delete all targets
+    # first, then the gateway. Find the gateway by name.
+    cp = boto3.client("bedrock-agentcore-control", region_name=REGION)
 
     print("  Looking up gateway by name...")
     gateway_id = None
@@ -271,7 +267,6 @@ if __name__ == "__main__":
         cleanup()
     else:
         if not ACCOUNT_ID:
-            import boto3
             ACCOUNT_ID = boto3.client("sts").get_caller_identity()["Account"]
             os.environ["AWS_ACCOUNTID"] = ACCOUNT_ID
         deploy(query_only="--query-only" in sys.argv)

@@ -209,9 +209,9 @@ cd ~/dbopsAgents
 agentcore remove all --yes
 agentcore deploy --yes   # deploying a project with no resources removes the deployed stack
 
-# Only for agents deployed by an earlier, toolkit-based version of deploy.sh
-# (run from the repo root after `source .env && source .venv/bin/activate`):
-# python3 scripts/cleanup_agents.py
+# Or run the wrapper from the repo root: it does the CLI teardown above, then sweeps
+# any leftover `dbopsAgents_*` runtimes and memories through the API
+# ./deployment/agentcore/cleanup.sh
 
 # Remove VPC endpoints (if you deployed with Option B)
 aws cloudformation delete-stack --stack-name dbops-vpc-endpoints --region "$AWS_REGION"
@@ -238,8 +238,7 @@ aws cloudformation delete-stack --stack-name dbops-infra --region "$AWS_REGION"
 | └── 📦 `requirements.txt` | Python dependencies |
 | **scripts/** | |
 | ├── ✅ `validate_prerequisites.py` | Checks infra requirements (Option B) |
-| ├── 🧠 `setup_memory.py` | Creates shared memory with boto3 (no longer used by `deploy.sh`, which adds the memory with `agentcore add memory`) |
-| └── 🧹 `cleanup_agents.py` | Deletes agents + shared memory deployed by earlier, toolkit-based versions of `deploy.sh` |
+| └── 🧹 `cleanup_agents.py` | API fallback: deletes leftover `dbopsAgents_*` runtimes and memories |
 | **templates/** | CloudFormation templates |
 | ├── 🏗️ `infrastructure.yaml` | VPC, RDS, VPC endpoints, SNS, bastion |
 | ├── 🔐 `agentcore-role.yaml` | IAM execution role for agents |
@@ -285,4 +284,4 @@ All configuration lives in [`config/settings.py`](../../db-engines/sql-server/co
 | File | Description |
 |------|-------------|
 | `deploy.sh` | Creates the AgentCore CLI v1 project, then builds and deploys shared memory + all 5 agents |
-| `cleanup.sh` | Thin wrapper around `scripts/cleanup_agents.py`, for agents deployed by earlier, toolkit-based versions of `deploy.sh` |
+| `cleanup.sh` | Runs `agentcore remove all --yes` + `agentcore deploy --yes` in the project directory, then `scripts/cleanup_agents.py` for leftovers |
