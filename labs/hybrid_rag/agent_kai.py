@@ -59,7 +59,7 @@ def _fetch(source):
     if table not in TABLES:
         return None
     pk, cols, *db = TABLES[table]
-    rows = sql(f"SELECT {cols} FROM dbo.{table.split('.')[-1]} WHERE {pk} = %s", (int(key),), database=db[0] if db else "TravelAI")
+    rows = sql(f"SELECT {pk}, {cols} FROM dbo.{table.split('.')[-1]} WHERE {pk} = %s", (int(key),), database=db[0] if db else "TravelAI")
     return {k: (float(v) if hasattr(v, "is_finite") else v) for k, v in rows[0].items()} if rows else None
 
 

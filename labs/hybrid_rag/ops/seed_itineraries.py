@@ -9,7 +9,8 @@ change any table or column.
 Seeded bookings carry BookingDate = 2027-06-15 10:10:10 so the script can remove
 and recreate them on every run.
 
-Usage:  python3 seed_itineraries.py
+Usage:  python3 seed_itineraries.py            # seed (replaces an earlier seed)
+        python3 seed_itineraries.py --remove   # remove the seeded rows only
 """
 import os
 import sys
@@ -57,6 +58,10 @@ def main():
             cur.execute(f"DELETE FROM dbo.{t} WHERE BookingID IN ({ids})")
         cur.execute(f"DELETE FROM dbo.Bookings WHERE BookingID IN ({ids})")
     print(f"1. Removed {len(old)} previously seeded bookings")
+    if "--remove" in sys.argv:
+        conn.commit()
+        conn.close()
+        return
 
     # 2. The disrupted flight: the inbound flight on DAY with the most onward connections
     cur.execute(f"""WITH c AS ({CONNECTIONS})
