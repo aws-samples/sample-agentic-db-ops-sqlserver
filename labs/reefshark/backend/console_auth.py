@@ -15,9 +15,12 @@ Both are compared against the same token file. Fails closed: if the token file
 is missing or empty, every gated request is rejected.
 """
 import hmac
+import logging
 import os
 
 from fastapi import Cookie, Header, HTTPException
+
+log = logging.getLogger("console_auth")
 
 TOKEN_FILE = os.getenv(
     "CONSOLE_TOKEN_FILE", "/home/participant/.code-editor-server/data/token")
@@ -38,5 +41,9 @@ def require_console_token(x_console_token: str = Header(default=""),
         raise HTTPException(status_code=503, detail="Console token is not configured on this host")
     supplied = [t for t in (x_console_token, vscode_tkn) if t]
     if not any(hmac.compare_digest(t, expected) for t in supplied):
+        # Log which credentials arrived (never their values) to diagnose 401s.
+        log.warning("console auth rejected: header=%s cookie=%s",
+                    "absent" if not x_console_token else "mismatch",
+                    "absent" if not vscode_tkn else "mismatch")
         raise HTTPException(status_code=401, detail="Not authorized: open Code Editor from the workshop URL first, or add ?tkn=<Code Editor token> to this page's URL")
     return True
