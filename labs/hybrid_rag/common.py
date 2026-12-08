@@ -1,0 +1,82 @@
+"""Shared helpers for Lab 3 (Agentic Hybrid RAG).
+
+- sql(): run a query against the TravelAI database on Amazon RDS for SQL Server
+- sparql() / sparql_update(): query the travel ontology graph in Amazon Neptune
+  over HTTPS, signed with SigV4 using the caller's IAM role (no passwords)
+"""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+import boto3
+import pymssql
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
+
+REGION = os.getenv("AWS_REGION", "us-west-2")
+NEPTUNE_ENDPOINT = os.getenv("NEPTUNE_ENDPOINT", "")
+DB_SECRET_ID = os.getenv("DB_SECRET_ID", "dbops-infra-sqlserver-secret")
+DATABASE = "TravelAI"
+GRAPH = "http://atlas.example/graph/travel"
+
+PREFIXES = """PREFIX atl:  <http://atlas.example/ontology#>
+PREFIX id:   <http://atlas.example/id/>
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+"""
+
+_session = boto3.Session(region_name=REGION)
+_creds = None
+
+
+# ---------------------------------------------------------------- SQL Server
+
+def sql(query, params=None, as_dict=True):
+    """Run one query on TravelAI and return the rows."""
+    secret = json.loads(_session.client("secretsmanager").get_secret_value(SecretId=DB_SECRET_ID)["SecretString"])
+    conn = pymssql.connect(server=secret["host"], user=secret["username"], password=secret["password"],
+                           port=int(secret["port"]), database=DATABASE, login_timeout=15, timeout=120)
+    try:
+        cur = conn.cursor(as_dict=as_dict)
+        cur.execute(query, params or ())
+        rows = cur.fetchall() if cur.description else []
+        conn.commit()
+        return rows
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- Neptune (SPARQL)
+
+def _neptune_call(form):
+    global _creds
+    if not NEPTUNE_ENDPOINT:
+        raise RuntimeError("NEPTUNE_ENDPOINT is not set. Run: source ~/.bashrc")
+    _creds = _creds or _session.get_credentials()
+    url = f"https://{NEPTUNE_ENDPOINT}:8182/sparql"
+    body = urllib.parse.urlencode(form)
+    req = AWSRequest(method="POST", url=url, data=body,
+                     headers={"Content-Type": "application/x-www-form-urlencoded",
+                              "Accept": "application/sparql-results+json"})
+    SigV4Auth(_creds.get_frozen_credentials(), "neptune-db", REGION).add_auth(req)
+    http = urllib.request.Request(url, data=body.encode(), headers=dict(req.headers), method="POST")
+    with urllib.request.urlopen(http, timeout=60) as resp:
+        return resp.read().decode()
+
+
+def sparql(query):
+    """Run a SPARQL SELECT and return a list of {variable: value} dicts."""
+    data = json.loads(_neptune_call({"query": PREFIXES + query}))
+    return [{k: v["value"] for k, v in row.items()} for row in data["results"]["bindings"]]
+
+
+def sparql_update(update):
+    """Run a SPARQL UPDATE (INSERT DATA, DROP GRAPH, ...)."""
+    return _neptune_call({"update": PREFIXES + update})
+
+
+def local(uri):
+    """Short name of a URI: http://atlas.example/ontology#Family -> Family."""
+    return uri.rsplit("#", 1)[-1].rsplit("/", 1)[-1]

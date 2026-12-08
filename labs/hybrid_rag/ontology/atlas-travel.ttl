@@ -1,0 +1,100 @@
+@prefix atl:  <http://atlas.example/ontology#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# Atlas Adventures travel ontology (schema).
+# Instances (destinations, activities, stays) are generated from the TravelAI
+# database by build_graph.py. skos:altLabel holds the words travelers use, so a
+# request can be linked to concepts without hard-coding synonyms in the code.
+
+atl: a owl:Ontology ;
+    rdfs:label "Atlas Adventures travel ontology" .
+
+# ---------------------------------------------------------------- classes
+
+atl:Destination a owl:Class ; rdfs:label "Destination" .
+atl:Stay        a owl:Class ; rdfs:label "Stay" ; skos:altLabel "hotel", "resort", "villa", "apartment", "hostel" .
+atl:Month       a owl:Class ; rdfs:label "Month" .
+atl:Season      a owl:Class ; rdfs:label "Season" .
+atl:TravelerType a owl:Class ; rdfs:label "Traveler type" .
+atl:Feature     a owl:Class ; rdfs:label "Destination feature" .
+
+atl:Activity a owl:Class ; rdfs:label "Activity" .
+
+atl:WaterActivity a owl:Class ; rdfs:subClassOf atl:Activity ;
+    rdfs:label "Water activity" ;
+    skos:altLabel "water", "in the water", "swim", "swimming", "snorkel", "snorkeling" .
+atl:Surfing  a owl:Class ; rdfs:subClassOf atl:WaterActivity ; rdfs:label "Surfing" ; skos:altLabel "surf", "surfing" .
+atl:Paddling a owl:Class ; rdfs:subClassOf atl:WaterActivity ; rdfs:label "Paddling" ; skos:altLabel "canoe", "kayak", "paddle" .
+atl:BoatTrip a owl:Class ; rdfs:subClassOf atl:WaterActivity ; rdfs:label "Boat trip" ; skos:altLabel "boat", "sail", "sailing", "cruise" .
+
+atl:OutdoorActivity a owl:Class ; rdfs:subClassOf atl:Activity ; rdfs:label "Outdoor activity" ; skos:altLabel "outdoor", "outdoors" .
+atl:Hiking       a owl:Class ; rdfs:subClassOf atl:OutdoorActivity ; rdfs:label "Hiking" ; skos:altLabel "hike", "hiking", "trek", "trail" .
+atl:SnowActivity a owl:Class ; rdfs:subClassOf atl:OutdoorActivity ; rdfs:label "Snow activity" ; skos:altLabel "ski", "skiing", "snow" .
+atl:Wildlife     a owl:Class ; rdfs:subClassOf atl:OutdoorActivity ; rdfs:label "Wildlife" ; skos:altLabel "wildlife", "safari", "animals", "penguins" .
+atl:Sightseeing  a owl:Class ; rdfs:subClassOf atl:OutdoorActivity ; rdfs:label "Sightseeing" ; skos:altLabel "views", "scenic" .
+atl:Adrenaline   a owl:Class ; rdfs:subClassOf atl:OutdoorActivity ; rdfs:label "Adrenaline" ; skos:altLabel "bungy", "adrenaline", "extreme" .
+
+atl:CultureActivity a owl:Class ; rdfs:subClassOf atl:Activity ; rdfs:label "Culture" ; skos:altLabel "culture", "museum", "history", "temple" .
+atl:FoodActivity    a owl:Class ; rdfs:subClassOf atl:Activity ; rdfs:label "Food" ; skos:altLabel "food", "tapas", "cuisine" .
+atl:Wellness        a owl:Class ; rdfs:subClassOf atl:Activity ; rdfs:label "Wellness" ; skos:altLabel "yoga", "wellness", "spa" .
+
+# ---------------------------------------------------------------- properties
+
+atl:inDestination a owl:ObjectProperty ; rdfs:label "in destination" ;
+    rdfs:domain [ owl:unionOf ( atl:Activity atl:Stay ) ] ; rdfs:range atl:Destination .
+atl:offersActivity a owl:ObjectProperty ; rdfs:label "offers activity" ;
+    owl:inverseOf atl:inDestination ; rdfs:domain atl:Destination ; rdfs:range atl:Activity .
+atl:hasStay a owl:ObjectProperty ; rdfs:label "has stay" ; rdfs:domain atl:Destination ; rdfs:range atl:Stay .
+atl:goodIn a owl:ObjectProperty ; rdfs:label "best season" ; rdfs:domain atl:Destination ; rdfs:range atl:Season .
+atl:includesMonth a owl:ObjectProperty ; rdfs:label "includes month" ; rdfs:domain atl:Season ; rdfs:range atl:Month .
+atl:hasFeature a owl:ObjectProperty ; rdfs:label "has feature" ; rdfs:domain atl:Destination ; rdfs:range atl:Feature .
+atl:suitableFor a owl:ObjectProperty ; rdfs:label "suitable for" ; rdfs:range atl:TravelerType .
+atl:notSuitableFor a owl:ObjectProperty ; rdfs:label "not suitable for" ; rdfs:range atl:TravelerType .
+atl:inHemisphere a owl:DatatypeProperty ; rdfs:label "hemisphere" ; rdfs:domain atl:Destination .
+atl:sourceRecord a owl:DatatypeProperty ; rdfs:label "TravelAI record" ;
+    rdfs:comment "Table and key of the SQL Server row this node was built from, for example Activities#10" .
+
+# ---------------------------------------------------------------- traveler types and features
+
+atl:Family a atl:TravelerType ; rdfs:label "Family" ; skos:altLabel "family", "kids", "children", "child", "family-friendly" .
+atl:Couple a atl:TravelerType ; rdfs:label "Couple" ; skos:altLabel "couple", "romantic", "honeymoon" .
+atl:Solo   a atl:TravelerType ; rdfs:label "Solo" ; skos:altLabel "solo", "backpacker" .
+
+atl:Coast    a atl:Feature ; rdfs:label "Coast" ; skos:altLabel "beach", "coast", "coastal", "seaside", "island", "ocean" .
+atl:Mountains a atl:Feature ; rdfs:label "Mountains" ; skos:altLabel "mountain", "mountains", "alpine" .
+atl:Historic a atl:Feature ; rdfs:label "Historic city" ; skos:altLabel "historic", "ancient", "old town" .
+
+# ---------------------------------------------------------------- months and seasons
+# Seasons depend on the hemisphere: July is summer in Santorini but winter in Cape Town.
+# Dry seasons are local, so each one is its own individual.
+
+atl:January a atl:Month ; rdfs:label "January" ; skos:altLabel "jan" .
+atl:February a atl:Month ; rdfs:label "February" ; skos:altLabel "feb" .
+atl:March a atl:Month ; rdfs:label "March" ; skos:altLabel "mar" .
+atl:April a atl:Month ; rdfs:label "April" ; skos:altLabel "apr" .
+atl:May a atl:Month ; rdfs:label "May" .
+atl:June a atl:Month ; rdfs:label "June" ; skos:altLabel "jun" .
+atl:July a atl:Month ; rdfs:label "July" ; skos:altLabel "jul" .
+atl:August a atl:Month ; rdfs:label "August" ; skos:altLabel "aug" .
+atl:September a atl:Month ; rdfs:label "September" ; skos:altLabel "sep", "sept" .
+atl:October a atl:Month ; rdfs:label "October" ; skos:altLabel "oct" .
+atl:November a atl:Month ; rdfs:label "November" ; skos:altLabel "nov" .
+atl:December a atl:Month ; rdfs:label "December" ; skos:altLabel "dec" .
+
+atl:NorthernSpring a atl:Season ; rdfs:label "Spring (northern hemisphere)" ; atl:includesMonth atl:March, atl:April, atl:May .
+atl:NorthernSummer a atl:Season ; rdfs:label "Summer (northern hemisphere)" ; atl:includesMonth atl:June, atl:July, atl:August .
+atl:NorthernWinter a atl:Season ; rdfs:label "Winter (northern hemisphere)" ; atl:includesMonth atl:December, atl:January, atl:February .
+atl:SouthernSpring a atl:Season ; rdfs:label "Spring (southern hemisphere)" ; atl:includesMonth atl:September, atl:October, atl:November .
+atl:SouthernSummer a atl:Season ; rdfs:label "Summer (southern hemisphere)" ; atl:includesMonth atl:December, atl:January, atl:February .
+atl:SouthernWinter a atl:Season ; rdfs:label "Winter (southern hemisphere)" ; atl:includesMonth atl:June, atl:July, atl:August .
+atl:TropicalDryWinter a atl:Season ; rdfs:label "Cool dry season (Thailand)" ; atl:includesMonth atl:November, atl:December, atl:January, atl:February .
+atl:DrySeasonIndonesia a atl:Season ; rdfs:label "Dry season (Indonesia)" ;
+    atl:includesMonth atl:April, atl:May, atl:June, atl:July, atl:August, atl:September, atl:October .
+atl:DrySeasonAndes a atl:Season ; rdfs:label "Dry season (Andes)" ;
+    atl:includesMonth atl:May, atl:June, atl:July, atl:August, atl:September .
+atl:DrySeasonEastAfrica a atl:Season ; rdfs:label "Dry season (East Africa)" ;
+    atl:includesMonth atl:June, atl:July, atl:August, atl:September, atl:October .
