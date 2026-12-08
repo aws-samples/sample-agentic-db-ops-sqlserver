@@ -26,7 +26,7 @@ export default function FareSearchPanel() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [workers, setWorkers] = useState<Record<string, number>>({ seatmap: 7, lookup: 7, hold: 7 });
+  const [workers, setWorkers] = useState<Record<string, number>>({ seatmap: 4, lookup: 7, hold: 8 });
   const [busy, setBusy] = useState<string | null>(null);
   const [hasToken, setHasToken] = useState(true);
 
