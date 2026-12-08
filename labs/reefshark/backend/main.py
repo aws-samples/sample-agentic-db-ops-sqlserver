@@ -38,10 +38,20 @@ app.add_middleware(
 
 @app.middleware("http")
 async def no_store_for_api(request, call_next):
-    """Live console data must never be cached (CloudFront or browser)."""
+    """Live console data must never be cached (CloudFront or browser).
+
+    Console pages are revalidated on every load so a rebuilt frontend shows up
+    without a hard refresh. Next.js hashed assets under /app/_next/static/ never
+    change, so they can be cached.
+    """
     response = await call_next(request)
-    if request.url.path.startswith("/app/api/"):
+    path = request.url.path
+    if path.startswith("/app/api/"):
         response.headers["Cache-Control"] = "no-store"
+    elif path.startswith("/app/_next/static/"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif path.startswith("/app"):
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
