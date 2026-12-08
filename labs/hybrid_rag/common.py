@@ -59,7 +59,7 @@ def _neptune_call(form, path="sparql"):
     body = urllib.parse.urlencode(form)
     req = AWSRequest(method="POST", url=url, data=body,
                      headers={"Content-Type": "application/x-www-form-urlencoded",
-                              "Accept": "application/sparql-results+json"})
+                              "Accept": "application/sparql-results+json" if path == "sparql" else "application/json"})
     SigV4Auth(_creds.get_frozen_credentials(), "neptune-db", REGION).add_auth(req)
     http = urllib.request.Request(url, data=body.encode(), headers=dict(req.headers), method="POST")
     with urllib.request.urlopen(http, timeout=60) as resp:
