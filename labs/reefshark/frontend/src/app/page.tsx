@@ -297,7 +297,7 @@ export default function Home() {
   return (
     <main className="min-h-screen flex flex-col">
       <Header />
-      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[1fr_380px] min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[1fr_420px] min-h-0 overflow-hidden">
         {/* Left: Search */}
         <div className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
@@ -368,8 +368,14 @@ export default function Home() {
         {/* Right: Chat */}
         <div className="bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
           <div className="p-4 border-b border-slate-100">
-            <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" /> Meet Your Travel Planner: Agent Kai
+            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
+              <span>
+                Meet Your Travel Planner:{" "}
+                <span className="font-extrabold uppercase tracking-wide bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
+                  Agent Kai
+                </span>
+              </span>
             </h3>
             <p className="text-base text-slate-600 mt-2 leading-relaxed">
               Agent Kai specializes in seamless island getaways, coastal escapes, and effortless global itineraries.
