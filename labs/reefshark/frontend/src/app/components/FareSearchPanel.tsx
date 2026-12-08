@@ -75,8 +75,9 @@ export default function FareSearchPanel() {
 
       {!hasToken && (
         <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          Buttons need the workshop token. Open this console from the workshop&apos;s Load Runner link,
-          or add <span className="font-mono">?tkn=&lt;your Code Editor token&gt;</span> to the URL.
+          If the buttons return &quot;Not authorized&quot;, open Code Editor from the workshop&apos;s Code Editor URL
+          first (in this browser), then reload this page. You can also open this page with
+          <span className="font-mono"> ?tkn=&lt;your Code Editor token&gt;</span> added to the URL.
         </div>
       )}
       {message && <div className="text-[11px] text-slate-700 bg-slate-100 rounded-lg p-2">{message}</div>}
