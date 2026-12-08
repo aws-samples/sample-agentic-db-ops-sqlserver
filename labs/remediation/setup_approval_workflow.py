@@ -421,20 +421,23 @@ def main():
     print("[5/5] Creating SNS topic...")
     topic_arn = create_sns_topic()
 
-    # SES email setup
+    # Subscribe the approver's email to the topic. SNS sends a confirmation email;
+    # approval requests arrive only after the subscription is confirmed.
     print()
     email = input("[6/6] Enter your email address for approval notifications: ").strip()
     if email:
-        ses_client = boto3.client('ses', region_name=AWS_REGION)
-        try:
-            ses_client.verify_email_identity(EmailAddress=email)
-            print(f"  ✅ SES verification email sent to {email}")
-            print(f"     Check your inbox and click the verification link.")
-        except Exception as e:
-            print(f"  ⚠️  SES verification failed: {e}")
+        sub = sns_client.subscribe(TopicArn=topic_arn, Protocol='email', Endpoint=email,
+                                   ReturnSubscriptionArn=True)['SubscriptionArn']
+        confirmed = sns_client.get_subscription_attributes(SubscriptionArn=sub)['Attributes'].get('PendingConfirmation') == 'false'
+        if confirmed:
+            print(f"  ✅ {email} is already subscribed to approval notifications")
+        else:
+            print(f"  ✅ Subscription requested for {email}")
+            print("     Check your inbox for 'AWS Notification - Subscription Confirmation'")
+            print("     and click 'Confirm subscription' before you continue.")
     else:
-        email = 'your-email@example.com'
-        print("  ⚠️  No email provided. Set SES_SENDER_EMAIL and SES_RECIPIENT_EMAIL manually.")
+        email = ''
+        print("  ⚠  No email provided. Re-run this script with your email to receive approval requests.")
 
     # Save config
     config = {
@@ -442,7 +445,7 @@ def main():
         'table_name': table_name,
         'topic_arn': topic_arn,
         'lambda_arn': lambda_arn,
-        'ses_email': email,
+        'approval_email': email,
         'region': AWS_REGION
     }
     with open('approval_workflow_config.json', 'w') as f:
@@ -465,8 +468,9 @@ def main():
     existing['APPROVAL_API_URL'] = f'export APPROVAL_API_URL={api_url}'
     existing['APPROVAL_TABLE_NAME'] = f'export APPROVAL_TABLE_NAME={table_name}'
     existing['APPROVAL_SNS_TOPIC_ARN'] = f'export APPROVAL_SNS_TOPIC_ARN={topic_arn}'
-    existing['SES_SENDER_EMAIL'] = f'export SES_SENDER_EMAIL={email}'
-    existing['SES_RECIPIENT_EMAIL'] = f'export SES_RECIPIENT_EMAIL={email}'
+    existing['APPROVAL_EMAIL'] = f'export APPROVAL_EMAIL={email}'
+    existing.pop('SES_SENDER_EMAIL', None)
+    existing.pop('SES_RECIPIENT_EMAIL', None)
 
     # Write env file
     with open(env_file, 'w') as f:
@@ -488,8 +492,7 @@ def main():
     print("  ╠══════════════════════════════════════════════════╣")
     print(f"  ║  APPROVAL_API_URL:    {api_url[:25]+'...' if len(api_url)>25 else api_url:<28}║")
     print(f"  ║  APPROVAL_TABLE:      {table_name:<28}║")
-    print(f"  ║  SES_SENDER_EMAIL:    {email:<28}║")
-    print(f"  ║  SES_RECIPIENT_EMAIL: {email:<28}║")
+    print(f"  ║  APPROVAL_EMAIL:      {email:<28}║")
     print("  ╚══════════════════════════════════════════════════╝")
     print(f"\n  Run: source ~/.dbops_env")
 

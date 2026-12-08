@@ -148,95 +148,27 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
         timestamp_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         sql_section = f"\n  SQL STATEMENT:\n  {sql_statement}\n" if sql_statement else ""
         
-        # Send HTML email via SES for beautiful buttons
-        ses_sender = os.getenv('SES_SENDER_EMAIL', 'sudhamin@amazon.com')
-        ses_recipient = os.getenv('SES_RECIPIENT_EMAIL', 'sudhamin@amazon.com')
-        
-        html_email = f"""
-<html>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; margin: 0; padding: 40px 20px;">
-  <div style="max-width: 560px; margin: 0 auto; background: white; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); overflow: hidden;">
-    
-    <div style="background: linear-gradient(135deg, #1e293b 0%, #334155 100%); padding: 32px; text-align: center;">
-      <h1 style="color: white; margin: 0; font-size: 20px; font-weight: 600;">Database Operations</h1>
-      <p style="color: #94a3b8; margin: 8px 0 0; font-size: 14px;">Action Approval Request</p>
-    </div>
-    
-    <div style="padding: 32px;">
-      <div style="background: #fef3c7; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 0 8px 8px 0; margin-bottom: 24px;">
-        <strong style="color: #92400e;">Risk Level: {risk_level}</strong>
-      </div>
-      
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
-        <tr>
-          <td style="padding: 8px 0; color: #64748b; font-size: 14px; width: 120px;">Action</td>
-          <td style="padding: 8px 0; color: #1e293b; font-size: 14px; font-weight: 600;">{action_name}</td>
-        </tr>
-        <tr>
-          <td style="padding: 8px 0; color: #64748b; font-size: 14px;">Request ID</td>
-          <td style="padding: 8px 0; color: #1e293b; font-size: 14px; font-family: monospace;">{request_id}</td>
-        </tr>
-        <tr>
-          <td style="padding: 8px 0; color: #64748b; font-size: 14px;">Timestamp</td>
-          <td style="padding: 8px 0; color: #1e293b; font-size: 14px;">{timestamp_str}</td>
-        </tr>
-      </table>
-      
-      <div style="background: #f8fafc; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-        <p style="color: #64748b; font-size: 12px; text-transform: uppercase; margin: 0 0 8px; letter-spacing: 0.5px;">Description</p>
-        <p style="color: #1e293b; font-size: 14px; margin: 0;">{description}</p>
-      </div>
-      
-      {"<div style='background: #f8fafc; border-radius: 8px; padding: 16px; margin-bottom: 24px;'><p style=color: #64748b; font-size: 12px; text-transform: uppercase; margin: 0 0 8px; letter-spacing: 0.5px;>SQL Statement</p><pre style=color: #1e293b; font-size: 13px; margin: 0; white-space: pre-wrap;>" + sql_statement + "</pre></div>" if sql_statement else ""}
-      
-      <div style="text-align: center; padding: 24px 0;">
-        <a href="{approve_url}" style="display: inline-block; background: #10b981; color: white; padding: 14px 36px; 
-           border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; margin: 0 8px;
-           box-shadow: 0 2px 8px rgba(16,185,129,0.3);">
-          Approve
-        </a>
-        <a href="{reject_url}" style="display: inline-block; background: #ef4444; color: white; padding: 14px 36px; 
-           border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; margin: 0 8px;
-           box-shadow: 0 2px 8px rgba(239,68,68,0.3);">
-          Reject
-        </a>
-      </div>
-      
-      <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 16px 0 0;">
-        This request expires in {APPROVAL_TIMEOUT_MINUTES} minutes. If no action is taken, the request will be auto-rejected.
-      </p>
-    </div>
-    
-    <div style="background: #f8fafc; padding: 16px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
-      <p style="color: #94a3b8; font-size: 11px; margin: 0;">Autonomous DB Operations &bull; Actions Agent</p>
-    </div>
-  </div>
-</body>
-</html>"""
-
-        # Try SES first (HTML), fall back to SNS (plain text)
-        try:
-            ses = boto3.client('ses', region_name=AWS_REGION)
-            ses.send_email(
-                Source=ses_sender,
-                Destination={'ToAddresses': [ses_recipient]},
-                Message={
-                    'Subject': {'Data': f'[{risk_level}] Approve: {action_name}'},
-                    'Body': {
-                        'Html': {'Data': html_email},
-                        'Text': {'Data': f'Action: {action_name}\nRisk: {risk_level}\nDescription: {description}\n\nApprove: {approve_url}\nReject: {reject_url}'}
-                    }
-                }
-            )
-        except Exception as ses_error:
-            # Fallback to SNS plain text
-            plain_text = f"Action: {action_name}\nRisk: {risk_level}\nRequest ID: {request_id}\n\nDescription: {description}\n{sql_section}\n\nAPPROVE: {approve_url}\n\nREJECT: {reject_url}\n\nExpires in {APPROVAL_TIMEOUT_MINUTES} minutes."
-            sns = boto3.client('sns', region_name=AWS_REGION)
-            sns.publish(
-                TopicArn=topic_arn,
-                Subject=f'[{risk_level}] Approve: {action_name}',
-                Message=plain_text
-            )
+        # Email the approve/reject links through the SNS approval topic. The approver
+        # subscribed to it (and confirmed) when they ran setup_approval_workflow.py.
+        plain_text = (
+            f"Database action approval request\n\n"
+            f"Action:      {action_name}\n"
+            f"Risk level:  {risk_level}\n"
+            f"Request ID:  {request_id}\n"
+            f"Requested:   {timestamp_str}\n\n"
+            f"Description:\n{description}\n"
+            f"{sql_section}\n"
+            f"APPROVE this action:\n{approve_url}\n\n"
+            f"REJECT this action:\n{reject_url}\n\n"
+            f"Each link opens a confirmation page. This request expires in "
+            f"{APPROVAL_TIMEOUT_MINUTES} minutes; if no one responds, the action is not run."
+        )
+        sns = boto3.client('sns', region_name=AWS_REGION)
+        sns.publish(
+            TopicArn=topic_arn,
+            Subject=f'[{risk_level}] Approve: {action_name}'[:100],
+            Message=plain_text
+        )
 
         print(f"\n  📧 Approval request sent (ID: {request_id}). Waiting for response...")
 
