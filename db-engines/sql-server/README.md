@@ -57,8 +57,9 @@ From the repo root:
 ### 4. Test
 
 ```bash
-agentcore invoke --agent database_health_agent '{"prompt": "What is the current CPU utilization?"}'
-agentcore invoke --agent supervisor_agent '{"prompt": "Give me a complete database health report"}'
+cd ~/dbopsAgents   # the AgentCore CLI project that deploy.sh creates
+agentcore invoke --runtime database_health_agent --payload '{"prompt": "What is the current CPU utilization?"}'
+agentcore invoke --runtime supervisor_agent --payload '{"prompt": "Give me a complete database health report"}'
 ```
 
 ## Tool Reference

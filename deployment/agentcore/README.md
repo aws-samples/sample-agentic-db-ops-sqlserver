@@ -13,10 +13,14 @@ Run every command in this guide from the repo root.
 - AWS account with Amazon Bedrock model access (Claude Opus 5)
 - Amazon RDS for SQL Server instance (see [Infrastructure Setup](#2-infrastructure-setup) below)
 - Python 3.10+
-- [AgentCore Starter Toolkit](https://aws.github.io/bedrock-agentcore-starter-toolkit/) installed:
+- Node.js 20.12 or later, [uv](https://docs.astral.sh/uv/), and `jq`
+- [AgentCore CLI](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-cli-way-to-interact.html) v1 (`@aws/agentcore`) installed:
   ```bash
-  pip install bedrock-agentcore-starter-toolkit
+  npm install -g @aws/agentcore
+  agentcore --version
   ```
+  If `agentcore --version` reports an error, an older Python `agentcore` command is shadowing the npm one. Remove the old package (`pip uninstall bedrock-agentcore-starter-toolkit`) and open a new terminal.
+- AWS credentials that can call AgentCore APIs and assume the AWS CDK bootstrap roles. AgentCore CLI v1 deploys with AWS CDK, and the first `agentcore deploy` bootstraps CDK in your account and Region. See [Get started with the AgentCore CLI](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-get-started-cli.html) for the prerequisites.
 
 ### 1. Clone and set up
 
@@ -160,41 +164,54 @@ echo "export AGENTCORE_ROLE_ARN=$ROLE_ARN" >> .env
 ./deployment/agentcore/deploy.sh
 ```
 
-This script:
-1. Creates shared memory with semantic + summarization strategies
-2. Deploys all 5 agents to AgentCore Runtime in your private subnet
-3. Resolves sub-agent ARNs and passes them to the Supervisor
-4. Automatically updates `.env` with the new agent ARNs
-5. Generates `.bedrock_agentcore.yaml` for `agentcore invoke` CLI usage
+This script uses the AgentCore CLI v1 project workflow:
+1. Creates an AgentCore project named `dbopsAgents` in `$HOME` (set `AGENTCORE_PROJECT_PARENT` to use another directory) with `agentcore create --template empty`
+2. Adds the 5 agents as runtimes with `agentcore add runtime`, and the shared memory (semantic + summarization strategies) with `agentcore add memory`
+3. Copies each agent's code, `config/`, and `tools/` into its runtime directory
+4. Writes the `AGENTCORE_ROLE_ARN` execution role, VPC settings (`SUBNET1`, `SECURITY_GROUP_ID`), and environment variables into `agentcore/agentcore.json`, so the CLI does not create IAM roles
+5. Runs `agentcore build` and `agentcore deploy`
+6. Reads the memory ID and runtime ARNs from `agentcore status --json`, passes them to the agents (the Supervisor receives the four sub-agent ARNs), and redeploys
+7. Updates `.env` with the new agent ARNs
+
+The script is safe to re-run. It reuses the existing project and deploys only the changes.
 
 ### 6. Start using
 
-Start with the Supervisor agent — it routes your request to the right sub-agent(s) automatically:
+Run `agentcore` commands from the project directory (`cd ~/dbopsAgents`, or the directory you set with `AGENTCORE_PROJECT_PARENT`). Start with the Supervisor agent — it routes your request to the right sub-agent(s) automatically:
 
 ```bash
+cd ~/dbopsAgents
+
 # Full investigation (Supervisor routes to sub-agents and correlates findings)
-agentcore invoke --agent supervisor_agent '{"prompt": "Give me a complete database health report"}'
+agentcore invoke --runtime supervisor_agent --payload '{"prompt": "Give me a complete database health report"}'
 
 # Ask anything — Supervisor decides which agents to call
-agentcore invoke --agent supervisor_agent '{"prompt": "Why is the database slow?"}'
-agentcore invoke --agent supervisor_agent '{"prompt": "Run a security audit"}'
+agentcore invoke --runtime supervisor_agent --payload '{"prompt": "Why is the database slow?"}'
+agentcore invoke --runtime supervisor_agent --payload '{"prompt": "Run a security audit"}'
 ```
 
 You can also call individual agents directly if you know which domain you need:
 
 ```bash
-agentcore invoke --agent database_health_agent '{"prompt": "What is the current CPU utilization?"}'
-agentcore invoke --agent query_performance_agent '{"prompt": "Show me the top 5 slowest queries"}'
-agentcore invoke --agent security_audit_agent '{"prompt": "Check TDE encryption status"}'
-agentcore invoke --agent data_lifecycle_agent '{"prompt": "What are the current table sizes?"}'
+agentcore invoke --runtime database_health_agent --payload '{"prompt": "What is the current CPU utilization?"}'
+agentcore invoke --runtime query_performance_agent --payload '{"prompt": "Show me the top 5 slowest queries"}'
+agentcore invoke --runtime security_audit_agent --payload '{"prompt": "Check TDE encryption status"}'
+agentcore invoke --runtime data_lifecycle_agent --payload '{"prompt": "What are the current table sizes?"}'
 ```
+
+Check the deployed resources and their ARNs with `agentcore status --json`.
 
 ### 7. Cleanup
 
 ```bash
-# Remove all agents and shared memory
-source .env && source .venv/bin/activate
-python3 scripts/cleanup_agents.py
+# Remove all agents and shared memory (AgentCore CLI v1 project)
+cd ~/dbopsAgents
+agentcore remove all --yes
+agentcore deploy --yes   # deploying a project with no resources removes the deployed stack
+
+# Only for agents deployed by an earlier, toolkit-based version of deploy.sh
+# (run from the repo root after `source .env && source .venv/bin/activate`):
+# python3 scripts/cleanup_agents.py
 
 # Remove VPC endpoints (if you deployed with Option B)
 aws cloudformation delete-stack --stack-name dbops-vpc-endpoints --region "$AWS_REGION"
@@ -212,7 +229,7 @@ aws cloudformation delete-stack --stack-name dbops-infra --region "$AWS_REGION"
 
 | Path | Description |
 |------|-------------|
-| 📜 `deployment/agentcore/deploy.sh` | Deploys shared memory + all 5 agents |
+| 📜 `deployment/agentcore/deploy.sh` | Creates the AgentCore CLI v1 project, then builds and deploys shared memory + all 5 agents |
 | 📜 `.env` | Your environment variables for the multi-agent system (see [step 4](#4-configure-environment-variables)) |
 | **db-engines/sql-server/** | |
 | ├── 🤖 `agents/` | Agent definitions (5 agents) |
@@ -221,8 +238,8 @@ aws cloudformation delete-stack --stack-name dbops-infra --region "$AWS_REGION"
 | └── 📦 `requirements.txt` | Python dependencies |
 | **scripts/** | |
 | ├── ✅ `validate_prerequisites.py` | Checks infra requirements (Option B) |
-| ├── 🧠 `setup_memory.py` | Creates shared memory |
-| └── 🧹 `cleanup_agents.py` | Deletes agents + shared memory |
+| ├── 🧠 `setup_memory.py` | Creates shared memory with boto3 (no longer used by `deploy.sh`, which adds the memory with `agentcore add memory`) |
+| └── 🧹 `cleanup_agents.py` | Deletes agents + shared memory deployed by earlier, toolkit-based versions of `deploy.sh` |
 | **templates/** | CloudFormation templates |
 | ├── 🏗️ `infrastructure.yaml` | VPC, RDS, VPC endpoints, SNS, bastion |
 | ├── 🔐 `agentcore-role.yaml` | IAM execution role for agents |
@@ -267,5 +284,5 @@ All configuration lives in [`config/settings.py`](../../db-engines/sql-server/co
 
 | File | Description |
 |------|-------------|
-| `deploy.sh` | Deploys shared memory + all 5 agents |
-| `cleanup.sh` | Thin wrapper (actual cleanup is `scripts/cleanup_agents.py`) |
+| `deploy.sh` | Creates the AgentCore CLI v1 project, then builds and deploys shared memory + all 5 agents |
+| `cleanup.sh` | Thin wrapper around `scripts/cleanup_agents.py`, for agents deployed by earlier, toolkit-based versions of `deploy.sh` |

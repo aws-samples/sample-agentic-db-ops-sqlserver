@@ -181,7 +181,7 @@ flowchart TB
 
 ### How the agents work
 
-1. You invoke an agent with `agentcore invoke --agent <name>`.
+1. You invoke an agent with `agentcore invoke --runtime <name> --payload '{"prompt": "..."}'`.
 2. The Supervisor agent calls one or more specialized agents through the AgentCore Runtime `InvokeAgentRuntime` API.
 3. The specialized agents run their tools against SQL Server and AWS APIs.
 4. The foundation model in Amazon Bedrock analyzes the tool output and decides the next step.
@@ -195,7 +195,7 @@ All agents share one AgentCore Memory resource with two strategies:
 - **Semantic strategy** – Extracts and stores facts from every agent session, for example "CPU utilization reached 87% at 14:30 UTC." Any agent can recall these facts without running its tools again.
 - **Summary strategy** – Condenses each investigation session into a summary that later sessions can retrieve.
 
-The deployment script `deployment/agentcore/deploy.sh` creates the memory resource by running `scripts/setup_memory.py`. Each agent connects to it through the `MEMORY_ID` environment variable.
+The deployment script `deployment/agentcore/deploy.sh` adds the memory resource to the AgentCore CLI project with `agentcore add memory`. Each agent connects to it through the `MEMORY_ID` environment variable.
 
 ```
 Session 1: The Database Health agent finds CPU utilization at 87%

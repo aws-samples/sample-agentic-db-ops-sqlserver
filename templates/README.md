@@ -104,7 +104,7 @@ aws iam put-role-policy \
 | Sid | Actions | Purpose |
 |-----|---------|---------|
 | AgentCoreManagement | Create, update, delete, get, list, invoke agent runtimes | `agentcore deploy`, `agentcore invoke`, `agentcore status` |
-| AgentCoreMemoryManagement | Create, delete, get, list memories | `agentcore memory create`, `agentcore memory list` |
+| AgentCoreMemoryManagement | Create, delete, get, list memories | `agentcore add memory` + `agentcore deploy`, `agentcore status` |
 | ECRRepositoryManagement | Create repo, push/pull images | Agent container image build and push |
 | PassRoleToAgentCore | `iam:PassRole` (scoped to AgentCoreDBOpsRole + condition) | Pass execution role during deployment |
 | IAMReadForValidation | `iam:GetRole` | Validate role exists before deploy |

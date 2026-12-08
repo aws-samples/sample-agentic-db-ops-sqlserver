@@ -5,7 +5,7 @@ This creates the serverless translation layer that allows SQL Server
 to call Bedrock via CREATE EXTERNAL MODEL + AI_GENERATE_EMBEDDINGS.
 
 The API is PRIVATE: it is reachable only through an execute-api interface VPC
-endpoint (with private DNS enabled) in the RDS instance's VPC, and its resource
+endpoint in the RDS instance's VPC, and its resource
 policy denies every caller outside that VPC. The script exits with an error if
 that VPC endpoint does not exist; it never falls back to a public API.
 
@@ -51,12 +51,14 @@ vpces = ec2.describe_vpc_endpoints(Filters=[
     {'Name': 'vpc-id', 'Values': [vpc_id]},
 ])['VpcEndpoints']
 vpces = [v for v in vpces if v.get('State') == 'available' and v.get('VpcEndpointType') == 'Interface']
-vpce_ids = [v['VpcEndpointId'] for v in vpces if v.get('PrivateDnsEnabled')]
+# Private DNS is not required: the invoke URL below uses the endpoint-specific
+# hostname, so public execute-api hostnames keep resolving normally in the VPC.
+vpce_ids = [v['VpcEndpointId'] for v in vpces]
 if not vpce_ids:
-    reason = ("none found" if not vpces else "found, but private DNS is not enabled")
+    reason = "none found"
     print(f"\nERROR: no usable execute-api interface VPC endpoint in {vpc_id} ({reason}).", file=sys.stderr)
     print(f"  The embedding proxy is a PRIVATE API Gateway API. It needs an interface VPC endpoint for\n"
-          f"  com.amazonaws.{region}.execute-api in {vpc_id} with private DNS enabled, and a security\n"
+          f"  com.amazonaws.{region}.execute-api in {vpc_id}, and a security\n"
           f"  group that allows inbound HTTPS (443) from the RDS instance. Create it, then re-run.\n"
           f"  This script will not create a public (REGIONAL) API as a fallback.", file=sys.stderr)
     sys.exit(1)
@@ -246,8 +248,9 @@ lam.add_permission(
 # Deploy (also publishes the resource policy)
 apigw.create_deployment(restApiId=api_id, stageName=STAGE)
 
-# Private DNS form of the invoke URL; resolves only inside the VPC with the endpoint
-endpoint = f"https://{api_id}.execute-api.{region}.amazonaws.com/{STAGE}/embed"
+# Endpoint-specific invoke URL (https://<api-id>-<vpce-id>.execute-api...): resolves to the
+# VPC endpoint and works without private DNS. Reachable only from inside the VPC.
+endpoint = f"https://{api_id}-{vpce_ids[0]}.execute-api.{region}.amazonaws.com/{STAGE}/embed"
 print(f"\n   Endpoint (VPC-only): {endpoint}")
 
 # Step 4: Save endpoint for SQL scripts
