@@ -387,7 +387,12 @@ def _recent_stats(cum):
 
 
 def _norm_sql(text):
-    return " ".join((text or "").split()).upper()
+    # SQL Server stores CREATE OR ALTER PROCEDURE as CREATE PROCEDURE in the module text.
+    t = " ".join((text or "").split()).upper()
+    for prefix in ("CREATE OR ALTER PROCEDURE ", "ALTER PROCEDURE "):
+        if t.startswith(prefix):
+            t = "CREATE PROCEDURE " + t[len(prefix):]
+    return t
 
 
 def _live_matches_release(sc, release, live_def):
