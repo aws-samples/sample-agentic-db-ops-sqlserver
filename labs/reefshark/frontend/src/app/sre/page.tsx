@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Header from "../components/Header";
 import FareSearchPanel from "../components/FareSearchPanel";
-import LabStepsPanel from "../components/LabStepsPanel";
 import {
   Server, Cpu, Activity, AlertTriangle, CheckCircle2, Zap,
   TrendingUp, Clock, Play, Square, Brain, Database,
@@ -35,7 +34,6 @@ const REMEDIATION_TRACE = [
 export default function DBOpsPage() {
   const [cpuData, setCpuData] = useState([25, 28, 30, 32, 35, 42, 55, 72, 87, 42]);
   const [expandedAlert, setExpandedAlert] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<"labsteps" | "faresearch">("faresearch");
   const [metrics, setMetrics] = useState<any>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [alertsData, setAlertsData] = useState<any[]>([]);
@@ -101,29 +99,10 @@ export default function DBOpsPage() {
       <div className="max-w-7xl mx-auto px-6 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-          {/* LEFT: Lab steps and FareSearch */}
+          {/* LEFT: FareSearch */}
           <div className="col-span-5 space-y-4">
-            {/* Tabs */}
-            <div className="flex gap-1 bg-white rounded-lg p-1">
-              {(["labsteps", "faresearch"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`flex-1 px-3 py-2 rounded-md text-xs font-medium transition-colors capitalize ${
-                    activeTab === tab ? "bg-indigo-50 text-indigo-700 border border-indigo-200" : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  {tab === "labsteps" && "🧪 Lab steps"}
-                  {tab === "faresearch" && "✈ FareSearch"}
-                </button>
-              ))}
-            </div>
-
-            {/* Lab steps Tab */}
-            {activeTab === "labsteps" && <LabStepsPanel />}
-
-            {/* FareSearch Tab */}
-            {activeTab === "faresearch" && <FareSearchPanel />}
+            {/* FareSearch */}
+            <FareSearchPanel />
 
           </div>
 

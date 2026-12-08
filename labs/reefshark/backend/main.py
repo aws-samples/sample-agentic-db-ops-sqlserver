@@ -150,30 +150,6 @@ def console_session_status(request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Lab console: run allowlisted lab steps (see lab_runner.py for the safety model).
-# ---------------------------------------------------------------------------
-@app.get("/app/api/labs")
-def labs_list():
-    import lab_runner
-    return lab_runner.list_steps()
-
-
-@app.post("/app/api/labs/{step_id}/run", dependencies=[Depends(require_console_token)])
-def labs_run(step_id: str):
-    import lab_runner
-    code, body = lab_runner.run(step_id)
-    if code >= 400:
-        raise HTTPException(status_code=code, detail=body.get("error"))
-    return body
-
-
-@app.get("/app/api/labs/status", dependencies=[Depends(require_console_token)])
-def labs_status(step: str = ""):
-    import lab_runner
-    return lab_runner.status(step or None)
-
-
-# ---------------------------------------------------------------------------
 # FareSearch API demo: per-scenario traffic and release shipping.
 # ---------------------------------------------------------------------------
 class FareSearchStart(BaseModel):
