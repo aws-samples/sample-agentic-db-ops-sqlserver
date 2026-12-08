@@ -379,7 +379,7 @@ export default function Home() {
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {!wizardStarted ? (
-              <div className="flex flex-col items-center justify-center h-full text-center px-4">
+              <div className="flex flex-col items-center text-center px-4 pt-4">
                 <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>
                 <h3 className="text-xl font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
                 <p className="text-sm text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
