@@ -26,7 +26,7 @@ export default function FareSearchPanel() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [workers, setWorkers] = useState<Record<string, number>>({ seatmap: 20, lookup: 20, hold: 20 });
+  const [workers, setWorkers] = useState<Record<string, number>>({ seatmap: 7, lookup: 7, hold: 7 });
   const [busy, setBusy] = useState<string | null>(null);
   const [hasToken, setHasToken] = useState(true);
 
@@ -132,14 +132,14 @@ export default function FareSearchPanel() {
 
             <div className="flex flex-wrap items-center gap-2">
               <input
-                type="number" min={1} max={40} value={workers[sc.key] ?? 20}
+                type="number" min={1} max={40} value={workers[sc.key] ?? 7}
                 onChange={(e) => setWorkers({ ...workers, [sc.key]: Number(e.target.value) })}
                 className="w-14 text-[11px] border border-slate-300 rounded px-1 py-1"
                 aria-label={`${sc.name} workers`}
               />
               <button
                 disabled={!!busy}
-                onClick={() => post(`${sc.key}-start`, `${sc.key}/start`, { workers: workers[sc.key] ?? 20 })}
+                onClick={() => post(`${sc.key}-start`, `${sc.key}/start`, { workers: workers[sc.key] ?? 7 })}
                 className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
               >
                 <Play className="w-3 h-3" /> 1 · Start traffic

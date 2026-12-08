@@ -219,7 +219,7 @@ def _count(key):
         return 0
 
 
-def start(key, workers=20, think_min=0.05, think_max=0.2, duration_min=120):
+def start(key, workers=7, think_min=0.05, think_max=0.2, duration_min=120):
     sc = _scenario(key)
     workers = max(1, min(int(workers), MAX_WORKERS_PER_SCENARIO))
     with open(WORKER_PATH, "w") as f:

@@ -167,7 +167,7 @@ def labs_status(step: str = ""):
 # FareSearch API demo: per-scenario traffic and release shipping.
 # ---------------------------------------------------------------------------
 class FareSearchStart(BaseModel):
-    workers: int = 20
+    workers: int = 7
 
 
 class FareSearchRelease(BaseModel):
