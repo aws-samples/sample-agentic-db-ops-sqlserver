@@ -33,11 +33,11 @@ _creds = None
 
 # ---------------------------------------------------------------- SQL Server
 
-def sql(query, params=None, as_dict=True):
-    """Run one query on TravelAI and return the rows."""
+def sql(query, params=None, as_dict=True, database=DATABASE):
+    """Run one query (on TravelAI unless another database is named) and return the rows."""
     secret = json.loads(_session.client("secretsmanager").get_secret_value(SecretId=DB_SECRET_ID)["SecretString"])
     conn = pymssql.connect(server=secret["host"], user=secret["username"], password=secret["password"],
-                           port=int(secret["port"]), database=DATABASE, login_timeout=15, timeout=120)
+                           port=int(secret["port"]), database=database, login_timeout=15, timeout=120)
     try:
         cur = conn.cursor(as_dict=as_dict)
         cur.execute(query, params or ())

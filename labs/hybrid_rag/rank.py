@@ -14,7 +14,7 @@ import sys
 import boto3
 
 from common import REGION, sql
-from graph_search import graph_search
+from graph_search import MAYA, graph_search
 
 RERANK_MODEL = f"arn:aws:bedrock:{REGION}::foundation-model/cohere.rerank-v3-5:0"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -134,4 +134,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--eval"]:
         evaluate()
     else:
-        show(" ".join(sys.argv[1:]) or "Eco-friendly beach trip in Santorni for my family in July, kids love being in the water")
+        show(" ".join(sys.argv[1:]) or MAYA)

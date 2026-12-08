@@ -99,3 +99,30 @@ atl:DrySeasonAndes a atl:Season ; rdfs:label "Dry season (Andes)" ;
     atl:includesMonth atl:May, atl:June, atl:July, atl:August, atl:September .
 atl:DrySeasonEastAfrica a atl:Season ; rdfs:label "Dry season (East Africa)" ;
     atl:includesMonth atl:June, atl:July, atl:August, atl:September, atl:October .
+
+# ---------------------------------------------------------------- getting there and getting around
+# Built from the TravelHub database: Cars (rentals by city) and Flights (routes by city).
+# A family traveling with gear needs a vehicle class that suits families.
+
+atl:RentalCar a owl:Class ; rdfs:label "Rental car" ;
+    skos:altLabel "rental car", "car rental", "hire car", "rent a car", "car" .
+atl:VehicleClass a owl:Class ; rdfs:label "Vehicle class" .
+atl:availableIn a owl:ObjectProperty ; rdfs:label "available in" ; rdfs:domain atl:RentalCar ; rdfs:range atl:Destination .
+atl:hasVehicleClass a owl:ObjectProperty ; rdfs:label "vehicle class" ; rdfs:domain atl:RentalCar ; rdfs:range atl:VehicleClass .
+atl:seats a owl:DatatypeProperty ; rdfs:label "seats" ; rdfs:domain atl:RentalCar .
+
+atl:SUV a atl:VehicleClass ; rdfs:label "SUV" ; atl:suitableFor atl:Family ;
+    skos:altLabel "suv", "gear", "surfboards", "boards", "luggage", "4x4" .
+atl:Van a atl:VehicleClass ; rdfs:label "Van" ; atl:suitableFor atl:Family ;
+    skos:altLabel "van", "minivan", "people carrier" .
+atl:Compact a atl:VehicleClass ; rdfs:label "Compact" ; atl:suitableFor atl:Couple .
+atl:Economy a atl:VehicleClass ; rdfs:label "Economy" ; atl:suitableFor atl:Couple, atl:Solo .
+atl:Luxury a atl:VehicleClass ; rdfs:label "Luxury" ; atl:suitableFor atl:Couple .
+
+atl:City a owl:Class ; rdfs:label "Home city" .
+atl:FlightRoute a owl:Class ; rdfs:label "Direct flight route" ;
+    skos:altLabel "flight", "flights", "direct flight", "nonstop", "fly" .
+atl:fromCity a owl:ObjectProperty ; rdfs:label "from city" ; rdfs:domain atl:FlightRoute ; rdfs:range atl:City .
+atl:toDestination a owl:ObjectProperty ; rdfs:label "to destination" ; rdfs:domain atl:FlightRoute ; rdfs:range atl:Destination .
+atl:operatesIn a owl:ObjectProperty ; rdfs:label "operates in" ; rdfs:domain atl:FlightRoute ; rdfs:range atl:Month .
+atl:cheapestFare a owl:DatatypeProperty ; rdfs:label "cheapest fare (USD)" ; rdfs:domain atl:FlightRoute .

@@ -12,6 +12,9 @@ import sys
 
 from common import GRAPH, local, sparql
 
+MAYA = ("Eco-friendly beach trip in Santorni for my family in July, flying from London. "
+        "Kids love being in the water, and we need a rental car for our gear.")
+
 _LABELS = None
 
 
@@ -25,6 +28,9 @@ def concept_labels():
             UNION {{ ?c a atl:TravelerType . BIND("traveler" AS ?kind) }}
             UNION {{ ?c a atl:Feature . BIND("feature" AS ?kind) }}
             UNION {{ ?c a atl:Month . BIND("month" AS ?kind) }}
+            UNION {{ ?c a atl:VehicleClass . BIND("vehicle" AS ?kind) }}
+            UNION {{ BIND(atl:RentalCar AS ?c) BIND("vehicle" AS ?kind) }}
+            UNION {{ ?c a atl:City . BIND("city" AS ?kind) }}
             {{ ?c rdfs:label ?label }} UNION {{ ?c skos:altLabel ?label }}
           }}""")
         _LABELS = {}
@@ -40,7 +46,9 @@ def link_concepts(text):
     text = " " + re.sub(r"[^a-z0-9\- ]", " ", text.lower()) + " "
     found = {}
     for uri, (kind, labels) in concept_labels().items():
-        if any(re.search(rf"(?<![a-z]){re.escape(l)}(?![a-z])", text) for l in labels):
+        # A home city counts only after "from", so naming a destination is not read as an origin.
+        prefix = "from " if kind == "city" else ""
+        if any(re.search(rf"(?<![a-z]){re.escape(prefix + l)}(?![a-z])", text) for l in labels):
             found.setdefault(kind, []).append(uri)
     return found
 
@@ -105,6 +113,47 @@ def graph_search(text, top_k=5):
                 fact += f" (amenities: {r['amenities']})"
             _add(results, r["d"], r["dl"], 1.0 if ok else -0.5, fact, r["src"])
 
+    all_dests = {r["d"]: (r["dl"], r["src"]) for r in sparql(f"""SELECT ?d ?dl ?src FROM <{GRAPH}> WHERE {{
+        ?d a atl:Destination ; rdfs:label ?dl ; atl:sourceRecord ?src }}""")}
+
+    vehicles = concepts.get("vehicle", [])
+    if vehicles:
+        # Named vehicle classes (SUV, Van), or any class that suits the travelers ("rental car" + family)
+        classes = [v for v in vehicles if not v.endswith("#RentalCar")]
+        if not classes:
+            fit = travelers or ["http://atlas.example/ontology#Family"]
+            classes = [r["vc"] for r in sparql(f"""SELECT DISTINCT ?vc FROM <{GRAPH}> WHERE {{
+                ?vc a atl:VehicleClass ; atl:suitableFor ?t . VALUES ?t {{ {' '.join(f'<{t}>' for t in fit)} }} }}""")]
+        values = " ".join(f"<{c}>" for c in classes)
+        cars = {}
+        for r in sparql(f"""SELECT ?d ?car ?cl ?src FROM <{GRAPH}> WHERE {{
+              ?car atl:availableIn ?d ; atl:hasVehicleClass ?vc ; rdfs:label ?cl ; atl:sourceRecord ?src .
+              VALUES ?vc {{ {values} }} }} ORDER BY ?src"""):
+            cars.setdefault(r["d"], r)
+        wanted = "/".join(local(c) for c in classes)
+        for d, (dl, dsrc) in all_dests.items():
+            if d in cars:
+                _add(results, d, dl, 1.0, f"{wanted} rental available: {cars[d]['cl']}", cars[d]["src"])
+            else:
+                _add(results, d, dl, -1.0, f"no {wanted} rental car listed", dsrc)
+
+    for city in concepts.get("city", []):
+        months = concepts.get("month", [])
+        month_filter = f"?route atl:operatesIn <{months[0]}> ." if months else ""
+        routes = {}
+        for r in sparql(f"""SELECT ?d ?rl ?fare ?src FROM <{GRAPH}> WHERE {{
+              ?route atl:fromCity <{city}> ; atl:toDestination ?d ; rdfs:label ?rl ;
+                     atl:cheapestFare ?fare ; atl:sourceRecord ?src . {month_filter} }}"""):
+            if r["d"] not in routes or float(r["fare"]) < float(routes[r["d"]]["fare"]):
+                routes[r["d"]] = r
+        when = f" in {local(months[0])}" if months else ""
+        for d, (dl, dsrc) in all_dests.items():
+            if d in routes:
+                fare = float(routes[d]["fare"])
+                _add(results, d, dl, 1.0, f"{routes[d]['rl']}, cheapest ${fare:.0f}", routes[d]["src"])
+            else:
+                _add(results, d, dl, -1.0, f"no direct flights from {local(city).replace('city-', '').replace('_', ' ')}{when}", dsrc)
+
     ranked = sorted((r for r in results.values() if r["score"] > 0), key=lambda r: -r["score"])[:top_k]
     for i, r in enumerate(ranked, 1):
         r["rank"] = i
@@ -113,7 +162,7 @@ def graph_search(text, top_k=5):
 
 
 if __name__ == "__main__":
-    request = " ".join(sys.argv[1:]) or "Eco-friendly beach trip in Santorni for my family in July, kids love being in the water"
+    request = " ".join(sys.argv[1:]) or MAYA
     concepts, ranked = graph_search(request)
     print(f"Request: {request}\n")
     print("Linked concepts:")

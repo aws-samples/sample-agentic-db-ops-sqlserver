@@ -108,6 +108,47 @@ def build_instances(g):
         if "beachfront" in amenities:
             g.add((node, ATL.hasFeature, ATL.Coast))
         stats["stays"] += 1
+    names = {d["name"]: d["destination_id"] for d in sql("SELECT destination_id, name FROM Destinations")}
+
+    # Rental cars (TravelHub.Cars), linked to destinations by city name
+    for c in sql("SELECT CarID, City, Company, CarType, Model, Seats FROM dbo.Cars WHERE Available = 1", database="TravelHub"):
+        if c["City"] not in names:
+            continue
+        node = ID[f"car-{c['CarID']}"]
+        g.add((node, RDF.type, ATL.RentalCar))
+        g.add((node, RDFS.label, Literal(f"{c['Company']} {c['Model']} ({c['CarType']})")))
+        g.add((node, ATL.hasVehicleClass, ATL[c["CarType"]]))
+        g.add((node, ATL.seats, Literal(int(c["Seats"]))))
+        g.add((node, ATL.availableIn, ID[f"dest-{names[c['City']]}"]))
+        g.add((node, ATL.sourceRecord, Literal(f"Cars#{c['CarID']}")))
+        stats["cars"] = stats.get("cars", 0) + 1
+
+    # Direct flight routes (TravelHub.Flights): one node per origin city, destination and month,
+    # citing the cheapest flight of that month
+    months = ["January", "February", "March", "April", "May", "June", "July",
+              "August", "September", "October", "November", "December"]
+    rows = sql("""
+        WITH f AS (
+            SELECT FlightID, OriginCity, DestCity, MONTH(DepartDate) AS m, Price,
+                   COUNT(*) OVER (PARTITION BY OriginCity, DestCity, MONTH(DepartDate)) AS flights,
+                   ROW_NUMBER() OVER (PARTITION BY OriginCity, DestCity, MONTH(DepartDate) ORDER BY Price, FlightID) AS rn
+            FROM dbo.Flights WHERE LEN(OriginCity) > 3)
+        SELECT FlightID, OriginCity, DestCity, m, Price, flights FROM f WHERE rn = 1""", database="TravelHub")
+    for r in rows:
+        if r["DestCity"] not in names or r["OriginCity"] == r["DestCity"]:
+            continue
+        city = ID["city-" + r["OriginCity"].replace(" ", "_")]
+        g.add((city, RDF.type, ATL.City))
+        g.add((city, RDFS.label, Literal(r["OriginCity"])))
+        node = ID[f"route-{r['OriginCity'].replace(' ', '_')}-{names[r['DestCity']]}-{r['m']}"]
+        g.add((node, RDF.type, ATL.FlightRoute))
+        g.add((node, RDFS.label, Literal(f"{r['OriginCity']} to {r['DestCity']} in {months[r['m'] - 1]}: {r['flights']} direct flights")))
+        g.add((node, ATL.fromCity, city))
+        g.add((node, ATL.toDestination, ID[f"dest-{names[r['DestCity']]}"]))
+        g.add((node, ATL.operatesIn, ATL[months[r["m"] - 1]]))
+        g.add((node, ATL.cheapestFare, Literal(float(r["Price"]))))
+        g.add((node, ATL.sourceRecord, Literal(f"Flights#{r['FlightID']}")))
+        stats["routes"] = stats.get("routes", 0) + 1
     return stats
 
 
@@ -125,6 +166,7 @@ def main():
     print(f"1. Ontology parsed: {len(g)} triples")
     stats = build_instances(g)
     print(f"2. From TravelAI: {stats['destinations']} destinations, {stats['activities']} activities, {stats['stays']} stays")
+    print(f"   From TravelHub: {stats.get('cars', 0)} rental cars, {stats.get('routes', 0)} flight routes (origin, destination, month)")
     total = load(g)
     print(f"3. Loaded {total} triples into Neptune graph <{GRAPH}>")
     rows = sparql(f"""SELECT ?class (COUNT(?x) AS ?n) FROM <{GRAPH}>
