@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Play, Square, AlertTriangle, Wrench } from "lucide-react";
+import { Play, Square, Wrench } from "lucide-react";
 import { consoleHeaders, ensureConsoleSession } from "./consoleToken";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
@@ -69,11 +69,10 @@ export default function FareSearchPanel() {
     <div className="space-y-3">
       <div className="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-lg p-3">
         <span className="font-semibold">FareSearch API</span> runs three stored procedures against
-        <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. For each scenario:
-        <span className="font-semibold"> 1 · Start traffic</span> (the fast version barely moves CPU),
-        <span className="font-semibold"> 2 · Ship release</span> to introduce the T-SQL anti-pattern (reads per call jump
-        and CPU crosses the 80% alarm within a few minutes), then
-        <span className="font-semibold"> 3 · Apply fix</span> to recover.
+        <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. A recent release of each procedure
+        shipped a T-SQL anti-pattern. <span className="font-semibold">1 · Start traffic</span>, watch reads per call and
+        CPU climb past the 80% alarm, let AWS Ops Agent investigate, then
+        <span className="font-semibold"> 2 · Apply fix</span> to recover.
       </div>
 
       {!hasToken && (
@@ -108,16 +107,23 @@ export default function FareSearchPanel() {
               <div><div className="text-slate-500">CPU ms/call</div><div className="font-mono">{sc.stats?.avg_cpu_ms ?? "n/a"}</div></div>
               <div><div className="text-slate-500">App name</div><div className="font-mono truncate">{sc.app}</div></div>
             </div>
-            {sc.workers > 0 && !regressed && (
-              <div className="text-[10px] text-indigo-700 bg-indigo-50 rounded px-2 py-1">
-                Traffic is running on the fast version. Click <span className="font-semibold">2 · Ship release {sc.regression_version}</span> to
-                introduce the regression and drive CPU up.
-              </div>
-            )}
             {sc.workers > 0 && regressed && (
               <div className="text-[10px] text-red-700 bg-red-50 rounded px-2 py-1">
-                Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire, then click
-                <span className="font-semibold"> 3 · Apply fix {sc.fix_version}</span>.
+                Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire and
+                AWS Ops Agent investigate, then click <span className="font-semibold">2 · Apply fix {sc.fix_version}</span>.
+              </div>
+            )}
+            {sc.release?.Kind === "fix" && (
+              <div className="text-[10px] text-emerald-700 bg-emerald-50 rounded px-2 py-1">
+                Fix {sc.fix_version} is live.{" "}
+                <button
+                  disabled={!!busy}
+                  onClick={() => post(`${sc.key}-reg`, `${sc.key}/release`, { kind: "regression" })}
+                  className="underline font-semibold disabled:opacity-50"
+                >
+                  Reinstate release {sc.regression_version}
+                </button>{" "}
+                to run the scenario again.
               </div>
             )}
             {sc.last_job && (
@@ -147,18 +153,10 @@ export default function FareSearchPanel() {
               </button>
               <button
                 disabled={!!busy}
-                onClick={() => post(`${sc.key}-reg`, `${sc.key}/release`, { kind: "regression" })}
-                className="flex items-center gap-1 bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
-                title={sc.anti_pattern}
-              >
-                <AlertTriangle className="w-3 h-3" /> 2 · Ship release {sc.regression_version}
-              </button>
-              <button
-                disabled={!!busy}
                 onClick={() => post(`${sc.key}-fix`, `${sc.key}/release`, { kind: "fix" })}
                 className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
               >
-                <Wrench className="w-3 h-3" /> 3 · Apply fix {sc.fix_version}
+                <Wrench className="w-3 h-3" /> 2 · Apply fix {sc.fix_version}
               </button>
             </div>
           </div>

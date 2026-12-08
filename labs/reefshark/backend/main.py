@@ -166,7 +166,7 @@ class FareSearchStart(BaseModel):
 
 
 class FareSearchRelease(BaseModel):
-    kind: str  # "regression" or "fix"
+    kind: str  # "fix", or "regression" to reinstate the buggy release for a rerun
 
 
 @app.get("/app/api/faresearch/status")

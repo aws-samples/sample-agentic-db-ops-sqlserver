@@ -80,6 +80,12 @@ python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/06_app_
 echo "Creating FareSearch objects (07_faresearch_schema.sql)..."
 python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/07_faresearch_schema.sql
 
+# Ship the FareSearch releases that introduce the anti-patterns (4.12, 4.13,
+# 4.16) as SQL Server Agent jobs, so the buggy procedures are already live when
+# participants start traffic. Safe to re-run.
+echo "Shipping FareSearch releases 4.12, 4.13, 4.16 (release_faresearch.py)..."
+AWS_REGION="$REGION" DB_SECRET_ID="$SECRET_ID" python3 $SCRIPT_DIR/release_faresearch.py
+
 # App search enhancements (Flights.CabinClass, Hotels guest/room columns, refreshed
 # search procedures) and the Cars table + usp_App_SearchCars. Both are idempotent.
 echo "Applying app search enhancements (08_app_search_enhancements.sql)..."

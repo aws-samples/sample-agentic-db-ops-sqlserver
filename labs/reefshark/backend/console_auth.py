@@ -1,4 +1,4 @@
-"""Gate for console routes that change state (start or stop load, ship releases).
+"""Gate for console routes that change state (start or stop load, ship or reinstate releases).
 
 The console is served through the workshop's CloudFront distribution, so these
 routes are reachable from the internet. They require the participant's Code
