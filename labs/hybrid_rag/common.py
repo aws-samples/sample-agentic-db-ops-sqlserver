@@ -50,12 +50,12 @@ def sql(query, params=None, as_dict=True, database=DATABASE):
 
 # ---------------------------------------------------------------- Neptune (SPARQL)
 
-def _neptune_call(form):
+def _neptune_call(form, path="sparql"):
     global _creds
     if not NEPTUNE_ENDPOINT:
         raise RuntimeError("NEPTUNE_ENDPOINT is not set. Run: source ~/.bashrc")
     _creds = _creds or _session.get_credentials()
-    url = f"https://{NEPTUNE_ENDPOINT}:8182/sparql"
+    url = f"https://{NEPTUNE_ENDPOINT}:8182/{path}"
     body = urllib.parse.urlencode(form)
     req = AWSRequest(method="POST", url=url, data=body,
                      headers={"Content-Type": "application/x-www-form-urlencoded",
@@ -80,3 +80,15 @@ def sparql_update(update):
 def local(uri):
     """Short name of a URI: http://atlas.example/ontology#Family -> Family."""
     return uri.rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+
+
+# ---------------------------------------------------------------- Neptune (openCypher)
+# The same cluster also holds a property graph. RDF data (SPARQL) and property-graph
+# data (openCypher, Gremlin) are stored separately and do not see each other.
+
+def opencypher(query, **params):
+    """Run an openCypher query with parameters and return the result rows."""
+    form = {"query": query}
+    if params:
+        form["parameters"] = json.dumps(params)
+    return json.loads(_neptune_call(form, "openCypher"))["results"]
