@@ -9,7 +9,7 @@
 --   dbo.usp_GetSeatMap, dbo.usp_FindSeatsByFlight, dbo.usp_HoldSeat (good versions)
 --   dbo.FareSearchReleaseLog  (which release of each procedure is live)
 --
--- Releases that regress or fix the procedures are shipped from the ReefShark
+-- Releases that regress or fix the procedures are shipped from the Atlas
 -- console as SQL Server Agent jobs (backend/faresearch.py).
 --
 -- Idempotent: skips the data load when dbo.SeatInventory already has rows.

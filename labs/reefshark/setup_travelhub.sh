@@ -1,7 +1,7 @@
 #!/bin/bash
 # TravelHub database setup (schema, data, stored procedures).
 # Setup only: this script does not start any load. Start and stop load from the
-# ReefShark console (Load Runner URL). Safe to re-run; each step is idempotent.
+# Atlas console (Load Runner URL). Safe to re-run; each step is idempotent.
 
 SECRET_ID="${DB_SECRET_ID:-dbops-infra-sqlserver-secret}"
 REGION="${AWS_REGION:-us-west-2}"
@@ -46,7 +46,7 @@ else
     python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/03_create_bad_procedures.sql
 fi
 
-# Enrich TravelHub for the ReefShark app search (idempotent, additive).
+# Enrich TravelHub for the Atlas app search (idempotent, additive).
 # Adds DisplayName/Tags, hotel Amenities, varied Activities, and real flight
 # city names so the main-page text search (Destinations/Flights/Hotels/
 # Activities) returns real, travel-app-like results. Safe to re-run.
@@ -94,4 +94,4 @@ python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/08_app_
 echo "Creating Cars data and search procedure (09_cars.sql)..."
 python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/09_cars.sql
 
-echo "TravelHub setup complete. Start load from the ReefShark console."
+echo "TravelHub setup complete. Start load from the Atlas console."

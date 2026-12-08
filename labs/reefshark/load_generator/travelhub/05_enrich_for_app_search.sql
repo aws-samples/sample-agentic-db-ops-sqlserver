@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 05_enrich_for_app_search.sql
--- Additive, idempotent enrichment of TravelHub so the ReefShark main-page search
+-- Additive, idempotent enrichment of TravelHub so the Atlas main-page search
 -- (Destinations, Flights, Hotels, Activities) behaves like a real travel app
 -- using plain TEXT SEARCH (no semantic / no TravelAI dependency).
 --

@@ -1,5 +1,5 @@
 """
-TravelHub data-access layer for the ReefShark main-page search.
+TravelHub data-access layer for the Atlas main-page search.
 
 All four search tabs (Destinations, Flights, Hotels, Activities) run plain
 TEXT SEARCH against the TravelHub database on RDS SQL Server. There is NO

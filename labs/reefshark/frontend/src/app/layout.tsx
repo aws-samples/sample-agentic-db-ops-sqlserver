@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ReefShark Adventures - Navigate Smarter. Dive Deeper.",
+  title: "Atlas Adventures - Explore Smarter. Travel Further.",
   description: "AI-powered travel planning with agentic search and booking",
 };
 

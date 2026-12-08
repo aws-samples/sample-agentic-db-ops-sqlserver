@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 06_app_search_procedures.sql
--- Stored procedures that back the ReefShark main-page search (Destinations,
+-- Stored procedures that back the Atlas main-page search (Destinations,
 -- Flights, Hotels, Activities). These replace the inline queries that used to
 -- live in the FastAPI backend (backend/db.py), so the customer-facing search
 -- workload shows up in Query Store as named procedures.

@@ -1,5 +1,5 @@
 """
-ReefShark Adventures - FastAPI backend.
+Atlas Adventures - FastAPI backend.
 
 Main-page search is powered entirely by plain TEXT SEARCH over the TravelHub
 database on RDS SQL Server (Destinations, Flights, Hotels, Activities). No
@@ -23,7 +23,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from agent import TravelAgent
 from console_auth import require_console_token
 
-app = FastAPI(title="ReefShark Adventures", version="3.0.0")
+app = FastAPI(title="Atlas Adventures", version="3.0.0")
 
 # NOTE: open CORS for simple lab testing. Tighten allow_origins beyond a lab.
 app.add_middleware(
@@ -65,7 +65,7 @@ class ChatMessage(BaseModel):
 
 @app.get("/app/status")
 def root():
-    return {"status": "ReefShark Adventures is running"}
+    return {"status": "Atlas Adventures is running"}
 
 
 @app.get("/app/api/health")
@@ -301,7 +301,7 @@ _FRONTEND_OUT = os.getenv(
 
 @app.get("/")
 def _root_redirect():
-    return JSONResponse({"status": "ReefShark Adventures - open /app/"})
+    return JSONResponse({"status": "Atlas Adventures - open /app/"})
 
 
 if os.path.isdir(_FRONTEND_OUT):

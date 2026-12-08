@@ -19,8 +19,8 @@ export default function Header() {
           <Sparkles className="w-5 h-5 text-white" />
         </div>
         <div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight">ReefShark Adventures</h1>
-          <p className="text-xs text-slate-500 hidden sm:block">Navigate smarter. Dive deeper.</p>
+          <h1 className="text-lg font-bold text-slate-900 tracking-tight">Atlas Adventures</h1>
+          <p className="text-xs text-slate-500 hidden sm:block">Explore smarter. Travel further.</p>
         </div>
       </Link>
       <nav className="flex gap-2">

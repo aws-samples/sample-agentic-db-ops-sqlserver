@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 09_cars.sql
--- Adds rental Cars to TravelHub so the ReefShark app can offer the full set of
+-- Adds rental Cars to TravelHub so the Atlas app can offer the full set of
 -- trip components (Flights, Hotels, Activities, Cars). Plain TEXT SEARCH; no
 -- semantic / no TravelAI. Additive + idempotent: safe to re-run.
 -- =============================================================================

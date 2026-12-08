@@ -22,7 +22,7 @@ port=int(os.environ["DB_PORT"]); end_time=int(os.environ["END_TIME"])
 tmin=float(os.environ.get("THINK_MIN","0.05")); tmax=float(os.environ.get("THINK_MAX","0.2"))
 # autocommit so sp_CheckAndBookAvailability's UPDATE does not leave an open transaction
 conn=pymssql.connect(server=host,user=user,password=password,port=port,database="TravelHub",
-                     appname="ReefShark-Console",autocommit=True)
+                     appname="Atlas-Console",autocommit=True)
 cur=conn.cursor()
 procs=["sp_MatchDestinationsByPreferences","sp_SearchDestinationsByDescription",
        "sp_FilterDestinationsAdvanced","sp_SearchFlightsByRoute","sp_CheckAndBookAvailability"]

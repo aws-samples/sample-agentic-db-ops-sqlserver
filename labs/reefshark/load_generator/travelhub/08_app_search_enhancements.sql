@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 08_app_search_enhancements.sql
--- Adds the columns + upgraded app-search stored procedures that let the ReefShark
+-- Adds the columns + upgraded app-search stored procedures that let the Atlas
 -- main page wire up the remaining UI controls with REAL data:
 --   * Flights : cabin class (Economy/Business/First) + passenger-count availability
 --   * Hotels  : room / guest capacity
