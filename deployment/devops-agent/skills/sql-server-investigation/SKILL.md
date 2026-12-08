@@ -25,7 +25,7 @@ detail those APIs cannot reach.
 
 Follow these steps in order for every investigation.
 
-### Step 1: TRIAGE — assess overall health
+### Step 1: Triage — assess overall health
 
 Always start here regardless of the reported symptom. Retrieve current values and
 active alarms from native AWS APIs:
@@ -46,7 +46,7 @@ them to the instance: WARNING above the vCPU count, CRITICAL above 2x vCPUs):
 | WARNING | CPU > 70% OR AAS > 4 (number of vCPUs) OR memory declining OR connections > 80% of max |
 | INFO | All metrics within normal ranges |
 
-### Step 2: DIAGNOSE — identify bottleneck type
+### Step 2: Diagnose — identify bottleneck type
 
 Use Database Insights to find the dominant wait over the incident window, then
 route based on the wait type:
@@ -64,7 +64,7 @@ pi.DescribeDimensionKeys      # top SQL by database time
 | Memory / `RESOURCE_SEMAPHORE` | Memory pressure | Step 3d |
 | Network / `ASYNC_NETWORK_IO` | Network saturation | Step 3e |
 
-### Step 3: DRILL DOWN — investigate the specific area
+### Step 3: Drill down — investigate the specific area
 
 #### 3a: CPU-bound
 
@@ -106,7 +106,7 @@ cloudwatch.GetMetricData           # DatabaseConnections — connection churn
 pi.DescribeDimensionKeys           # connected applications driving traffic
 ```
 
-### Step 4: CORRELATE — cross-reference findings
+### Step 4: Correlate — cross-reference findings
 
 ```
 get_query_store_regressed_queries  # recent regression or chronic? (MCP)
@@ -114,7 +114,7 @@ pi.GetResourceMetrics              # current load vs historical baseline
 pi.DescribeDimensionKeys           # which users and applications contribute most load
 ```
 
-### Step 5: RECOMMEND — produce actionable output
+### Step 5: Recommend — produce actionable output
 
 Structure the response as:
 
