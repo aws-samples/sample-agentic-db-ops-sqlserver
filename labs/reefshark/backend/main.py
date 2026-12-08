@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from agent import TravelAgent
 from console_auth import require_console_token
@@ -100,6 +100,27 @@ def load_stop():
 def load_status():
     import load
     return {"running": load.running_count()}
+
+
+@app.post("/app/api/console/session")
+def console_session(x_console_token: str = Header(default="")):
+    """Verify the Code Editor token once and set an HttpOnly session cookie for /app."""
+    from fastapi.responses import JSONResponse
+    import console_auth
+    if not console_auth.token_valid(x_console_token):
+        raise HTTPException(status_code=401, detail="Invalid or missing console token")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(console_auth.COOKIE_NAME, x_console_token, max_age=console_auth.COOKIE_MAX_AGE,
+                    path="/app", httponly=True, secure=True, samesite="strict")
+    return resp
+
+
+@app.get("/app/api/console/session")
+def console_session_status(request: Request):
+    """Whether this browser is authorized for the console buttons (no secrets returned)."""
+    import console_auth
+    ok = any(console_auth.token_valid(request.cookies.get(n, "")) for n in (console_auth.COOKIE_NAME, "vscode-tkn"))
+    return {"authorized": ok}
 
 
 # ---------------------------------------------------------------------------

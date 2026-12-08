@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Play, Square, AlertTriangle, Wrench } from "lucide-react";
-import { consoleHeaders, consoleToken } from "./consoleToken";
+import { consoleHeaders, ensureConsoleSession } from "./consoleToken";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
@@ -42,7 +42,7 @@ export default function FareSearchPanel() {
   };
 
   useEffect(() => {
-    setHasToken(!!consoleToken());
+    ensureConsoleSession(API_BASE).then(setHasToken);
     refresh();
     const t = setInterval(refresh, 5000);
     return () => clearInterval(t);

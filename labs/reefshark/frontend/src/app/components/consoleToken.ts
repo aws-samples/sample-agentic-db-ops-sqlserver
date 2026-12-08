@@ -16,3 +16,23 @@ export function consoleToken(): string {
 export function consoleHeaders(): Record<string, string> {
   return { "Content-Type": "application/json", "X-Console-Token": consoleToken() };
 }
+
+// If the page was opened with ?tkn=, trade it for an HttpOnly session cookie so
+// other tabs and later visits are authorized too. Returns whether this browser
+// is authorized for the console buttons.
+export async function ensureConsoleSession(apiBase: string): Promise<boolean> {
+  const tkn = consoleToken();
+  try {
+    if (tkn) {
+      const r = await fetch(`${apiBase}/api/console/session`, {
+        method: "POST", headers: { "X-Console-Token": tkn }, credentials: "same-origin",
+      });
+      if (r.ok) return true;
+    }
+    const s = await fetch(`${apiBase}/api/console/session`, { credentials: "same-origin" });
+    const j = await s.json();
+    return !!j.authorized;
+  } catch {
+    return !!tkn;
+  }
+}
