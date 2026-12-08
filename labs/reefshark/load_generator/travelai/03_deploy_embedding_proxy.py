@@ -25,12 +25,22 @@ iam = boto3.client('iam')
 lam = boto3.client('lambda', region_name=region)
 apigw = boto3.client('apigateway', region_name=region)
 
+def lab_role_boundary_arn():
+    """Workshop permissions boundary that every lab role must carry."""
+    arn = os.getenv('DBOPS_ROLE_BOUNDARY_ARN')
+    if arn:
+        return arn
+    account = boto3.client('sts').get_caller_identity()['Account']
+    return f"arn:aws:iam::{account}:policy/dbops-lab-role-boundary"
+
+
 # Step 1: Create IAM Role
 ROLE_NAME = 'bedrock-embedding-lambda-role'
 print("\n1. Creating IAM role...")
 try:
     role = iam.create_role(
         RoleName=ROLE_NAME,
+        PermissionsBoundary=lab_role_boundary_arn(),
         AssumeRolePolicyDocument=json.dumps({
             "Version": "2012-10-17",
             "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]

@@ -30,6 +30,10 @@ echo "  ✅ AWS_REGION=$AWS_REGION"
 echo "  ✅ AWS_ACCOUNTID=$AWS_ACCOUNTID"
 echo ""
 
+# Lab roles are created under the workshop permissions boundary (see the Code
+# Editor CloudFormation template). The instance role cannot create roles without it.
+ROLE_BOUNDARY_ARN="${DBOPS_ROLE_BOUNDARY_ARN:-arn:aws:iam::${AWS_ACCOUNTID}:policy/dbops-lab-role-boundary}"
+
 # ─── Create Agent Space IAM Role ────────────────────────────────────────────
 
 echo "┌──────────────────────────────────────────────────────────────┐"
@@ -77,6 +81,7 @@ else
   aws iam create-role \
     --role-name "$AGENTSPACE_ROLE_NAME" \
     --assume-role-policy-document file:///tmp/devops-agentspace-trust-policy.json \
+    --permissions-boundary "$ROLE_BOUNDARY_ARN" \
     --output text --query 'Role.Arn' > /dev/null
 fi
 
@@ -152,6 +157,7 @@ else
   aws iam create-role \
     --role-name "$OPERATOR_ROLE_NAME" \
     --assume-role-policy-document file:///tmp/devops-operator-trust-policy.json \
+    --permissions-boundary "$ROLE_BOUNDARY_ARN" \
     --output text --query 'Role.Arn' > /dev/null
 fi
 

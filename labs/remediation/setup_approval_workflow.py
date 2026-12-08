@@ -26,6 +26,16 @@ AWS_REGION = os.getenv('AWS_REGION', 'us-west-2')
 STACK_PREFIX = 'dbops-approval'
 
 iam_client = boto3.client('iam', region_name=AWS_REGION)
+
+
+def lab_role_boundary_arn():
+    """Workshop permissions boundary that every lab role must carry."""
+    arn = os.getenv('DBOPS_ROLE_BOUNDARY_ARN')
+    if arn:
+        return arn
+    account = boto3.client('sts').get_caller_identity()['Account']
+    return f"arn:aws:iam::{account}:policy/dbops-lab-role-boundary"
+
 dynamodb_client = boto3.client('dynamodb', region_name=AWS_REGION)
 lambda_client = boto3.client('lambda', region_name=AWS_REGION)
 apigateway_client = boto3.client('apigatewayv2', region_name=AWS_REGION)
@@ -93,7 +103,8 @@ def create_lambda_role():
     response = iam_client.create_role(
         RoleName=role_name,
         AssumeRolePolicyDocument=json.dumps(trust_policy),
-        Description='Role for DB Operations approval workflow Lambda'
+        Description='Role for DB Operations approval workflow Lambda',
+        PermissionsBoundary=lab_role_boundary_arn()
     )
     role_arn = response['Role']['Arn']
 
