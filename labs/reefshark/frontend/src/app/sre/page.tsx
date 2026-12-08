@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Header from "../components/Header";
 import FareSearchPanel from "../components/FareSearchPanel";
+import LabStepsPanel from "../components/LabStepsPanel";
 import { consoleHeaders } from "../components/consoleToken";
 import {
   Server, Cpu, Activity, AlertTriangle, CheckCircle2, Zap,
@@ -106,7 +107,7 @@ export default function DBOpsPage() {
   const [isRunning, setIsRunning] = useState(false);
   const [cpuData, setCpuData] = useState([25, 28, 30, 32, 35, 42, 55, 72, 87, 42]);
   const [expandedAlert, setExpandedAlert] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<"faresearch" | "scenarios" | "trending" | "patterns">("faresearch");
+  const [activeTab, setActiveTab] = useState<"labsteps" | "faresearch" | "scenarios" | "trending" | "patterns">("faresearch");
   const [metrics, setMetrics] = useState<any>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [alertsData, setAlertsData] = useState<any[]>([]);
@@ -215,7 +216,7 @@ export default function DBOpsPage() {
           <div className="col-span-5 space-y-4">
             {/* Tabs */}
             <div className="flex gap-1 bg-white rounded-lg p-1">
-              {(["faresearch", "scenarios", "trending", "patterns"] as const).map((tab) => (
+              {(["labsteps", "faresearch", "scenarios", "trending", "patterns"] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
@@ -223,6 +224,7 @@ export default function DBOpsPage() {
                     activeTab === tab ? "bg-indigo-50 text-indigo-700 border border-indigo-200" : "text-slate-500 hover:text-slate-800"
                   }`}
                 >
+                  {tab === "labsteps" && "🧪 Lab steps"}
                   {tab === "faresearch" && "✈ FareSearch"}
                   {tab === "scenarios" && "⚡ Scenarios"}
                   {tab === "trending" && "📈 Trending"}
@@ -230,6 +232,9 @@ export default function DBOpsPage() {
                 </button>
               ))}
             </div>
+
+            {/* Lab steps Tab */}
+            {activeTab === "labsteps" && <LabStepsPanel />}
 
             {/* FareSearch Tab */}
             {activeTab === "faresearch" && <FareSearchPanel />}
