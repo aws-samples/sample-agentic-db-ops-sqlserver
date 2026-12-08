@@ -1,0 +1,112 @@
+"""Graph retrieval over the travel ontology in Amazon Neptune.
+
+link_concepts(): map the words in a request to ontology concepts, using the
+                 rdfs:label and skos:altLabel values stored in the ontology.
+graph_search():  rank destinations by how many linked concepts the graph confirms,
+                 and return every supporting fact with the SQL record behind it.
+
+Usage:  python3 graph_search.py "family beach trip in July, kids love the water"
+"""
+import re
+import sys
+
+from common import GRAPH, local, sparql
+
+_LABELS = None
+
+
+def concept_labels():
+    """All concepts with their labels: {concept_uri: (kind, [labels])}."""
+    global _LABELS
+    if _LABELS is None:
+        rows = sparql(f"""
+          SELECT ?c ?kind ?label FROM <{GRAPH}> WHERE {{
+            {{ ?c rdfs:subClassOf* atl:Activity . BIND("activity" AS ?kind) }}
+            UNION {{ ?c a atl:TravelerType . BIND("traveler" AS ?kind) }}
+            UNION {{ ?c a atl:Feature . BIND("feature" AS ?kind) }}
+            UNION {{ ?c a atl:Month . BIND("month" AS ?kind) }}
+            {{ ?c rdfs:label ?label }} UNION {{ ?c skos:altLabel ?label }}
+          }}""")
+        _LABELS = {}
+        for r in rows:
+            if r["c"].endswith("#Activity"):
+                continue  # too generic to link
+            _LABELS.setdefault(r["c"], (r["kind"], []))[1].append(r["label"].lower())
+    return _LABELS
+
+
+def link_concepts(text):
+    """Return {kind: [concept_uri, ...]} for the concepts mentioned in the request."""
+    text = " " + re.sub(r"[^a-z0-9\- ]", " ", text.lower()) + " "
+    found = {}
+    for uri, (kind, labels) in concept_labels().items():
+        if any(re.search(rf"(?<![a-z]){re.escape(l)}(?![a-z])", text) for l in labels):
+            found.setdefault(kind, []).append(uri)
+    return found
+
+
+def _add(results, dest, label, points, fact, source):
+    r = results.setdefault(dest, {"destination": label, "score": 0.0, "facts": []})
+    r["score"] += points
+    r["facts"].append({"fact": fact, "source": source})
+
+
+def graph_search(text, top_k=5):
+    concepts = link_concepts(text)
+    results = {}
+
+    for month in concepts.get("month", []):
+        for r in sparql(f"""SELECT ?d ?dl ?sl ?src FROM <{GRAPH}> WHERE {{
+              ?d atl:goodIn ?s . ?s atl:includesMonth <{month}> ; rdfs:label ?sl .
+              ?d rdfs:label ?dl ; atl:sourceRecord ?src }}"""):
+            _add(results, r["d"], r["dl"], 1.0, f"best in {local(month)}: {r['sl']}", r["src"])
+
+    for feature in concepts.get("feature", []):
+        for r in sparql(f"""SELECT ?d ?dl ?src FROM <{GRAPH}> WHERE {{
+              {{ ?d atl:hasFeature <{feature}> }} UNION {{ ?d atl:hasStay ?st . ?st atl:hasFeature <{feature}> }}
+              ?d rdfs:label ?dl ; atl:sourceRecord ?src }}"""):
+            _add(results, r["d"], r["dl"], 1.0, f"has feature {local(feature)}", r["src"])
+
+    travelers = concepts.get("traveler", [])
+    for cls in concepts.get("activity", []):
+        rows = sparql(f"""SELECT ?d ?dl ?a ?al ?type ?src ?fit ?unfit FROM <{GRAPH}> WHERE {{
+              ?a a ?type . ?type rdfs:subClassOf* <{cls}> .
+              ?a atl:inDestination ?d ; rdfs:label ?al ; atl:sourceRecord ?src . ?d rdfs:label ?dl .
+              OPTIONAL {{ ?a atl:suitableFor ?fit }} OPTIONAL {{ ?a atl:notSuitableFor ?unfit }} }}""")
+        for r in rows:
+            note = f"offers {r['al']} ({local(r['type'])} is a {local(cls)})"
+            points = 1.0
+            if travelers and r.get("unfit") in travelers:
+                note += f", but not suitable for {local(r['unfit'])}"
+                points = 0.25
+            elif travelers and r.get("fit") in travelers:
+                note += f", suitable for {local(r['fit'])}"
+                points = 1.5
+            _add(results, r["d"], r["dl"], points, note, r["src"])
+
+    for t in travelers:
+        for r in sparql(f"""SELECT ?d ?dl ?x ?xl ?src ?ok FROM <{GRAPH}> WHERE {{
+              ?d (atl:offersActivity|atl:hasStay) ?x . ?x rdfs:label ?xl ; atl:sourceRecord ?src . ?d rdfs:label ?dl .
+              {{ ?x atl:suitableFor <{t}> BIND(true AS ?ok) }} UNION {{ ?x atl:notSuitableFor <{t}> BIND(false AS ?ok) }} }}"""):
+            ok = r["ok"] == "true"
+            _add(results, r["d"], r["dl"], 1.0 if ok else -0.5,
+                 f"{r['xl']} is {'suitable' if ok else 'not suitable'} for {local(t)}", r["src"])
+
+    ranked = sorted(results.values(), key=lambda r: -r["score"])[:top_k]
+    for i, r in enumerate(ranked, 1):
+        r["rank"] = i
+    return concepts, ranked
+
+
+if __name__ == "__main__":
+    request = " ".join(sys.argv[1:]) or "Eco-friendly beach trip in Santorni for my family in July, kids love being in the water"
+    concepts, ranked = graph_search(request)
+    print(f"Request: {request}\n")
+    print("Linked concepts:")
+    for kind, uris in concepts.items():
+        print(f"  {kind:9} {', '.join(local(u) for u in uris)}")
+    print("\nGraph ranking:")
+    for r in ranked:
+        print(f"  {r['rank']}. {r['destination']:12} score {r['score']:.2f}")
+        for f in r["facts"]:
+            print(f"       - {f['fact']}  [{f['source']}]")
