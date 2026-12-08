@@ -129,6 +129,15 @@ def evaluate():
             rr += next((1.0 / i for i, n in enumerate(names, 1) if n in q["relevant"]), 0.0)
         print(f"{label:38} {hits}/{len(judged)}    {rr / len(judged):.2f}")
 
+    # Which queries the graph fixed: first result with SQL fusion alone vs. with the graph added
+    print("\nFirst result per query, SQL fusion -> + graph:")
+    for q in judged:
+        lists, facts = cache[q["query"]]
+        before = (rrf(lists, 60, ["fuzzy", "fulltext", "vector"]) or [{"destination": "-"}])[0]["destination"]
+        after = (rrf(lists, 60, RETRIEVERS) or [{"destination": "-"}])[0]["destination"]
+        mark = "fixed by graph" if before not in q["relevant"] and after in q["relevant"] else ""
+        print(f"  {q['query'][:58]:58} {before:11} -> {after:11} {mark}")
+
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--eval"]:
