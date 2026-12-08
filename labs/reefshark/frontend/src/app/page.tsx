@@ -154,10 +154,10 @@ export default function Home() {
     } finally { setIsLoading(false); }
   }
 
-  const inputCls = "w-full pl-11 pr-4 py-3 border-2 border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400 transition-colors";
-  const plainInput = "flex-1 px-4 py-3 border-2 border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400";
-  const dateInput = "px-4 py-3 border-2 border-slate-200 rounded-xl text-sm text-slate-600 focus:outline-none focus:border-indigo-400";
-  const btnCls = "px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-xl text-sm font-semibold hover:shadow-lg transition-all disabled:opacity-50";
+  const inputCls = "w-full pl-11 pr-4 py-3 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400 transition-colors";
+  const plainInput = "flex-1 px-4 py-3 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400";
+  const dateInput = "px-4 py-3 border-2 border-slate-200 rounded-xl text-base text-slate-600 focus:outline-none focus:border-indigo-400";
+  const btnCls = "px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-xl text-base font-semibold hover:shadow-lg transition-all disabled:opacity-50";
 
   const inTrip = false;
   const cardKind: Exclude<Tab, "Plan Trip"> = activeTab as Exclude<Tab, "Plan Trip">;
@@ -182,7 +182,7 @@ export default function Home() {
   function FlightsForm() {
     return (
       <div className="flex flex-col gap-3">
-        <div className="flex gap-4 text-xs font-medium text-slate-600">
+        <div className="flex gap-4 text-sm font-medium text-slate-600">
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input type="radio" name="tripType" className="accent-indigo-500"
               checked={tripType === "round"} onChange={() => setTripType("round")} /> Round-trip
@@ -201,12 +201,12 @@ export default function Home() {
             placeholder="To (e.g. Tokyo)" className={plainInput} />
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="flex items-center gap-2 text-sm text-slate-500">
             <Calendar className="w-4 h-4 text-slate-400" /> Departure
             <input type="date" value={flightDate} onChange={e => setFlightDate(e.target.value)} className={dateInput} />
           </label>
           {tripType === "round" && (
-            <label className="flex items-center gap-2 text-xs text-slate-500">
+            <label className="flex items-center gap-2 text-sm text-slate-500">
               Return
               <input type="date" value={flightReturn} min={flightDate || undefined} onChange={e => setFlightReturn(e.target.value)} className={dateInput} />
             </label>
@@ -237,11 +237,11 @@ export default function Home() {
             placeholder="City or amenity (e.g. Bali, Paris, beachfront, spa)" className={inputCls} />
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="flex items-center gap-2 text-sm text-slate-500">
             <Calendar className="w-4 h-4 text-slate-400" /> Check-in
             <input type="date" value={hotelCheckin} onChange={e => setHotelCheckin(e.target.value)} className={dateInput} />
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="flex items-center gap-2 text-sm text-slate-500">
             Check-out
             <input type="date" value={hotelCheckout} onChange={e => setHotelCheckout(e.target.value)} className={dateInput} />
           </label>
@@ -300,8 +300,8 @@ export default function Home() {
       <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[1fr_380px] min-h-0 overflow-hidden">
         {/* Left: Search */}
         <div className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          <h2 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
-          <p className="text-slate-500 text-sm mb-6">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
+          <p className="text-slate-500 text-base mb-6">
             Search live travel inventory &mdash; destinations, flights, hotels &amp; activities &mdash; powered by full-text search over TravelHub on RDS SQL Server.
           </p>
 
@@ -309,7 +309,7 @@ export default function Home() {
           <div className="flex gap-0 border-b-2 border-slate-200 mb-5 overflow-x-auto">
             {(["Destinations", "Flights", "Hotels", "Activities", "Cars"] as Tab[]).map(tab => (
               <button key={tab} onClick={() => switchTab(tab)}
-                className={`px-5 py-2.5 text-sm font-semibold border-b-2 -mb-[2px] whitespace-nowrap transition-colors ${activeTab === tab ? "border-indigo-500 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
+                className={`px-5 py-2.5 text-base font-semibold border-b-2 -mb-[2px] whitespace-nowrap transition-colors ${activeTab === tab ? "border-indigo-500 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
                 {tab}
               </button>
             ))}
@@ -337,13 +337,13 @@ export default function Home() {
             <div className="flex flex-wrap gap-2 pt-1">
               {addLinks(activeTab).map(t => (
                 <button key={t} onClick={() => switchTab(t)}
-                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 px-3 py-1.5 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors">
+                  className="text-sm font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 px-3 py-1.5 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors">
                   <Plus className="w-3 h-3" /> Add {t === "Flights" ? "a flight" : t === "Hotels" ? "a hotel" : t === "Cars" ? "a car" : "activities"}
                 </button>
               ))}
             </div>
 
-            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+            <div className="flex items-center gap-2 text-sm text-slate-500">
               {searching ? <><Loader2 className="w-3 h-3 animate-spin" /> Searching...</>
                 : searchErr ? <span className="text-red-500">Error: {searchErr}</span>
                 : <span>{meta.count} results{meta.ms != null ? ` \u00b7 ${meta.ms}ms` : ""}{meta.source ? ` \u00b7 ${meta.source}` : ""}</span>}
@@ -360,7 +360,7 @@ export default function Home() {
                 onAdd={tabComponent ? () => addToTrip(tabComponent, r) : undefined} />
             ))}
             {!searching && results.length === 0 && !searchErr && (
-              <div className="text-sm text-slate-400">No results &mdash; try a different search.</div>
+              <div className="text-base text-slate-400">No results &mdash; try a different search.</div>
             )}
           </div>
         </div>
@@ -368,10 +368,10 @@ export default function Home() {
         {/* Right: Chat */}
         <div className="bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
           <div className="p-4 border-b border-slate-100">
-            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" /> Meet Your Travel Planner: Agent Kai
             </h3>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+            <p className="text-base text-slate-600 mt-2 leading-relaxed">
               Agent Kai specializes in seamless island getaways, coastal escapes, and effortless global itineraries.
               Whether you are chasing hidden beaches, luxury resorts, or last-minute flight deals, Kai navigates the
               details so you can simply show up and explore.
@@ -381,28 +381,28 @@ export default function Home() {
             {!wizardStarted ? (
               <div className="flex flex-col items-center justify-center h-full text-center px-4">
                 <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>
-                <h3 className="text-lg font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
-                <p className="text-xs text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
-                <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-sm font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
+                <h3 className="text-xl font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
+                <p className="text-sm text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
+                <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
               </div>
             ) : (
               <>
                 {messages.map((msg, i) => (
                   <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
-                      {msg.role === "assistant" && <div className="text-[10px] font-semibold text-slate-500 mb-1">Kai</div>}
+                    <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
+                      {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
                       <div className="whitespace-pre-wrap">{msg.content}</div>
                     </div>
                   </div>
                 ))}
-                {isLoading && <div className="flex items-center gap-2 text-slate-400 text-xs"><Loader2 className="w-3 h-3 animate-spin" /> Kai is thinking...</div>}
+                {isLoading && <div className="flex items-center gap-2 text-slate-400 text-sm"><Loader2 className="w-3 h-3 animate-spin" /> Kai is thinking...</div>}
                 <div ref={messagesEndRef} />
               </>
             )}
           </div>
           <div className="p-4 border-t border-slate-100 flex gap-2">
             <input type="text" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && sendMessage()}
-              placeholder="Plan my trip..." className="flex-1 px-4 py-2.5 border-2 border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400" />
+              placeholder="Plan my trip..." className="flex-1 px-4 py-2.5 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400" />
             <button onClick={sendMessage} disabled={isLoading || !input.trim()} className="p-2.5 bg-indigo-500 text-white rounded-xl hover:bg-indigo-600 disabled:opacity-40 transition-colors"><Send className="w-4 h-4" /></button>
           </div>
         </div>
@@ -413,11 +413,11 @@ export default function Home() {
 
 function Tag({ children }: { children: ReactNode }) {
   if (children == null || children === "") return null;
-  return <span className="text-[10px] px-2 py-0.5 bg-slate-100 border border-slate-200 rounded text-slate-600">{children}</span>;
+  return <span className="text-xs px-2 py-0.5 bg-slate-100 border border-slate-200 rounded text-slate-600">{children}</span>;
 }
 
 function Price({ children }: { children: ReactNode }) {
-  return <span className="text-[10px] px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-700 font-medium">{children}</span>;
+  return <span className="text-xs px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-700 font-medium">{children}</span>;
 }
 
 function TagList({ tags, max = 4 }: { tags?: string; max?: number }) {
@@ -435,7 +435,7 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><MapPin className="w-4 h-4 text-indigo-500" />{r.title}{r.country ? `, ${r.country}` : ""}</h4>
           {r.score != null && <Tag>{`Popularity ${r.score}`}</Tag>}
         </div>
-        <p className="text-xs text-slate-500 leading-relaxed mb-1 line-clamp-3">{r.snippet}</p>
+        <p className="text-sm text-slate-500 leading-relaxed mb-1 line-clamp-3">{r.snippet}</p>
         <div className="flex gap-1.5 flex-wrap mt-2"><Tag>{r.climate}</Tag><Tag>{r.season}</Tag><Tag>{r.continent}</Tag></div>
         <TagList tags={r.tags} />
       </>
@@ -443,13 +443,13 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
   } else if (tab === "Flights") {
     body = (
       <>
-        {r.leg && <span className={`inline-block text-[9px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded mb-2 ${r.leg === "Return" ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"}`}>{r.leg}</span>}
+        {r.leg && <span className={`inline-block text-xs font-semibold uppercase tracking-wide px-2 py-0.5 rounded mb-2 ${r.leg === "Return" ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"}`}>{r.leg}</span>}
         <div className="flex items-start justify-between">
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><Plane className="w-4 h-4 text-indigo-500" />{r.airline} {r.flightNumber}</h4>
           {r.price != null && <Price>${r.price}</Price>}
         </div>
-        <p className="text-sm text-slate-700 font-medium mb-1">{r.origin} &rarr; {r.destination}</p>
-        <div className="flex items-center gap-2 text-xs text-slate-500 mb-2">
+        <p className="text-base text-slate-700 font-medium mb-1">{r.origin} &rarr; {r.destination}</p>
+        <div className="flex items-center gap-2 text-sm text-slate-500 mb-2">
           <Calendar className="w-3 h-3" />{r.departDate}
           {r.departTime && <><Clock className="w-3 h-3 ml-1" />{r.departTime}{r.arriveTime ? ` - ${r.arriveTime}` : ""}</>}
         </div>
@@ -463,13 +463,13 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><Hotel className="w-4 h-4 text-indigo-500" />{r.name}</h4>
           {r.price != null && <Price>${r.price}/night</Price>}
         </div>
-        <p className="text-xs text-slate-500 mb-1">{r.city}{r.country ? `, ${r.country}` : ""}</p>
+        <p className="text-sm text-slate-500 mb-1">{r.city}{r.country ? `, ${r.country}` : ""}</p>
         <div className="flex items-center gap-2 mb-1">
-          <span className="text-amber-500 text-xs flex items-center">{"\u2605".repeat(r.stars || 0)}<span className="text-slate-300">{"\u2605".repeat(Math.max(0, 5 - (r.stars || 0)))}</span></span>
-          {r.review != null && <span className="text-[11px] text-slate-500 flex items-center gap-0.5"><Star className="w-3 h-3 text-emerald-500" />{r.review}/5</span>}
+          <span className="text-amber-500 text-sm flex items-center">{"\u2605".repeat(r.stars || 0)}<span className="text-slate-300">{"\u2605".repeat(Math.max(0, 5 - (r.stars || 0)))}</span></span>
+          {r.review != null && <span className="text-sm text-slate-500 flex items-center gap-0.5"><Star className="w-3 h-3 text-emerald-500" />{r.review}/5</span>}
         </div>
         {r.nights != null && (
-          <p className="text-xs text-slate-600 font-medium mb-1">
+          <p className="text-sm text-slate-600 font-medium mb-1">
             {r.nights} night{r.nights === 1 ? "" : "s"}{r.total != null ? ` \u00b7 $${r.total} total` : ""}
             {r.checkin ? ` \u00b7 ${r.checkin} \u2192 ${r.checkout}` : ""}
           </p>
@@ -484,7 +484,7 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><Ticket className="w-4 h-4 text-indigo-500" />{r.name}</h4>
           {r.price != null && <Price>${r.price}</Price>}
         </div>
-        <p className="text-xs text-slate-500 mb-1">{r.city}{r.country ? `, ${r.country}` : ""}</p>
+        <p className="text-sm text-slate-500 mb-1">{r.city}{r.country ? `, ${r.country}` : ""}</p>
         <div className="flex gap-1.5 flex-wrap"><Tag>{r.difficulty}</Tag><Tag>{r.duration != null ? `${r.duration}h` : null}</Tag></div>
         <TagList tags={r.tags} />
       </>
@@ -496,8 +496,8 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><Car className="w-4 h-4 text-indigo-500" />{r.type} &mdash; {r.model}</h4>
           {r.pricePerDay != null && <Price>${r.pricePerDay}/day</Price>}
         </div>
-        <p className="text-xs text-slate-500 mb-1">{r.company} &middot; {r.city}{r.country ? `, ${r.country}` : ""}</p>
-        {r.total != null && <p className="text-xs text-slate-600 font-medium mb-1">{r.days} day{r.days === 1 ? "" : "s"} &middot; ${r.total} total</p>}
+        <p className="text-sm text-slate-500 mb-1">{r.company} &middot; {r.city}{r.country ? `, ${r.country}` : ""}</p>
+        {r.total != null && <p className="text-sm text-slate-600 font-medium mb-1">{r.days} day{r.days === 1 ? "" : "s"} &middot; ${r.total} total</p>}
         <div className="flex gap-1.5 flex-wrap"><Tag>{r.seats != null ? `${r.seats} seats` : null}</Tag><Tag>{r.transmission}</Tag></div>
       </>
     );
@@ -507,7 +507,7 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
       <div className="flex-1">{body}</div>
       {onAdd && (
         <button onClick={onAdd}
-          className="mt-3 w-full py-2 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors flex items-center justify-center gap-1.5">
+          className="mt-3 w-full py-2 text-sm font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors flex items-center justify-center gap-1.5">
           <Plus className="w-3.5 h-3.5" /> Add to trip
         </button>
       )}
@@ -535,21 +535,21 @@ function TripCart({ items, total, onRemove, onClear }:
   return (
     <div className="bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200 rounded-xl p-4 mb-6">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><Briefcase className="w-4 h-4 text-indigo-600" /> Your Trip</h3>
+        <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5"><Briefcase className="w-4 h-4 text-indigo-600" /> Your Trip</h3>
         {items.length > 0 && (
-          <button onClick={onClear} className="text-[11px] text-slate-500 hover:text-red-500 transition-colors">Clear all</button>
+          <button onClick={onClear} className="text-sm text-slate-500 hover:text-red-500 transition-colors">Clear all</button>
         )}
       </div>
       {items.length === 0 ? (
-        <p className="text-xs text-slate-500">No items yet &mdash; search for flights, hotels or activities and click <span className="font-semibold">Add to trip</span> to build your itinerary.</p>
+        <p className="text-sm text-slate-500">No items yet &mdash; search for flights, hotels or activities and click <span className="font-semibold">Add to trip</span> to build your itinerary.</p>
       ) : (
         <>
           <ul className="space-y-2">
             {items.map(i => (
               <li key={i.id} className="flex items-center gap-2 bg-white rounded-lg border border-slate-200 px-3 py-2">
                 {icon(i.type)}
-                <span className="flex-1 text-xs text-slate-700 truncate">{tripItemLabel(i)}</span>
-                <span className="text-xs font-semibold text-emerald-700">${price(i).toFixed(2)}</span>
+                <span className="flex-1 text-sm text-slate-700 truncate">{tripItemLabel(i)}</span>
+                <span className="text-sm font-semibold text-emerald-700">${price(i).toFixed(2)}</span>
                 <button onClick={() => onRemove(i.id)} className="text-slate-400 hover:text-red-500 transition-colors" aria-label="Remove">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -557,8 +557,8 @@ function TripCart({ items, total, onRemove, onClear }:
             ))}
           </ul>
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-indigo-200">
-            <span className="text-xs text-slate-500">{items.length} item{items.length === 1 ? "" : "s"} &middot; flights, hotels &amp; activities</span>
-            <span className="text-sm font-extrabold text-slate-900">Total ${total.toFixed(2)}</span>
+            <span className="text-sm text-slate-500">{items.length} item{items.length === 1 ? "" : "s"} &middot; flights, hotels &amp; activities</span>
+            <span className="text-base font-extrabold text-slate-900">Total ${total.toFixed(2)}</span>
           </div>
         </>
       )}
