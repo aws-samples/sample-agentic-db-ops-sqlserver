@@ -1,0 +1,176 @@
+"""Agent Kai: the Atlas Adventures travel planner (Strands Agents).
+
+Kai orchestrates the retrieval you built; it does not replace it.
+  search_destinations  hybrid retrieval: fuzzy + full-text + vector (SQL Server) + graph (Neptune),
+                       fused with RRF and reranked by Cohere Rerank 3.5 (rank.py)
+  graph_facts          what the travel ontology knows about one destination
+  get_record           read one TravelAI row, only if a tool returned it first
+
+Every claim must cite a record, for example [Activities#10]. check_answer() enforces this
+in code after the model answers: no receipt, no recommendation.
+
+Usage:
+  python3 agent_kai.py                       # chat in the terminal
+  python3 agent_kai.py "your request"        # answer one request and exit
+"""
+import json
+import os
+import re
+import sys
+
+from strands import Agent, tool
+from strands.models import BedrockModel
+
+from common import GRAPH, REGION, local, sparql, sql
+from rank import search
+
+MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
+CITATION = re.compile(r"\[((?:Destinations|Activities|Properties)#\d+)\]")
+TABLES = {
+    "Destinations": ("destination_id", "name, country_code, CAST(region AS NVARCHAR(200)) AS region, climate, best_season, CAST(description AS NVARCHAR(MAX)) AS description"),
+    "Activities": ("activity_id", "name, category, duration_minutes, price_usd, difficulty, CAST(tags AS NVARCHAR(400)) AS tags, CAST(description AS NVARCHAR(MAX)) AS description"),
+    "Properties": ("property_id", "name, property_type, star_rating, nightly_price_usd, avg_review_score, CAST(amenities AS NVARCHAR(400)) AS amenities"),
+}
+
+# Records the tools have returned in this session. Only these can be read or cited.
+EVIDENCE = {}
+
+
+def _note(name, **args):
+    print(f"  -> {name}({', '.join(f'{k}={v!r}' for k, v in args.items())})", flush=True)
+
+
+def _fetch(source):
+    table, key = source.split("#")
+    pk, cols = TABLES[table]
+    rows = sql(f"SELECT {cols} FROM {table} WHERE {pk} = %s", (int(key),))
+    return {k: (float(v) if hasattr(v, "is_finite") else v) for k, v in rows[0].items()} if rows else None
+
+
+@tool
+def search_destinations(request: str) -> str:
+    """Find the best destinations for a traveler's request. Always call this first, with the
+    traveler's full request. Returns the top destinations with their record IDs, the reranker's
+    relevance score, and the graph facts that support each one, each with its record ID."""
+    _note("search_destinations", request=request)
+    res = search(request)
+    out = []
+    for r in res["final"]:
+        dest_id = next((f["source"] for f in res["facts"].get(r["destination"], []) if f["source"].startswith("Destinations#")), None)
+        if dest_id is None:
+            row = sql("SELECT destination_id FROM Destinations WHERE name = %s", (r["destination"],))
+            dest_id = f"Destinations#{row[0]['destination_id']}"
+        EVIDENCE[dest_id] = None
+        facts = res["facts"].get(r["destination"], [])
+        for f in facts:
+            EVIDENCE[f["source"]] = None
+        out.append({"destination": r["destination"], "record": dest_id, "relevance": r.get("relevance"),
+                    "found_by": list(r["parts"]), "graph_facts": facts})
+    return json.dumps(out, indent=1)
+
+
+@tool
+def graph_facts(destination: str) -> str:
+    """Everything the travel ontology knows about one destination: best season, features,
+    activities with their ontology class, and stays, with suitability for families or couples.
+    Each fact carries the record ID it came from."""
+    _note("graph_facts", destination=destination)
+    rows = sparql(f"""SELECT ?xl ?type ?src ?fit ?unfit ?season FROM <{GRAPH}> WHERE {{
+        ?d a atl:Destination ; rdfs:label "{destination.replace('"', '')}" .
+        OPTIONAL {{ ?d atl:goodIn ?s . ?s rdfs:label ?season }}
+        ?d (atl:offersActivity|atl:hasStay) ?x . ?x rdfs:label ?xl ; a ?type ; atl:sourceRecord ?src .
+        OPTIONAL {{ ?x atl:suitableFor ?fit }} OPTIONAL {{ ?x atl:notSuitableFor ?unfit }} }}""")
+    facts = []
+    for r in rows:
+        EVIDENCE[r["src"]] = None
+        fact = f"{r['xl']} is a {local(r['type'])}"
+        if r.get("fit"):
+            fact += f", suitable for {local(r['fit'])}"
+        if r.get("unfit"):
+            fact += f", not suitable for {local(r['unfit'])}"
+        facts.append({"fact": fact, "source": r["src"]})
+    season = rows[0].get("season") if rows else None
+    return json.dumps({"destination": destination, "best_season": season, "facts": facts}, indent=1)
+
+
+@tool
+def get_record(record_id: str) -> str:
+    """Read one TravelAI record, for example Activities#10, to confirm a detail such as a price,
+    duration or amenity before you state it. Only records returned by another tool can be read."""
+    _note("get_record", record_id=record_id)
+    if record_id not in EVIDENCE:
+        return json.dumps({"error": f"{record_id} was not returned by a search or graph tool, so it cannot be cited."})
+    if EVIDENCE[record_id] is None:
+        EVIDENCE[record_id] = _fetch(record_id)
+    return json.dumps(EVIDENCE[record_id], default=str)
+
+
+SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
+1. Call search_destinations first with the traveler's full request.
+2. For your top picks, call graph_facts, and call get_record before stating any price,
+   duration, rating or amenity.
+3. Cite every claim with the record ID in square brackets right after it, for example
+   "Snorkel trips leave daily [Activities#13]." Use only facts the tools returned.
+4. Say plainly when the data does not support part of the request (for example, no
+   family-suitable stay, or a month outside the best season). Do not guess.
+Answer in at most 150 words: your top two destinations with reasons, then one caveat."""
+
+agent = Agent(
+    model=BedrockModel(model_id=MODEL_ID, region_name=REGION),
+    system_prompt=SYSTEM_PROMPT,
+    tools=[search_destinations, graph_facts, get_record],
+    callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
+)
+
+
+def check_answer(text):
+    """Return a list of problems. Empty means every claim is backed by a record the tools returned."""
+    problems = []
+    names = [r["name"] for r in sql("SELECT name FROM Destinations")]
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        s = sentence.strip()
+        if len(s.split()) < 4 or s.endswith("?"):
+            continue
+        cited = CITATION.findall(s)
+        for c in cited:
+            if c not in EVIDENCE:
+                problems.append(f"cites {c}, which no tool returned: \"{s[:80]}\"")
+        if any(n in s for n in names) and not cited:
+            problems.append(f"names a destination without a citation: \"{s[:80]}\"")
+        numbers = re.findall(r"\d+(?:\.\d+)?", CITATION.sub("", s))
+        if numbers and cited:
+            records = " ".join(json.dumps(EVIDENCE.get(c) or _fetch(c), default=str) for c in cited if c in EVIDENCE)
+            for n in numbers:
+                if n not in records and n.rstrip("0").rstrip(".") not in records:
+                    problems.append(f"states {n}, which the cited record does not contain: \"{s[:80]}\"")
+    return problems
+
+
+def answer(request):
+    reply = str(agent(request)).strip()
+    problems = check_answer(reply)
+    if problems:
+        print("  Citation check failed; asking Kai to revise:\n    " + "\n    ".join(problems), flush=True)
+        reply = str(agent("Your answer failed the citation check:\n- " + "\n- ".join(problems) +
+                          "\nRewrite it using only facts from your tool results, each cited.")).strip()
+        problems = check_answer(reply)
+    status = "passed" if not problems else "FAILED: " + "; ".join(problems)
+    return reply, status
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        reply, status = answer(" ".join(sys.argv[1:]))
+        print(f"\n{reply}\n\nCitation check: {status}")
+        sys.exit(0)
+    print("Agent Kai - Atlas Adventures travel planner. Type 'exit' to quit.\n")
+    while True:
+        try:
+            request = input("You: ").strip()
+        except EOFError:
+            break
+        if request.lower() in ("exit", "quit"):
+            break
+        if request:
+            reply, status = answer(request)
+            print(f"\nKai: {reply}\n\nCitation check: {status}\n")
