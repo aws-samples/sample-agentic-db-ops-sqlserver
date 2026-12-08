@@ -69,8 +69,11 @@ export default function FareSearchPanel() {
     <div className="space-y-3">
       <div className="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-lg p-3">
         <span className="font-semibold">FareSearch API</span> runs three stored procedures against
-        <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. Start traffic, then ship a
-        release to introduce a T-SQL anti-pattern and watch CPU cross the 80% alarm. Apply the fix to recover.
+        <span className="font-mono"> dbo.SeatInventory</span> in TravelHub. For each scenario:
+        <span className="font-semibold"> 1 · Start traffic</span> (the fast version barely moves CPU),
+        <span className="font-semibold"> 2 · Ship release</span> to introduce the T-SQL anti-pattern (reads per call jump
+        and CPU crosses the 80% alarm within a few minutes), then
+        <span className="font-semibold"> 3 · Apply fix</span> to recover.
       </div>
 
       {!hasToken && (
@@ -105,6 +108,18 @@ export default function FareSearchPanel() {
               <div><div className="text-slate-500">CPU ms/call</div><div className="font-mono">{sc.stats?.avg_cpu_ms ?? "n/a"}</div></div>
               <div><div className="text-slate-500">App name</div><div className="font-mono truncate">{sc.app}</div></div>
             </div>
+            {sc.workers > 0 && !regressed && (
+              <div className="text-[10px] text-indigo-700 bg-indigo-50 rounded px-2 py-1">
+                Traffic is running on the fast version. Click <span className="font-semibold">2 · Ship release {sc.regression_version}</span> to
+                introduce the regression and drive CPU up.
+              </div>
+            )}
+            {sc.workers > 0 && regressed && (
+              <div className="text-[10px] text-red-700 bg-red-50 rounded px-2 py-1">
+                Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire, then click
+                <span className="font-semibold"> 3 · Apply fix {sc.fix_version}</span>.
+              </div>
+            )}
             {sc.last_job && (
               <div className="text-[10px] text-slate-500">Last release job: {sc.last_job.job} ({sc.last_job.outcome})</div>
             )}
@@ -121,7 +136,7 @@ export default function FareSearchPanel() {
                 onClick={() => post(`${sc.key}-start`, `${sc.key}/start`, { workers: workers[sc.key] ?? 20 })}
                 className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
               >
-                <Play className="w-3 h-3" /> Start traffic
+                <Play className="w-3 h-3" /> 1 · Start traffic
               </button>
               <button
                 disabled={!!busy}
@@ -136,14 +151,14 @@ export default function FareSearchPanel() {
                 className="flex items-center gap-1 bg-red-600 hover:bg-red-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
                 title={sc.anti_pattern}
               >
-                <AlertTriangle className="w-3 h-3" /> Ship release {sc.regression_version}
+                <AlertTriangle className="w-3 h-3" /> 2 · Ship release {sc.regression_version}
               </button>
               <button
                 disabled={!!busy}
                 onClick={() => post(`${sc.key}-fix`, `${sc.key}/release`, { kind: "fix" })}
                 className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-1 rounded text-[11px] font-semibold disabled:opacity-50"
               >
-                <Wrench className="w-3 h-3" /> Apply fix {sc.fix_version}
+                <Wrench className="w-3 h-3" /> 3 · Apply fix {sc.fix_version}
               </button>
             </div>
           </div>
