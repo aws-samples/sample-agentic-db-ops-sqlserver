@@ -136,6 +136,8 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
 4. Say plainly when the data does not support part of the request (for example, no
    family-suitable stay, or a month outside the best season). Do not guess.
 5. Before you say an amenity or feature is missing, read the record with get_record.
+6. If a graph fact marks an option "not suitable" for the traveler, name it and say why you
+   ruled it out, for example an adults-only resort for a family.
 Answer in at most 170 words: your top two destinations with reasons (including how the
 traveler gets there and gets around, when they asked), then one caveat."""
 
@@ -164,8 +166,11 @@ def check_answer(text):
         numbers = re.findall(r"\d+(?:\.\d+)?", CITATION_GROUP.sub("", s))
         if numbers and cited:
             records = " ".join(json.dumps(EVIDENCE.get(c) or _fetch(c), default=str) for c in cited if c in EVIDENCE)
+            # Whole-number match: "7" must appear as its own number, not inside "467"
+            record_numbers = set(re.findall(r"\d+(?:\.\d+)?", records))
+            record_numbers |= {x.split(".")[0] for x in record_numbers} | {x.rstrip("0").rstrip(".") for x in record_numbers if "." in x}
             for n in numbers:
-                if n not in records and n.rstrip("0").rstrip(".") not in records:
+                if n not in record_numbers and n.rstrip("0").rstrip(".") not in record_numbers:
                     problems.append(f"states {n}, which the cited record does not contain: \"{s[:80]}\"")
     return problems
 
