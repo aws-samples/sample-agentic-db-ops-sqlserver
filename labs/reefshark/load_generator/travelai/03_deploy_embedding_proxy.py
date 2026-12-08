@@ -64,22 +64,19 @@ if not vpce_ids:
     sys.exit(1)
 print(f"   execute-api VPC endpoint(s): {', '.join(vpce_ids)}")
 
-def lab_role_boundary_arn():
-    """Workshop permissions boundary that every lab role must carry."""
-    arn = os.getenv('DBOPS_ROLE_BOUNDARY_ARN')
-    if arn:
-        return arn
-    account = boto3.client('sts').get_caller_identity()['Account']
-    return f"arn:aws:iam::{account}:policy/dbops-lab-role-boundary"
 
 
-# Step 1: Create IAM Role
+# Step 1: IAM role. In the workshop, CloudFormation creates bedrock-embedding-lambda-role
+# (Titan embeddings + its own log group). Create it only when missing, for example in your
+# own account.
 ROLE_NAME = 'bedrock-embedding-lambda-role'
-print("\n1. Creating IAM role...")
+print("\n1. Checking IAM role...")
 try:
+    role = iam.get_role(RoleName=ROLE_NAME)
+    print(f"   Using existing role {ROLE_NAME}")
+except iam.exceptions.NoSuchEntityException:
     role = iam.create_role(
         RoleName=ROLE_NAME,
-        PermissionsBoundary=lab_role_boundary_arn(),
         AssumeRolePolicyDocument=json.dumps({
             "Version": "2012-10-17",
             "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]
@@ -88,15 +85,14 @@ try:
     iam.put_role_policy(RoleName=ROLE_NAME, PolicyName='BedrockAccess', PolicyDocument=json.dumps({
         "Version": "2012-10-17",
         "Statement": [
-            {"Effect": "Allow", "Action": ["bedrock:InvokeModel"], "Resource": "*"},
-            {"Effect": "Allow", "Action": ["logs:*"], "Resource": "*"}
+            {"Effect": "Allow", "Action": "bedrock:InvokeModel",
+             "Resource": f"arn:aws:bedrock:{region}::foundation-model/amazon.titan-embed-text-v2:0"},
+            {"Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+             "Resource": f"arn:aws:logs:{region}:{account_id}:log-group:/aws/lambda/bedrock-embedding-proxy*"}
         ]
     }))
     print(f"   Role created: {role['Role']['Arn']}")
     time.sleep(10)  # Wait for role propagation
-except iam.exceptions.EntityAlreadyExistsException:
-    print(f"   Role already exists")
-    role = iam.get_role(RoleName=ROLE_NAME)
 
 role_arn = f"arn:aws:iam::{account_id}:role/{ROLE_NAME}"
 

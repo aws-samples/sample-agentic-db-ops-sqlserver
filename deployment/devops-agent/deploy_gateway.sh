@@ -136,34 +136,46 @@ echo "┌───────────────────────�
 echo "│  🔐 Preparing execution role for Lambda                       │"
 echo "└──────────────────────────────────────────────────────────────┘"
 ROLE_NAME="${AGENTCORE_ROLE_ARN##*/}"
-aws iam update-assume-role-policy \
-    --role-name "$ROLE_NAME" \
-    --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":["bedrock-agentcore.amazonaws.com","lambda.amazonaws.com"]},"Action":"sts:AssumeRole"}]}'
-echo "  ✅ Trust policy allows lambda.amazonaws.com"
-aws iam attach-role-policy \
-    --role-name "$ROLE_NAME" \
-    --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole 2>/dev/null || true
-echo "  ✅ AWSLambdaVPCAccessExecutionRole attached"
-
-# With AWS_IAM gateway auth, targets use credentialProviderType=GATEWAY_IAM_ROLE,
-# so the Gateway invokes the Lambdas AS this execution role. That requires an
-# identity-based lambda:InvokeFunction grant on the role (the resource-based
-# add-permission below covers the service-principal path, not the role path).
-ACCOUNT_ID="${AGENTCORE_ROLE_ARN#arn:aws:iam::}"; ACCOUNT_ID="${ACCOUNT_ID%%:*}"
-if [ "$QUERY_ONLY" = false ]; then
-    INVOKE_RESOURCES="\"arn:aws:lambda:${AWS_REGION}:${ACCOUNT_ID}:function:dbops-health-tools\",\"arn:aws:lambda:${AWS_REGION}:${ACCOUNT_ID}:function:dbops-query-tools\""
+# In the workshop, CloudFormation already configures AgentCoreDBOpsRole (Lambda trust,
+# AWSLambdaVPCAccessExecutionRole, and lambda:InvokeFunction on the tool functions), and the
+# Code Editor role has no IAM write permissions. Only adjust the role when it lacks Lambda trust,
+# for example a role you created yourself outside the workshop.
+if aws iam get-role --role-name "$ROLE_NAME" --query 'Role.AssumeRolePolicyDocument' --output json | grep -q 'lambda.amazonaws.com'; then
+    echo "  ✅ $ROLE_NAME already prepared for Lambda and the Gateway (managed by CloudFormation)"
+    ROLE_CHANGED=false
 else
-    INVOKE_RESOURCES="\"arn:aws:lambda:${AWS_REGION}:${ACCOUNT_ID}:function:dbops-query-tools\""
+    ROLE_CHANGED=true
+    aws iam update-assume-role-policy \
+        --role-name "$ROLE_NAME" \
+        --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":["bedrock-agentcore.amazonaws.com","lambda.amazonaws.com"]},"Action":"sts:AssumeRole"}]}'
+    echo "  ✅ Trust policy allows lambda.amazonaws.com"
+    aws iam attach-role-policy \
+        --role-name "$ROLE_NAME" \
+        --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole 2>/dev/null || true
+    echo "  ✅ AWSLambdaVPCAccessExecutionRole attached"
+
+    # With AWS_IAM gateway auth, targets use credentialProviderType=GATEWAY_IAM_ROLE,
+    # so the Gateway invokes the Lambdas AS this execution role. That requires an
+    # identity-based lambda:InvokeFunction grant on the role (the resource-based
+    # add-permission below covers the service-principal path, not the role path).
+    ACCOUNT_ID="${AGENTCORE_ROLE_ARN#arn:aws:iam::}"; ACCOUNT_ID="${ACCOUNT_ID%%:*}"
+    if [ "$QUERY_ONLY" = false ]; then
+        INVOKE_RESOURCES="\"arn:aws:lambda:${AWS_REGION}:${ACCOUNT_ID}:function:dbops-health-tools\",\"arn:aws:lambda:${AWS_REGION}:${ACCOUNT_ID}:function:dbops-query-tools\""
+    else
+        INVOKE_RESOURCES="\"arn:aws:lambda:${AWS_REGION}:${ACCOUNT_ID}:function:dbops-query-tools\""
+    fi
+    aws iam put-role-policy \
+        --role-name "$ROLE_NAME" \
+        --policy-name GatewayInvokeDbopsLambdas \
+        --policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":[${INVOKE_RESOURCES}]}]}"
+    echo "  ✅ lambda:InvokeFunction granted to $ROLE_NAME (gateway IAM role)"
 fi
-aws iam put-role-policy \
-    --role-name "$ROLE_NAME" \
-    --policy-name GatewayInvokeDbopsLambdas \
-    --policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"lambda:InvokeFunction\",\"Resource\":[${INVOKE_RESOURCES}]}]}"
-echo "  ✅ lambda:InvokeFunction granted to $ROLE_NAME (gateway IAM role)"
 # IAM trust/policy changes are eventually consistent; give them a moment to
 # propagate so CreateFunction doesn't fail with "cannot be assumed by Lambda".
-echo "  ⏳ Waiting 10s for IAM propagation..."
-sleep 10
+if [ "$ROLE_CHANGED" = true ]; then
+    echo "  ⏳ Waiting 10s for IAM propagation..."
+    sleep 10
+fi
 echo ""
 
 # Deploy Lambda functions

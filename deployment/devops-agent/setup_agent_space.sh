@@ -30,22 +30,22 @@ echo "  ✅ AWS_REGION=$AWS_REGION"
 echo "  ✅ AWS_ACCOUNTID=$AWS_ACCOUNTID"
 echo ""
 
-# Lab roles are created under the workshop permissions boundary (see the Code
-# Editor CloudFormation template). The instance role cannot create roles without it.
-ROLE_BOUNDARY_ARN="${DBOPS_ROLE_BOUNDARY_ARN:-arn:aws:iam::${AWS_ACCOUNTID}:policy/dbops-lab-role-boundary}"
-
 # ─── Create Agent Space IAM Role ────────────────────────────────────────────
 
 echo "┌──────────────────────────────────────────────────────────────┐"
-echo "│  🔐 Step 2: Creating Agent Space IAM role                     │"
+echo "│  🔐 Step 2: Agent Space IAM role                             │"
 echo "└──────────────────────────────────────────────────────────────┘"
 
 AGENTSPACE_ROLE_NAME="DevOpsAgentRole-AgentSpace"
 
-# Check if role already exists
+# In the workshop, CloudFormation creates this role (trust policy, AIDevOpsAgentAccessPolicy,
+# and the Resource Explorer service-linked-role permission). Create it only when missing,
+# for example when running this sample in your own account.
 if aws iam get-role --role-name "$AGENTSPACE_ROLE_NAME" &>/dev/null; then
-  echo "  ⚡ Role $AGENTSPACE_ROLE_NAME already exists, updating trust policy..."
+  AGENTSPACE_ROLE_EXISTS=true
+  echo "  ⚡ Using existing role $AGENTSPACE_ROLE_NAME"
 else
+  AGENTSPACE_ROLE_EXISTS=false
   echo "  📦 Creating role $AGENTSPACE_ROLE_NAME..."
 fi
 
@@ -73,44 +73,41 @@ cat > /tmp/devops-agentspace-trust-policy.json << EOF
 }
 EOF
 
-if aws iam get-role --role-name "$AGENTSPACE_ROLE_NAME" &>/dev/null; then
-  aws iam update-assume-role-policy \
-    --role-name "$AGENTSPACE_ROLE_NAME" \
-    --policy-document file:///tmp/devops-agentspace-trust-policy.json
-else
+if [ "$AGENTSPACE_ROLE_EXISTS" = false ]; then
   aws iam create-role \
     --role-name "$AGENTSPACE_ROLE_NAME" \
     --assume-role-policy-document file:///tmp/devops-agentspace-trust-policy.json \
-    --permissions-boundary "$ROLE_BOUNDARY_ARN" \
     --output text --query 'Role.Arn' > /dev/null
 fi
 
-# Attach managed policy
-aws iam attach-role-policy \
-  --role-name "$AGENTSPACE_ROLE_NAME" \
-  --policy-arn arn:aws:iam::aws:policy/AIDevOpsAgentAccessPolicy 2>/dev/null || true
+if [ "$AGENTSPACE_ROLE_EXISTS" = false ]; then
+  # Attach managed policy
+  aws iam attach-role-policy \
+    --role-name "$AGENTSPACE_ROLE_NAME" \
+    --policy-arn arn:aws:iam::aws:policy/AIDevOpsAgentAccessPolicy 2>/dev/null || true
 
-# Create inline policy for Resource Explorer SLR
-cat > /tmp/devops-agentspace-additional-policy.json << EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "AllowCreateServiceLinkedRoles",
-      "Effect": "Allow",
-      "Action": ["iam:CreateServiceLinkedRole"],
-      "Resource": [
-        "arn:aws:iam::$AWS_ACCOUNTID:role/aws-service-role/resource-explorer-2.amazonaws.com/AWSServiceRoleForResourceExplorer"
-      ]
-    }
-  ]
-}
+  # Create inline policy for Resource Explorer SLR
+  cat > /tmp/devops-agentspace-additional-policy.json << EOF
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AllowCreateServiceLinkedRoles",
+        "Effect": "Allow",
+        "Action": ["iam:CreateServiceLinkedRole"],
+        "Resource": [
+          "arn:aws:iam::$AWS_ACCOUNTID:role/aws-service-role/resource-explorer-2.amazonaws.com/AWSServiceRoleForResourceExplorer"
+        ]
+      }
+    ]
+  }
 EOF
 
-aws iam put-role-policy \
-  --role-name "$AGENTSPACE_ROLE_NAME" \
-  --policy-name AllowCreateServiceLinkedRoles \
-  --policy-document file:///tmp/devops-agentspace-additional-policy.json
+  aws iam put-role-policy \
+    --role-name "$AGENTSPACE_ROLE_NAME" \
+    --policy-name AllowCreateServiceLinkedRoles \
+    --policy-document file:///tmp/devops-agentspace-additional-policy.json
+fi
 
 DEVOPS_AGENT_ROLE_ARN=$(aws iam get-role --role-name "$AGENTSPACE_ROLE_NAME" --query 'Role.Arn' --output text)
 echo "  ✅ Agent Space role ready: $DEVOPS_AGENT_ROLE_ARN"
@@ -119,7 +116,7 @@ echo ""
 # ─── Create Operator App IAM Role ───────────────────────────────────────────
 
 echo "┌──────────────────────────────────────────────────────────────┐"
-echo "│  🔐 Step 3: Creating Operator App IAM role                    │"
+echo "│  🔐 Step 3: Operator App IAM role                            │"
 echo "└──────────────────────────────────────────────────────────────┘"
 
 OPERATOR_ROLE_NAME="DevOpsAgentRole-WebappAdmin"
@@ -148,22 +145,17 @@ cat > /tmp/devops-operator-trust-policy.json << EOF
 EOF
 
 if aws iam get-role --role-name "$OPERATOR_ROLE_NAME" &>/dev/null; then
-  echo "  ⚡ Role $OPERATOR_ROLE_NAME already exists, updating trust policy..."
-  aws iam update-assume-role-policy \
-    --role-name "$OPERATOR_ROLE_NAME" \
-    --policy-document file:///tmp/devops-operator-trust-policy.json
+  echo "  ⚡ Using existing role $OPERATOR_ROLE_NAME (created by CloudFormation in the workshop)"
 else
   echo "  📦 Creating role $OPERATOR_ROLE_NAME..."
   aws iam create-role \
     --role-name "$OPERATOR_ROLE_NAME" \
     --assume-role-policy-document file:///tmp/devops-operator-trust-policy.json \
-    --permissions-boundary "$ROLE_BOUNDARY_ARN" \
     --output text --query 'Role.Arn' > /dev/null
+  aws iam attach-role-policy \
+    --role-name "$OPERATOR_ROLE_NAME" \
+    --policy-arn arn:aws:iam::aws:policy/AIDevOpsOperatorAppAccessPolicy
 fi
-
-aws iam attach-role-policy \
-  --role-name "$OPERATOR_ROLE_NAME" \
-  --policy-arn arn:aws:iam::aws:policy/AIDevOpsOperatorAppAccessPolicy 2>/dev/null || true
 
 DEVOPS_OPERATOR_ROLE_ARN=$(aws iam get-role --role-name "$OPERATOR_ROLE_NAME" --query 'Role.Arn' --output text)
 echo "  ✅ Operator App role ready: $DEVOPS_OPERATOR_ROLE_ARN"

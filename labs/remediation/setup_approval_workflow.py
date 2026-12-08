@@ -28,14 +28,6 @@ STACK_PREFIX = 'dbops-approval'
 iam_client = boto3.client('iam', region_name=AWS_REGION)
 
 
-def lab_role_boundary_arn():
-    """Workshop permissions boundary that every lab role must carry."""
-    arn = os.getenv('DBOPS_ROLE_BOUNDARY_ARN')
-    if arn:
-        return arn
-    account = boto3.client('sts').get_caller_identity()['Account']
-    return f"arn:aws:iam::{account}:policy/dbops-lab-role-boundary"
-
 dynamodb_client = boto3.client('dynamodb', region_name=AWS_REGION)
 lambda_client = boto3.client('lambda', region_name=AWS_REGION)
 apigateway_client = boto3.client('apigatewayv2', region_name=AWS_REGION)
@@ -103,18 +95,19 @@ def create_lambda_role():
     response = iam_client.create_role(
         RoleName=role_name,
         AssumeRolePolicyDocument=json.dumps(trust_policy),
-        Description='Role for DB Operations approval workflow Lambda',
-        PermissionsBoundary=lab_role_boundary_arn()
+        Description='Role for DB Operations approval workflow Lambda'
     )
     role_arn = response['Role']['Arn']
 
-    # Attach policies
-    policies = [
-        'arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole',
-        'arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess'
-    ]
-    for policy in policies:
-        iam_client.attach_role_policy(RoleName=role_name, PolicyArn=policy)
+    # Same permissions the workshop's CloudFormation role has
+    iam_client.attach_role_policy(RoleName=role_name,
+                                  PolicyArn='arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole')
+    account = boto3.client('sts').get_caller_identity()['Account']
+    iam_client.put_role_policy(RoleName=role_name, PolicyName='ApprovalTable', PolicyDocument=json.dumps({
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+                       "Resource": f"arn:aws:dynamodb:{AWS_REGION}:{account}:table/{STACK_PREFIX}-requests"}]
+    }))
 
     # Wait for role propagation
     time.sleep(10)
