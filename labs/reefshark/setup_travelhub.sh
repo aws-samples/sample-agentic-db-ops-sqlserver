@@ -1,0 +1,77 @@
+#!/bin/bash
+# TravelHub database setup (schema, data, stored procedures).
+# Setup only: this script does not start any load. Start and stop load from the
+# ReefShark console (Load Runner URL). Safe to re-run; each step is idempotent.
+
+SECRET_ID="${DB_SECRET_ID:-dbops-infra-sqlserver-secret}"
+REGION="${AWS_REGION:-us-west-2}"
+
+echo "Retrieving database credentials..."
+SECRET=$(aws secretsmanager get-secret-value --secret-id $SECRET_ID --region $REGION --query SecretString --output text)
+
+DB_HOST=$(echo $SECRET | jq -r .host)
+DB_USER=$(echo $SECRET | jq -r .username)
+DB_PASS=$(echo $SECRET | jq -r .password)
+DB_PORT=$(echo $SECRET | jq -r .port)
+
+echo "Setting up TravelHub on $DB_HOST..."
+
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
+# Check if TravelHub database exists
+echo "Checking if TravelHub database exists..."
+DB_EXISTS=$(python3 -c "
+import pymssql
+try:
+    conn = pymssql.connect(server='$DB_HOST', user='$DB_USER', password='$DB_PASS', port=$DB_PORT, database='TravelHub')
+    cursor = conn.cursor()
+    cursor.execute('SELECT COUNT(*) FROM Users')
+    count = cursor.fetchone()[0]
+    conn.close()
+    print('yes' if count > 0 else 'no')
+except:
+    print('no')
+" 2>/dev/null)
+
+if [ "$DB_EXISTS" = "yes" ]; then
+    echo "TravelHub database already exists with data. Skipping setup..."
+else
+    echo "Running schema setup (01_create_schema.sql)..."
+    python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/01_create_schema.sql
+
+    echo "Populating data (02_populate_data.sql)..."
+    python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/02_populate_data.sql
+
+    echo "Creating stored procedures (03_create_bad_procedures.sql)..."
+    python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/03_create_bad_procedures.sql
+fi
+
+# Enrich TravelHub for the ReefShark app search (idempotent, additive).
+# Adds DisplayName/Tags, hotel Amenities, varied Activities, and real flight
+# city names so the main-page text search (Destinations/Flights/Hotels/
+# Activities) returns real, travel-app-like results. Safe to re-run.
+echo "Checking TravelHub app-search enrichment..."
+ENRICHED=$(python3 -c "
+import pymssql
+try:
+    conn = pymssql.connect(server='$DB_HOST', user='$DB_USER', password='$DB_PASS', port=$DB_PORT, database='TravelHub')
+    cursor = conn.cursor()
+    cursor.execute(\"SELECT CASE WHEN COL_LENGTH('dbo.Destinations','Tags') IS NOT NULL AND EXISTS (SELECT 1 FROM Destinations WHERE Tags IS NOT NULL) THEN 'yes' ELSE 'no' END\")
+    print(cursor.fetchone()[0])
+    conn.close()
+except:
+    print('no')
+" 2>/dev/null)
+
+if [ "$ENRICHED" = "yes" ]; then
+    echo "TravelHub already enriched for app search. Skipping..."
+else
+    echo "Enriching TravelHub for app search (05_enrich_for_app_search.sql)..."
+    python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/05_enrich_for_app_search.sql
+fi
+
+# Create/refresh the app search stored procedures (idempotent CREATE OR ALTER).
+echo "Creating app search stored procedures (06_app_search_procedures.sql)..."
+python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/06_app_search_procedures.sql
+
+echo "TravelHub setup complete. Start load from the ReefShark console."
