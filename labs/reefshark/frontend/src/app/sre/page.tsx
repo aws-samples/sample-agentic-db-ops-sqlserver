@@ -92,11 +92,21 @@ export default function DBOpsPage() {
               <Zap className="w-5 h-5 text-emerald-400 mx-auto mb-1" />
               <p className="text-3xl font-bold text-emerald-400">{fsWorkers === null ? "n/a" : fsWorkers}</p>
               <p className="text-sm text-slate-500">FareSearch workers</p>
-              {(metrics?.faresearch || []).map((r: any) => (
-                <p key={r.key} className="text-xs font-mono text-slate-600 truncate" title={r.app}>
-                  {r.proc} × {r.workers}
-                </p>
-              ))}
+              {(metrics?.faresearch || []).length > 0 && (
+                <ul className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-left">
+                  {(metrics?.faresearch || []).map((r: any) => (
+                    <li key={r.key} className="flex items-center justify-between gap-2" title={`${r.proc} (${r.app})`}>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-slate-700 truncate">{r.name || r.key}</span>
+                        <span className="block text-[11px] font-mono text-slate-500 truncate">{r.proc}</span>
+                      </span>
+                      <span className="shrink-0 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-full px-2 py-0.5">
+                        {r.workers}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
 

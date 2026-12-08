@@ -260,7 +260,7 @@ def running():
     for k, sc in SCENARIOS.items():
         n = _count(k)
         if n:
-            out.append({"key": k, "proc": sc["proc"], "app": sc["app"], "workers": n})
+            out.append({"key": k, "name": sc["name"], "proc": sc["proc"], "app": sc["app"], "workers": n})
     return out
 
 
