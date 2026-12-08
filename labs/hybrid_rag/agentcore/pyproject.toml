@@ -1,0 +1,11 @@
+[project]
+name = "agentkai"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "bedrock-agentcore",
+    "strands-agents",
+    "boto3",
+    "pymssql",
+    "aws-opentelemetry-distro",
+]
