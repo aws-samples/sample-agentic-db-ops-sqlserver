@@ -38,7 +38,8 @@ def batched(rows, query, size=400):
 
 def main():
     for label in LABELS:
-        opencypher(f"MATCH (n:{label}) DETACH DELETE n")
+        # Leave the tiny starter graph (label Starter) alone
+        opencypher(f"MATCH (n:{label}) WHERE NOT n:Starter DETACH DELETE n")
     print("1. Cleared the previous operations graph")
 
     flights = hub(f"""
