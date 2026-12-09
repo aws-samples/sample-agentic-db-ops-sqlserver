@@ -269,6 +269,48 @@ def search_activities(q: str = "", topk: int = 8):
         return {"results": [], "count": 0, "error": str(e)}
 
 
+# Agentic Search page (/app/search): the four TravelAI strategies, live.
+# The main-page search above stays on TravelHub text search.
+_STRATEGY_META = {
+    "sql":      {"name": "SQL Baseline (WHERE)", "color": "slate",
+                 "desc": "Pure WHERE clause on persisted JSON climate column"},
+    "freetext": {"name": "Lexical (FREETEXT)", "color": "amber",
+                 "desc": "SQL Server Full-Text Search with word stemming"},
+    "semantic": {"name": "Semantic (VECTOR_DISTANCE)", "color": "purple",
+                 "desc": "Cosine similarity via Bedrock Titan V2 1024-dim embeddings"},
+    "hybrid":   {"name": "Hybrid (FTS + RAG)", "color": "emerald",
+                 "desc": "FREETEXT + vector + DocumentChunks retrieval, RRF fusion"},
+}
+
+
+@app.get("/app/api/agentic-search")
+def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
+    """Run the four TravelAI retrieval strategies, with per-strategy latency and counts,
+    the hybrid result set and the supporting document chunks."""
+    import travelai
+
+    strategies, results, rag_chunks, errors = {}, [], [], {}
+    runners = [("sql", travelai.search_sql), ("freetext", travelai.search_freetext),
+               ("semantic", travelai.search_vector), ("hybrid", travelai.search_hybrid)]
+    t_total = time.perf_counter()
+    for key, fn in runners:
+        meta = _STRATEGY_META[key]
+        try:
+            first, extra, ms = fn(q, topk)
+            strategies[key] = {**meta, "latency": ms, "count": len(first)}
+            if key == "hybrid":
+                results = [travelai._norm_result(r) for r in first]
+                if extra:
+                    rag_chunks = [travelai._norm_chunk(r) for r in extra[0]]
+        except Exception as e:  # show the failing strategy on the page instead of failing the request
+            errors[key] = str(e)
+            strategies[key] = {**meta, "latency": None, "count": 0}
+    total_ms = int((time.perf_counter() - t_total) * 1000)
+    winner = "hybrid" if strategies.get("hybrid", {}).get("count") else None
+    return {"query": q, "strategies": strategies, "winner": winner, "results": results,
+            "ragChunks": rag_chunks, "total_latency_ms": total_ms, "errors": errors}
+
+
 @app.post("/app/api/chat")
 def chat(msg: ChatMessage):
     """Agentic chat endpoint - the AI guides the user through travel planning."""

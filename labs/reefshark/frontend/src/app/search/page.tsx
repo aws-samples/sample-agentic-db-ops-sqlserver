@@ -59,7 +59,7 @@ export default function SearchPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(q)}&topk=6`);
+      const res = await fetch(`${API_BASE}/api/agentic-search?q=${encodeURIComponent(q)}&topk=6`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json: SearchResponse = await res.json();
       setData(json);

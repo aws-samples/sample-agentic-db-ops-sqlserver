@@ -7,7 +7,8 @@
 #   3. Create the search procedures used by the Atlas Adventures site.
 #   4. Deploy the embedding proxy and register it with CREATE EXTERNAL MODEL.
 #   5. Embed every destination and document chunk, then create the vector index.
-#   6. Create the Lab 3 retrievers (fuzzy, full-text, vector).
+#   6. Create usp_HybridSearch for the Atlas Agentic Search page.
+#   7. Create the Lab 3 retrievers (fuzzy, full-text, vector).
 # Log: /var/log/travelai-setup.log
 
 set -u
@@ -84,7 +85,10 @@ else
     || run_sql "$TRAVELAI/05_create_vector_index.sql"
 fi
 
-echo "6. Lab 3 retrievers"
+echo "6. Hybrid search procedure for the Agentic Search page"
+run_sql "$TRAVELAI/07_create_hybrid_search.sql"
+
+echo "7. Lab 3 retrievers"
 run_sql "$HYBRID_DIR/sql/retrievers.sql"
 
 echo "TravelAI setup complete."
