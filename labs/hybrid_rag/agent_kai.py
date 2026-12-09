@@ -71,8 +71,9 @@ def _fetch(source):
 @tool
 def search_destinations(request: str) -> str:
     """Find the best destinations for a traveler's request. Always call this first, with the
-    traveler's full request. Returns the top destinations with their record IDs, the reranker's
-    relevance score, and the graph facts that support each one, each with its record ID."""
+    traveler's full request. Returns the top destinations with their record IDs and the reranker's
+    relevance score, plus, when the knowledge graph is in use, the graph facts that support each
+    one, each with its record ID."""
     _note("search_destinations", request=request)
     res = search(request, use=SQL_RETRIEVERS if NO_GRAPH else RETRIEVERS)
     out = []
@@ -85,8 +86,11 @@ def search_destinations(request: str) -> str:
         facts = res["facts"].get(r["destination"], [])
         for f in facts:
             EVIDENCE[f["source"]] = None
-        out.append({"destination": r["destination"], "record": dest_id, "relevance": r.get("relevance"),
-                    "found_by": list(r["parts"]), "graph_facts": facts})
+        item = {"destination": r["destination"], "record": dest_id, "relevance": r.get("relevance"),
+                "found_by": list(r["parts"])}
+        if not NO_GRAPH:
+            item["graph_facts"] = facts
+        out.append(item)
     return json.dumps(out, indent=1)
 
 
