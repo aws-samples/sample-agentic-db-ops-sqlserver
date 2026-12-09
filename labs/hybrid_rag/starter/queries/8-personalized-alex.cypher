@@ -1,15 +1,11 @@
-// Personalized: Alex flies from his home airport on his preferred airline to JFK, and the hotel
-// must have every amenity he prefers. His preferences are edges to the same Amenity nodes the
-// hotels use, so "has every preference" is a count of shared neighbors.
-MATCH (u:User {id: 'user_001'})-[:PREFERS_AIRLINE]->(al:Airline)
-MATCH (home:Airport) WHERE home.code = u.homeAirport
-MATCH (home)<-[:DEPARTS_FROM]-(f:Flight)-[:OPERATED_BY]->(al)
-MATCH (f)-[:ARRIVES_AT]->(a:Airport {code: 'JFK'})
-MATCH (u)-[:PREFERS]->(pref:Amenity)
-WITH u, f, a, count(pref) AS wanted
-MATCH (h:Hotel)-[:NEAR]->(a)
+// Personalized: from Alex's home airport to JFK, hotels with free cancellation that have amenities
+// Alex prefers. His preferences are edges to the same Amenity and Airline nodes the hotels and
+// flights use, so a match is a shared neighbor.
+MATCH (u:User {id: 'user_001'})-[:HOME_AIRPORT]->(home:Airport),
+      (f:Flight)-[:DEPARTS_FROM]->(home),
+      (f)-[:ARRIVES_AT]->(:Airport {code: 'JFK'})<-[:NEAR]-(h:Hotel),
+      (u)-[:PREFERS]->(pref:Amenity)<-[:HAS_AMENITY]-(h)
 WHERE h.cancellation = 'free'
-MATCH (h)-[:HAS_AMENITY]->(m:Amenity)<-[:PREFERS]-(u)
-WITH f, h, wanted, count(DISTINCT m) AS matched, collect(DISTINCT m.name) AS matchedPreferences
-WHERE matched = wanted
-RETURN f.flightNumber AS flight, f.arrival AS arrives, h.name AS hotel, h.pricePerNight AS price, matchedPreferences
+OPTIONAL MATCH (f)-[:OPERATED_BY]->(al:Airline)<-[:PREFERS_AIRLINE]-(u)
+RETURN f.flightNumber AS flight, f.arrival AS arrives, h.name AS hotel, h.pricePerNight AS price,
+       collect(DISTINCT pref.name) AS matchedPreferences, al.code AS preferredAirline
