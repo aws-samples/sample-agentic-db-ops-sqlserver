@@ -93,6 +93,30 @@ export default function Home() {
   // Auto-run the Destinations search on first load.
   useEffect(() => { runSearch("Destinations"); /* eslint-disable-next-line */ }, []);
 
+  // Keep the Kai conversation when you leave this page (SRE Dashboard, Agentic Search) and come back.
+  const CHAT_KEY = "atlas-kai-chat";
+  const [chatRestored, setChatRestored] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "null");
+      if (saved?.messages?.length) { setMessages(saved.messages); setWizardStarted(true); }
+      if (saved?.pendingJob) {
+        setIsLoading(true);
+        kaiReply({ type: "pending", job_id: saved.pendingJob, message: "" })
+          .then(reply => setMessages(prev => [...prev, { role: "assistant", content: reply }]))
+          .finally(() => setIsLoading(false));
+      }
+    } catch { /* nothing saved */ }
+    setChatRestored(true);
+    /* eslint-disable-next-line */
+  }, []);
+  useEffect(() => {
+    if (!chatRestored) return;
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "{}");
+    sessionStorage.setItem(CHAT_KEY, JSON.stringify({ ...saved, messages }));
+    /* eslint-disable-next-line */
+  }, [messages, chatRestored]);
+
   function switchTab(tab: Tab) {
     setActiveTab(tab);
     setResults([]);
@@ -123,13 +147,22 @@ export default function Home() {
   // Agent Kai answers as a background job: poll until the answer is ready (up to 3 minutes).
   async function kaiReply(data: { type?: string; job_id?: string; message: string }): Promise<string> {
     if (data.type !== "pending" || !data.job_id) return data.message;
-    for (let i = 0; i < 60; i++) {
-      await new Promise(r => setTimeout(r, 3000));
-      const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`);
-      const d = await res.json();
-      if (d.status === "done") return d.message;
+    const remember = (job: string | null) => {
+      const saved = JSON.parse(sessionStorage.getItem("atlas-kai-chat") || "{}");
+      sessionStorage.setItem("atlas-kai-chat", JSON.stringify({ ...saved, pendingJob: job }));
+    };
+    remember(data.job_id);
+    try {
+      for (let i = 0; i < 60; i++) {
+        await new Promise(r => setTimeout(r, 3000));
+        const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`);
+        const d = await res.json();
+        if (d.status === "done") return d.message;
+      }
+      return "Kai took too long to answer. Please ask again.";
+    } finally {
+      remember(null);
     }
-    return "Kai took too long to answer. Please ask again.";
   }
 
   async function startWizard() {
