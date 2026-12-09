@@ -6,6 +6,7 @@
 """
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -62,8 +63,17 @@ def _neptune_call(form, path="sparql"):
                               "Accept": "application/sparql-results+json" if path == "sparql" else "application/json"})
     SigV4Auth(_creds.get_frozen_credentials(), "neptune-db", REGION).add_auth(req)
     http = urllib.request.Request(url, data=body.encode(), headers=dict(req.headers), method="POST")
-    with urllib.request.urlopen(http, timeout=60) as resp:
-        return resp.read().decode()
+    try:
+        with urllib.request.urlopen(http, timeout=60) as resp:
+            return resp.read().decode()
+    except urllib.error.HTTPError as e:
+        # Show Neptune's own message (for example a query syntax error), not just "400 Bad Request"
+        detail = e.read().decode(errors="replace")
+        try:
+            detail = json.loads(detail).get("detailedMessage", detail)
+        except ValueError:
+            pass
+        raise RuntimeError(f"Neptune {path} error {e.code}: {detail}") from None
 
 
 def sparql(query):
