@@ -90,7 +90,9 @@ def _ask_kai(job_id, arn, conversation_id, payload):
     )
     steps, final = [], None
     if "text/event-stream" in resp.get("contentType", ""):
-        for line in resp["response"].iter_lines():
+        # chunk_size=1: hand over each event as soon as it arrives (the default waits for 1 KB,
+        # which holds back the first several steps)
+        for line in resp["response"].iter_lines(chunk_size=1):
             line = line.decode() if isinstance(line, bytes) else line
             if not line.startswith("data: "):
                 continue
