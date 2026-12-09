@@ -199,7 +199,7 @@ export default function Home() {
   // Auto-run the Destinations search on first load.
   useEffect(() => { runSearch("Destinations"); /* eslint-disable-next-line */ }, []);
 
-  // Keep the Kai conversation when you leave this page (SRE Dashboard, Agentic Search) and come back.
+  // Keep the Kai conversation when you leave this page (SRE Dashboard, Hybrid Search) and come back.
   // Each conversation has an ID; follow-up questions reuse it, so Kai keeps the context.
   const CHAT_KEY = "atlas-kai-chat";
   const [chatRestored, setChatRestored] = useState(false);
