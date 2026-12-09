@@ -27,6 +27,8 @@ DAY = "2027-07-10"
 SENTINEL = "2027-06-15 10:10:10"
 BACKGROUND = 300          # other two-leg itineraries on the same day
 SCENARIO_CONNECTIONS = 8  # bookings that connect from the disrupted flight
+DELAY_MINUTES = 120       # the delay the lab applies
+MIN_CONNECT = 45          # minimum connection time
 
 CONNECTIONS = f"""
     SELECT a.FlightID AS a_id, b.FlightID AS b_id, a.DestCity AS hub, b.DestCity AS final_city,
@@ -128,6 +130,21 @@ def main():
     legs = sum(len(i["legs"]) for i in itineraries)
     print(f"3. Seeded {len(itineraries)} bookings: {legs} flight legs, {hotel_rows} hotel stays, {act_rows} tours")
     print(f"   {SCENARIO_CONNECTIONS} bookings connect from the disrupted flight; 2 end at {scenario['hub']}")
+
+    # 5. Save the scenario for the lab commands: the flight to delay, and one rebooking to look up
+    #    (the connection with the smallest buffer). Times are minutes after 00:00 on 10 July.
+    arrive = int(str(f["ArriveTime"])[:2]) * 60 + int(str(f["ArriveTime"])[3:5])
+    earliest = arrive + DELAY_MINUTES + MIN_CONNECT
+    rebook_to = itineraries[0]["final_city"]
+    env = os.path.expanduser("~/.dbops_disruption")
+    with open(env, "w") as out:
+        out.write(f'export DISRUPTED_FLIGHT={scenario["a_id"]}\n')
+        out.write(f'export DISRUPTED_LABEL="{f["FlightNumber"]} {f["OriginCity"]} to {f["DestCity"]}"\n')
+        out.write(f'export REBOOK_FROM="{scenario["hub"]}"\n')
+        out.write(f'export REBOOK_TO="{rebook_to}"\n')
+        out.write(f"export REBOOK_EARLIEST={earliest}\n")
+    print(f"4. Saved to {env}: DISRUPTED_FLIGHT={scenario['a_id']} ({f['FlightNumber']} {f['OriginCity']} to {f['DestCity']}), "
+          f"rebooking {scenario['hub']} to {rebook_to} from minute {earliest}")
     conn.close()
 
 
