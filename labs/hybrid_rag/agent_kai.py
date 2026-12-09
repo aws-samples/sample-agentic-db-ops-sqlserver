@@ -61,6 +61,10 @@ EVIDENCE = {}
 TRACE = []
 ON_STEP = None
 
+# Numbers the traveler wrote in this conversation ("3 days", "2 kids"). Kai may repeat these
+# without a citation; every other number must come from a cited record.
+ASKED_NUMBERS = set()
+
 
 def _emit(step):
     if ON_STEP:
@@ -77,7 +81,8 @@ def _fetch(source):
         return None
     pk, cols, *db = TABLES[table]
     rows = sql(f"SELECT {pk}, {cols} FROM dbo.{table.split('.')[-1]} WHERE {pk} = %s", (int(key),), database=db[0] if db else "TravelAI")
-    return {k: (float(v) if hasattr(v, "is_finite") else v) for k, v in rows[0].items()} if rows else None
+    # Decimals become numbers; whole ones stay whole, so Kai writes $610, not $610.0
+    return {k: ((int(v) if v == int(v) else float(v)) if hasattr(v, "is_finite") else v) for k, v in rows[0].items()} if rows else None
 
 
 @tool
@@ -235,6 +240,7 @@ def reset():
     """Start a new conversation: forget the messages, the evidence and the trace."""
     EVIDENCE.clear()
     TRACE.clear()
+    ASKED_NUMBERS.clear()
     agent.messages.clear()
 
 
@@ -259,6 +265,8 @@ def check_answer(text):
             record_numbers = set(re.findall(r"\d+(?:\.\d+)?", records))
             record_numbers |= {x.split(".")[0] for x in record_numbers} | {x.rstrip("0").rstrip(".") for x in record_numbers if "." in x}
             for n in numbers:
+                if n in ASKED_NUMBERS:
+                    continue
                 if n not in record_numbers and n.rstrip("0").rstrip(".") not in record_numbers:
                     problems.append(f"states {n}, which the cited record does not contain: \"{s[:80]}\"")
     return problems
@@ -273,8 +281,10 @@ def _checked(reply):
     return problems
 
 
-def answer(request):
+def answer(request, asked=None):
+    """Answer a request. asked is what the traveler wrote, when request adds context to it."""
     TRACE.clear()
+    ASKED_NUMBERS.update(re.findall(r"\d+(?:\.\d+)?", asked if asked is not None else request))
     reply = str(agent(request)).strip()
     problems = _checked(reply)
     for _ in range(2):  # up to two revisions

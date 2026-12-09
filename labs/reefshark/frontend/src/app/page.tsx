@@ -57,6 +57,47 @@ const DOT_CLS: Record<KaiStep["state"], string> = {
   running: "bg-indigo-400 animate-pulse", done: "bg-emerald-500", failed: "bg-red-500", refused: "bg-amber-500",
 };
 
+// Kai's answers are light markdown: **bold**, paragraphs, "- " bullets, and citations such as
+// [Activities#10] or [Properties#11; Properties#12]. Render them as React elements (no raw HTML).
+const CITE = /\[((?:TravelHub\.)?[A-Za-z]+#\d+(?:\s*[;,]\s*(?:TravelHub\.)?[A-Za-z]+#\d+)*)\]/g;
+
+function inline(text: string, key: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  text.split(/(\*\*[^*]+\*\*)/g).forEach((part, i) => {
+    const bold = part.startsWith("**") && part.endsWith("**") && part.length > 4;
+    const body = bold ? part.slice(2, -2) : part;
+    const pieces: ReactNode[] = [];
+    let last = 0;
+    for (const m of body.matchAll(CITE)) {
+      pieces.push(body.slice(last, m.index));
+      m[1].split(/\s*[;,]\s*/).forEach(id => pieces.push(
+        <span key={`${key}-${i}-${m.index}-${id}`} title={id}
+          className="inline-block align-middle ml-1 px-1.5 py-px rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-500 whitespace-nowrap">
+          {id.replace("TravelHub.", "").replace("#", " ")}
+        </span>));
+      last = (m.index ?? 0) + m[0].length;
+    }
+    pieces.push(body.slice(last));
+    out.push(bold ? <strong key={`${key}-${i}`} className="font-semibold text-slate-900">{pieces}</strong> : <span key={`${key}-${i}`}>{pieces}</span>);
+  });
+  return out;
+}
+
+function KaiText({ text }: { text: string }) {
+  const blocks = text.trim().split(/\n\s*\n/);
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, b) => {
+        const lines = block.split("\n").filter(l => l.trim());
+        if (lines.length && lines.every(l => /^\s*[-*\u2022]\s+/.test(l))) {
+          return <ul key={b} className="list-disc pl-5 space-y-1">{lines.map((l, i) => <li key={i}>{inline(l.replace(/^\s*[-*\u2022]\s+/, ""), `${b}-${i}`)}</li>)}</ul>;
+        }
+        return <p key={b}>{lines.map((l, i) => <span key={i}>{i > 0 && <br />}{inline(l, `${b}-${i}`)}</span>)}</p>;
+      })}
+    </div>
+  );
+}
+
 function ToolChips({ steps }: { steps: KaiStep[] }) {
   if (!steps.length) return null;
   return (
@@ -550,10 +591,10 @@ export default function Home() {
                     )}
                     <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
                       {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
-                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                      {msg.role === "assistant" ? <KaiText text={msg.content} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
                       {msg.check && (
-                        <div className={`mt-2 text-xs font-medium ${msg.check === "passed" ? "text-emerald-700" : "text-amber-700"}`}>
-                          Citation check: {msg.check}
+                        <div title={msg.check} className={`mt-2 pt-2 border-t border-slate-200 text-xs font-medium ${msg.check === "passed" ? "text-emerald-700" : "text-amber-700"}`}>
+                          {msg.check === "passed" ? "\u2713 Citation check passed: every fact cites a record" : `Citation check: ${msg.check}`}
                         </div>
                       )}
                     </div>

@@ -21,30 +21,31 @@ app = BedrockAgentCoreApp()
 
 
 def _request(payload):
+    """The request for Kai, and what the traveler wrote (for the citation check)."""
     if payload.get("new"):
         agent_kai.reset()
-    request = str(payload.get("prompt", ""))
-    history = payload.get("history") or []
+    request = asked = str(payload.get("prompt", ""))
+    history = [t for t in (payload.get("history") or [])[-4:] if isinstance(t, dict)]
     if history and not agent_kai.agent.messages:
-        earlier = "\n".join(f"Traveler: {str(t.get('q', ''))[:1500]}\nKai: {str(t.get('a', ''))[:3000]}"
-                            for t in history[-4:] if isinstance(t, dict))
+        earlier = "\n".join(f"Traveler: {str(t.get('q', ''))[:1500]}\nKai: {str(t.get('a', ''))[:3000]}" for t in history)
         request = f"Earlier in this conversation:\n{earlier}\n\nThe traveler now says: {request}"
-    return request
+        asked = " ".join(str(t.get("q", "")) for t in history) + " " + asked
+    return request, asked
 
 
-def _answer(request):
-    reply, status = agent_kai.answer(request)
+def _answer(request, asked):
+    reply, status = agent_kai.answer(request, asked)
     steps = [{k: v for k, v in s.items() if k != "t0"} for s in agent_kai.TRACE]
     return {"answer": reply, "citation_check": status, "steps": steps}
 
 
-def _stream(request):
+def _stream(request, asked):
     events = queue.Queue()
 
     def run():
         agent_kai.ON_STEP = lambda step: events.put({"step": step})
         try:
-            events.put(_answer(request))
+            events.put(_answer(request, asked))
         except Exception as e:
             events.put({"error": f"{type(e).__name__}: {e}"})
         finally:
@@ -60,8 +61,8 @@ def _stream(request):
 
 @app.entrypoint
 def kai(payload):
-    request = _request(payload)
-    return _stream(request) if payload.get("stream") else _answer(request)
+    request, asked = _request(payload)
+    return _stream(request, asked) if payload.get("stream") else _answer(request, asked)
 
 
 if __name__ == "__main__":
