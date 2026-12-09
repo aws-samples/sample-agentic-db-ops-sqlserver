@@ -506,13 +506,10 @@ def main():
             f.write(f'\n{source_line}\n')
 
     print()
-    print("  ╔══════════════════════════════════════════════════╗")
-    print("  ║  ✅ Approval Workflow Ready                       ║")
-    print("  ╠══════════════════════════════════════════════════╣")
-    print(f"  ║  APPROVAL_API_URL:    {api_url[:25]+'...' if len(api_url)>25 else api_url:<28}║")
-    print(f"  ║  APPROVAL_TABLE:      {table_name:<28}║")
-    print(f"  ║  SNS topic:           {topic_arn.split(':')[-1]:<28}║")
-    print("  ╚══════════════════════════════════════════════════╝")
+    print("\nApproval workflow ready:")
+    print(f"  {'APPROVAL_API_URL':26} {api_url}")
+    print(f"  {'APPROVAL_TABLE_NAME':26} {table_name}")
+    print(f"  {'APPROVAL_SNS_TOPIC_ARN':26} {topic_arn}")
     print(f"\n  Run: source ~/.dbops_env")
 
 
