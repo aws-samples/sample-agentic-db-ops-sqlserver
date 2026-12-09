@@ -1,0 +1,90 @@
+#!/bin/bash
+# TravelAI setup for Lab 3 (Agentic Hybrid RAG), run once when the Code Editor
+# instance boots. Each step is idempotent, so the script is safe to re-run:
+#   1. Check that SQL Server's external REST endpoint is enabled (the infra
+#      stack's parameter group turns it on).
+#   2. Create the TravelAI database and seed data, if it is not there yet.
+#   3. Create the search procedures used by the Atlas Adventures site.
+#   4. Deploy the embedding proxy and register it with CREATE EXTERNAL MODEL.
+#   5. Embed every destination and document chunk, then create the vector index.
+#   6. Create the Lab 3 retrievers (fuzzy, full-text, vector).
+# Log: /var/log/travelai-setup.log
+
+set -u
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+HYBRID_DIR="$SCRIPT_DIR/../hybrid_rag"
+TRAVELAI="$SCRIPT_DIR/load_generator/travelai"
+PY=python3.11
+if [ -z "${AWS_REGION:-}" ]; then
+  TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+  AWS_REGION=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+fi
+export AWS_REGION
+export DB_SECRET_ID="${DB_SECRET_ID:-dbops-infra-sqlserver-secret}"
+
+# Python packages are installed asynchronously by the SSM document.
+for i in $(seq 1 60); do
+  $PY -c "import pymssql, boto3" 2>/dev/null && break
+  echo "Waiting for pymssql and boto3 ($i)..."; sleep 20
+done
+
+# Run one query against master and print the first column of the first row.
+query() {
+  $PY - "$1" <<'EOF'
+import sys, json, os, boto3, pymssql
+s = json.loads(boto3.client("secretsmanager", region_name=os.environ["AWS_REGION"])
+               .get_secret_value(SecretId=os.environ["DB_SECRET_ID"])["SecretString"])
+try:
+    c = pymssql.connect(server=s["host"], user=s["username"], password=s["password"],
+                        port=int(s["port"]), login_timeout=15)
+    cur = c.cursor(); cur.execute(sys.argv[1]); r = cur.fetchone()
+    print(r[0] if r else "")
+except Exception as e:
+    print(f"ERROR {e}")
+EOF
+}
+run_sql() { echo "== $1"; $PY "$SCRIPT_DIR/run_sql_file.py" "$1" || { echo "FAILED: $1"; exit 1; }; }
+
+echo "Waiting for SQL Server..."
+for i in $(seq 1 60); do
+  [ "$(query 'SELECT 1')" = "1" ] && break
+  echo "  attempt $i"; sleep 20
+done
+
+echo "1. External REST endpoint"
+REST=$(query "SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'external rest endpoint enabled'")
+echo "   value_in_use = $REST"
+if [ "$REST" != "1" ]; then
+  echo "FAILED: external rest endpoint enabled is not 1. Check the RDS parameter group."
+  exit 1
+fi
+
+echo "2. TravelAI database"
+ROWS=$(query "IF DB_ID('TravelAI') IS NULL SELECT 0 ELSE SELECT COUNT(*) FROM TravelAI.dbo.Destinations")
+if [ "$ROWS" = "0" ] || [[ "$ROWS" == ERROR* ]]; then
+  run_sql "$TRAVELAI/01_create_database.sql"
+else
+  echo "   TravelAI exists with $ROWS destinations. Skipping."
+fi
+
+echo "3. Search procedures"
+run_sql "$TRAVELAI/02_create_search_procedures.sql"
+
+echo "4. Embedding proxy"
+(cd "$SCRIPT_DIR" && $PY "$TRAVELAI/03_deploy_embedding_proxy.py") || { echo "FAILED: embedding proxy"; exit 1; }
+
+echo "5. Embeddings and vector index"
+MISSING=$(query "SELECT (SELECT COUNT(*) FROM TravelAI.dbo.Destinations WHERE description_vector IS NULL) + (SELECT COUNT(*) FROM TravelAI.dbo.DocumentChunks WHERE content_vector IS NULL)")
+if [ "$MISSING" != "0" ]; then
+  run_sql "$TRAVELAI/04_populate_vectors.sql"
+  run_sql "$TRAVELAI/05_create_vector_index.sql"
+else
+  echo "   All vectors present."
+  [ "$(query "SELECT COUNT(*) FROM TravelAI.sys.indexes WHERE name = 'IX_Destinations_Vector'")" = "1" ] \
+    || run_sql "$TRAVELAI/05_create_vector_index.sql"
+fi
+
+echo "6. Lab 3 retrievers"
+run_sql "$HYBRID_DIR/sql/retrievers.sql"
+
+echo "TravelAI setup complete."

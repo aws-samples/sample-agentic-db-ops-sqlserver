@@ -68,9 +68,9 @@ BEGIN
 END;
 GO
 
--- Try them with Maya's request
-DECLARE @maya NVARCHAR(1000) = N'Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.';
-EXEC dbo.usp_RetrieveFuzzy    @maya;
-EXEC dbo.usp_RetrieveFulltext @maya;
-EXEC dbo.usp_RetrieveVector   @maya;
+-- Try them with Julie's request
+DECLARE @julie NVARCHAR(1000) = N'Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.';
+EXEC dbo.usp_RetrieveFuzzy    @julie;
+EXEC dbo.usp_RetrieveFulltext @julie;
+EXEC dbo.usp_RetrieveVector   @julie;
 GO

@@ -12,7 +12,7 @@ import sys
 
 from common import GRAPH, local, sparql
 
-MAYA = ("Eco-friendly beach trip in Santorni for my family in July, flying from London. "
+JULIE = ("Eco-friendly beach trip in Santorni for my family in July, flying from London. "
         "Kids love being in the water, and we need a rental car for our gear.")
 
 _LABELS = None
@@ -162,7 +162,7 @@ def graph_search(text, top_k=5):
 
 
 if __name__ == "__main__":
-    request = " ".join(sys.argv[1:]) or MAYA
+    request = " ".join(sys.argv[1:]) or JULIE
     concepts, ranked = graph_search(request)
     print(f"Request: {request}\n")
     print("Linked concepts:")
