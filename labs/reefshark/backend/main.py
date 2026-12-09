@@ -291,6 +291,14 @@ _STRATEGY_META = {
 }
 
 
+# Hybrid Search page: the Lab 3 pipeline (retrieve, fuse, rerank). It calls Amazon Bedrock
+# (embeddings and Cohere Rerank), so it takes the console token like the chat.
+@app.get("/app/api/hybrid-search", dependencies=[Depends(require_console_token)])
+def hybrid_search(q: str = Query(..., min_length=1, max_length=500)):
+    import hybrid_view
+    return hybrid_view.run(q)
+
+
 @app.get("/app/api/agentic-search")
 def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
     """Run the four TravelAI retrieval strategies, with per-strategy latency and counts,

@@ -7,7 +7,7 @@ import { Sparkles, Server, Zap, Home } from "lucide-react";
 const NAV = [
   { href: "/", label: "Home", icon: Home },
   { href: "/sre", label: "SRE Dashboard", icon: Server },
-  { href: "/search", label: "Agentic Search", icon: Zap },
+  { href: "/search", label: "Hybrid Search", icon: Zap },
 ];
 
 export default function Header() {
