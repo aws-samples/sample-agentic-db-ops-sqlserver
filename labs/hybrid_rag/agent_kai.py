@@ -10,8 +10,11 @@ Every claim must cite a record, for example [Activities#10]. check_answer() enfo
 in code after the model answers: no receipt, no recommendation.
 
 Usage:
-  python3 agent_kai.py                       # chat in the terminal
-  python3 agent_kai.py "your request"        # answer one request and exit
+  python3 agent_kai.py --no-graph "your request"   # SQL Server retrieval only (section 3)
+  python3 agent_kai.py "your request"              # with the graph (section 5)
+  python3 agent_kai.py                             # chat in the terminal
+
+KAI_NO_GRAPH=1 has the same effect as --no-graph.
 """
 import json
 import os
@@ -22,10 +25,12 @@ from strands import Agent, tool
 from strands.models import BedrockModel
 
 from common import GRAPH, REGION, local, sparql, sql
-from rank import search
+from rank import RETRIEVERS, SQL_RETRIEVERS, search
 from ops.disruption import assess
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
+# Without the graph, Kai searches only the SQL Server retrievers and has no graph tools.
+NO_GRAPH = os.getenv("KAI_NO_GRAPH") == "1" or "--no-graph" in sys.argv[1:]
 RECORD_ID = re.compile(r"(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+")
 # A citation is a bracket holding one or more record IDs: [Activities#10] or [Properties#11; Properties#12]
 CITATION_GROUP = re.compile(r"\[((?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+(?:\s*[;,]\s*(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+)*)\]")
@@ -69,7 +74,7 @@ def search_destinations(request: str) -> str:
     traveler's full request. Returns the top destinations with their record IDs, the reranker's
     relevance score, and the graph facts that support each one, each with its record ID."""
     _note("search_destinations", request=request)
-    res = search(request)
+    res = search(request, use=SQL_RETRIEVERS if NO_GRAPH else RETRIEVERS)
     out = []
     for r in res["final"]:
         dest_id = next((f["source"] for f in res["facts"].get(r["destination"], []) if f["source"].startswith("Destinations#")), None)
@@ -150,6 +155,14 @@ def assess_flight_delay(flight_id: int, delay_minutes: int) -> str:
     return json.dumps(result, indent=1, default=str)
 
 
+SYSTEM_PROMPT_NO_GRAPH = """You are Kai, the travel planner for Atlas Adventures.
+1. Call search_destinations first with the traveler's full request.
+2. For your top picks, call get_record before stating any price, duration, rating or amenity.
+3. Cite every claim with the record ID in square brackets right after it, for example
+   "Snorkel trips leave daily [Activities#13]." Use only facts the tools returned.
+4. Say plainly when the data does not support part of the request. Do not guess.
+Answer in at most 170 words: your top two destinations with reasons, then one caveat."""
+
 SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
 1. Call search_destinations first with the traveler's full request.
 2. For your top picks, call graph_facts, and call get_record before stating any price,
@@ -171,8 +184,8 @@ For a delay, answer in at most 250 words, one line per affected booking."""
 
 agent = Agent(
     model=BedrockModel(model_id=MODEL_ID, region_name=REGION),
-    system_prompt=SYSTEM_PROMPT,
-    tools=[search_destinations, graph_facts, get_record, assess_flight_delay],
+    system_prompt=SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT,
+    tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, assess_flight_delay],
     callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
 )
 
@@ -219,11 +232,12 @@ def answer(request):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        reply, status = answer(" ".join(sys.argv[1:]))
+    words = [a for a in sys.argv[1:] if a != "--no-graph"]
+    if words:
+        reply, status = answer(" ".join(words))
         print(f"\n{reply}\n\nCitation check: {status}")
         sys.exit(0)
-    print("Agent Kai - Atlas Adventures travel planner. Type 'exit' to quit.\n")
+    print(f"Agent Kai - Atlas Adventures travel planner{' (no graph)' if NO_GRAPH else ''}. Type 'exit' to quit.\n")
     while True:
         try:
             request = input("You: ").strip()
