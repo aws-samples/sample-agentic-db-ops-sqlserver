@@ -150,7 +150,7 @@ export default function RAGPanel() {
   return (
     <div className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 overflow-hidden">
       {/* Header */}
-      <div className="bg-gradient-to-r from-slate-800 to-slate-900 px-5 py-4 border-b border-slate-700">
+      <div className="bg-slate-900 px-5 py-4 border-b border-slate-700">
         <div className="flex items-center gap-3">
           <div className="bg-emerald-500/20 rounded-lg p-2">
             <Brain className="w-5 h-5 text-emerald-400" />

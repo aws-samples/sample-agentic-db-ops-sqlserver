@@ -354,7 +354,7 @@ export default function Home() {
   const inputCls = "w-full pl-11 pr-4 py-3 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400 transition-colors";
   const plainInput = "flex-1 px-4 py-3 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400";
   const dateInput = "px-4 py-3 border-2 border-slate-200 rounded-xl text-base text-slate-600 focus:outline-none focus:border-indigo-400";
-  const btnCls = "px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-xl text-base font-semibold hover:shadow-lg transition-all disabled:opacity-50";
+  const btnCls = "px-6 py-3 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl text-base font-semibold transition-colors disabled:opacity-50";
 
   const inTrip = false;
   const cardKind: Exclude<Tab, "Plan Trip"> = activeTab as Exclude<Tab, "Plan Trip">;
@@ -595,7 +595,7 @@ export default function Home() {
               <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
               <span>
                 Meet Your Travel Planner:{" "}
-                <span className="font-extrabold uppercase tracking-wide bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
+                <span className="font-extrabold uppercase tracking-wide text-slate-900">
                   Agent Kai
                 </span>
               </span>
@@ -628,10 +628,10 @@ export default function Home() {
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {!wizardStarted ? (
               <div className="flex flex-col items-center text-center px-4 pt-4">
-                <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>
+                <div className="bg-slate-900 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>
                 <h3 className="text-xl font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
                 <p className="text-sm text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
-                <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
+                <button onClick={startWizard} className="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-3 rounded-full text-base font-semibold transition-colors">{"\u2708\ufe0f"} Start Planning My Trip</button>
               </div>
             ) : (
               <>
@@ -803,7 +803,7 @@ function TripCart({ items, total, onRemove, onClear }:
     : i.type === "Cars" ? Number(i.data.total ?? i.data.pricePerDay ?? 0)
     : Number(i.data.price ?? 0);
   return (
-    <div className="bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200 rounded-xl p-4 mb-6">
+    <div className="bg-white border border-indigo-200 rounded-xl p-4 mb-6">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5"><Briefcase className="w-4 h-4 text-indigo-600" /> Your Trip</h3>
         {items.length > 0 && (
