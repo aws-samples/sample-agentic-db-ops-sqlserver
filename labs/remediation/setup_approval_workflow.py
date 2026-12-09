@@ -6,7 +6,7 @@ Creates:
 1. DynamoDB table for approval requests
 2. Lambda function for handling approve/reject clicks
 3. API Gateway with /approve and /reject routes
-4. SNS topic for sending approval emails
+4. Approval emails through the agent alerts topic (sqlserver-database-alerts)
 
 Usage:
     python setup_approval_workflow.py
@@ -426,12 +426,14 @@ def create_api_gateway(lambda_arn):
     return api_endpoint
 
 
-def create_sns_topic():
-    """Create SNS topic for approval notifications"""
-    topic_name = f'{STACK_PREFIX}-notifications'
-    
-    response = sns_client.create_topic(Name=topic_name)
-    topic_arn = response['TopicArn']
+def alerts_topic_arn():
+    """Approval emails go to the agent alerts topic the workshop stack created.
+    You subscribed your email to it on the Meet the AI agents page, so no new
+    topic or subscription is needed."""
+    topic_arn = os.getenv('SNS_TOPIC_ARN')
+    if not topic_arn:
+        account_id = boto3.client('sts', region_name=AWS_REGION).get_caller_identity()['Account']
+        topic_arn = f"arn:aws:sns:{AWS_REGION}:{account_id}:{os.getenv('SNS_TOPIC_NAME', 'sqlserver-database-alerts')}"
     print(f"  ✅ SNS topic: {topic_arn}")
     return topic_arn
 
@@ -454,26 +456,8 @@ def main():
     print("[4/5] Creating API Gateway...")
     api_url = create_api_gateway(lambda_arn)
 
-    print("[5/5] Creating SNS topic...")
-    topic_arn = create_sns_topic()
-
-    # Subscribe the approver's email to the topic. SNS sends a confirmation email;
-    # approval requests arrive only after the subscription is confirmed.
-    print()
-    email = input("[6/6] Enter your email address for approval notifications: ").strip()
-    if email:
-        sub = sns_client.subscribe(TopicArn=topic_arn, Protocol='email', Endpoint=email,
-                                   ReturnSubscriptionArn=True)['SubscriptionArn']
-        confirmed = sns_client.get_subscription_attributes(SubscriptionArn=sub)['Attributes'].get('PendingConfirmation') == 'false'
-        if confirmed:
-            print(f"  ✅ {email} is already subscribed to approval notifications")
-        else:
-            print(f"  ✅ Subscription requested for {email}")
-            print("     Check your inbox for 'AWS Notification - Subscription Confirmation'")
-            print("     and click 'Confirm subscription' before you continue.")
-    else:
-        email = ''
-        print("  ⚠  No email provided. Re-run this script with your email to receive approval requests.")
+    print("[5/5] Using the agent alerts topic for approval emails...")
+    topic_arn = alerts_topic_arn()
 
     # Save config
     config = {
@@ -481,7 +465,6 @@ def main():
         'table_name': table_name,
         'topic_arn': topic_arn,
         'lambda_arn': lambda_arn,
-        'approval_email': email,
         'region': AWS_REGION
     }
     with open('approval_workflow_config.json', 'w') as f:
@@ -504,7 +487,7 @@ def main():
     existing['APPROVAL_API_URL'] = f'export APPROVAL_API_URL={api_url}'
     existing['APPROVAL_TABLE_NAME'] = f'export APPROVAL_TABLE_NAME={table_name}'
     existing['APPROVAL_SNS_TOPIC_ARN'] = f'export APPROVAL_SNS_TOPIC_ARN={topic_arn}'
-    existing['APPROVAL_EMAIL'] = f'export APPROVAL_EMAIL={email}'
+    existing.pop('APPROVAL_EMAIL', None)
     existing.pop('SES_SENDER_EMAIL', None)
     existing.pop('SES_RECIPIENT_EMAIL', None)
 
@@ -528,7 +511,7 @@ def main():
     print("  ╠══════════════════════════════════════════════════╣")
     print(f"  ║  APPROVAL_API_URL:    {api_url[:25]+'...' if len(api_url)>25 else api_url:<28}║")
     print(f"  ║  APPROVAL_TABLE:      {table_name:<28}║")
-    print(f"  ║  APPROVAL_EMAIL:      {email:<28}║")
+    print(f"  ║  SNS topic:           {topic_arn.split(':')[-1]:<28}║")
     print("  ╚══════════════════════════════════════════════════╝")
     print(f"\n  Run: source ~/.dbops_env")
 
