@@ -20,8 +20,10 @@ import json
 import os
 import re
 import sys
+import time
 
 from strands import Agent, tool
+from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
 from strands.models import BedrockModel
 
 from common import GRAPH, REGION, local, sparql, sql
@@ -53,6 +55,16 @@ TABLES = {
 
 # Records the tools have returned in this session. Only these can be read or cited.
 EVIDENCE = {}
+
+# One step per tool call (and per citation check) in the current answer, for the Atlas chat.
+# ON_STEP, when set, is called with each step as it starts and as it finishes.
+TRACE = []
+ON_STEP = None
+
+
+def _emit(step):
+    if ON_STEP:
+        ON_STEP(dict(step))
 
 
 def _note(name, **args):
@@ -194,6 +206,38 @@ agent = Agent(
 )
 
 
+def _before_tool(event):
+    use = event.tool_use
+    step = {"id": use.get("toolUseId"), "tool": use.get("name"), "args": use.get("input") or {},
+            "state": "running", "ms": None, "t0": time.perf_counter()}
+    TRACE.append(step)
+    _emit({k: v for k, v in step.items() if k != "t0"})
+
+
+def _after_tool(event):
+    step = next((s for s in reversed(TRACE) if s["id"] == event.tool_use.get("toolUseId")), None)
+    if step is None:
+        return
+    result = event.result if isinstance(event.result, dict) else {}
+    text = " ".join(c.get("text", "") for c in result.get("content", []) if isinstance(c, dict))
+    step["ms"] = int((time.perf_counter() - step.pop("t0")) * 1000)
+    # get_record refuses a record no tool returned: show that as refused, not as a failure
+    step["state"] = ("failed" if result.get("status") == "error" else
+                     "refused" if '"error"' in text[:20] else "done")
+    _emit(step)
+
+
+agent.hooks.add_callback(BeforeToolCallEvent, _before_tool)
+agent.hooks.add_callback(AfterToolCallEvent, _after_tool)
+
+
+def reset():
+    """Start a new conversation: forget the messages, the evidence and the trace."""
+    EVIDENCE.clear()
+    TRACE.clear()
+    agent.messages.clear()
+
+
 def check_answer(text):
     """Return a list of problems. Empty means every claim is backed by a record the tools returned."""
     problems = []
@@ -220,9 +264,19 @@ def check_answer(text):
     return problems
 
 
-def answer(request):
-    reply = str(agent(request)).strip()
+def _checked(reply):
     problems = check_answer(reply)
+    step = {"id": f"check-{len(TRACE)}", "tool": "check_answer", "args": {},
+            "state": "done" if not problems else "refused", "ms": None}
+    TRACE.append(step)
+    _emit(step)
+    return problems
+
+
+def answer(request):
+    TRACE.clear()
+    reply = str(agent(request)).strip()
+    problems = _checked(reply)
     for _ in range(2):  # up to two revisions
         if not problems:
             break
@@ -230,7 +284,7 @@ def answer(request):
         reply = str(agent("Your answer failed the citation check:\n- " + "\n- ".join(problems) +
                           "\nRewrite it using only facts from your tool results, each cited. "
                           "Copy numbers exactly from the records; do not add any that are not there.")).strip()
-        problems = check_answer(reply)
+        problems = _checked(reply)
     status = "passed" if not problems else "FAILED: " + "; ".join(problems)
     return reply, status
 

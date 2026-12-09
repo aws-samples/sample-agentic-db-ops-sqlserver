@@ -6,10 +6,15 @@ Until Kai is deployed, the chat says how to deploy it.
 
 Kai can take longer than CloudFront waits for one request, so each message runs as a
 background job: POST /app/api/chat returns a job ID and the page polls
-GET /app/api/chat/{job_id} until the answer is ready.
+GET /app/api/chat/{job_id}. While Kai works, the job lists each tool call so far (Kai
+streams them); when Kai is done, it holds the answer.
+
+Each chat conversation has its own conversation ID, used as the AgentCore runtime session
+ID, so follow-up questions keep Kai's context. "New conversation" starts a new ID.
 """
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -62,48 +67,86 @@ def runtime_arn():
         return None
 
 
-def _ask_kai(arn, message):
+CONVERSATION_ID = re.compile(r"^[A-Za-z0-9-]{16,64}$")
+SUGGESTIONS = [
+    "Eco-friendly beach trip in Santorini for my family in July, flying from London. We need a rental car.",
+    "I want to go to Japan with my kids and parents for 3 days in January",
+    "A quiet mountain escape for two in autumn with good hiking",
+]
+MAX_JOBS = 200
+
+
+def _update(job_id, **fields):
+    with _lock:
+        _jobs[job_id] = {**_jobs.get(job_id, {}), **fields}
+
+
+def _ask_kai(job_id, arn, conversation_id, payload):
+    """Invoke Kai with streaming; record each tool call on the job as it arrives."""
     resp = _client("bedrock-agentcore").invoke_agent_runtime(
         agentRuntimeArn=arn,
-        runtimeSessionId=f"atlas-chat-{uuid.uuid4()}",
-        payload=json.dumps({"prompt": message}).encode(),
+        runtimeSessionId=f"atlas-kai-{conversation_id}",
+        payload=json.dumps({**payload, "stream": True}).encode(),
     )
-    body = resp["response"].read().decode()
-    try:
-        data = json.loads(body)
-        if isinstance(data, str):
-            data = json.loads(data)
-    except ValueError:
-        return body.strip()
-    answer = data.get("answer", "").strip()
-    check = data.get("citation_check")
-    return f"{answer}\n\n_Citation check: {check}_" if check else answer
+    steps, final = [], None
+    if "text/event-stream" in resp.get("contentType", ""):
+        for line in resp["response"].iter_lines():
+            line = line.decode() if isinstance(line, bytes) else line
+            if not line.startswith("data: "):
+                continue
+            event = json.loads(line[6:])
+            if isinstance(event, str):
+                event = json.loads(event)
+            if "step" in event:
+                step = event["step"]
+                i = next((n for n, s in enumerate(steps) if s.get("id") == step.get("id")), None)
+                if i is None:
+                    steps.append(step)
+                else:
+                    steps[i] = step
+                _update(job_id, steps=list(steps))
+            else:
+                final = event
+    else:  # a Kai deployed before streaming was added returns one JSON document
+        final = json.loads(resp["response"].read().decode())
+        if isinstance(final, str):
+            final = json.loads(final)
+    if not final or "error" in final:
+        raise RuntimeError((final or {}).get("error", "no answer"))
+    return final.get("answer", "").strip(), final.get("citation_check"), final.get("steps", steps)
 
 
-def _run(job_id, arn, message):
+def _run(job_id, arn, conversation_id, payload):
     try:
-        text = _ask_kai(arn, message)
-        result = {"status": "done", "message": text, "type": "text"}
+        answer, check, steps = _ask_kai(job_id, arn, conversation_id, payload)
+        _update(job_id, status="done", type="text", message=answer, citation_check=check, steps=steps)
     except Exception as e:
-        result = {"status": "done", "type": "text",
-                  "message": f"Agent Kai could not answer this time ({type(e).__name__}). Please ask again."}
-    with _lock:
-        _jobs[job_id] = result
+        _update(job_id, status="done", type="text",
+                message=f"Agent Kai could not answer this time ({type(e).__name__}). Please ask again.")
 
 
-def chat(message):
+def chat(message, conversation_id=None, history=None, new=False):
     """Answer a chat message: the greeting at once, otherwise a background job for Kai."""
     if not message.strip() or message.strip().lower().startswith("hello! i want to plan a trip"):
-        return {"message": GREETING if runtime_arn() else f"{GREETING}\n\n{NOT_DEPLOYED}", "type": "text",
-                "suggestions": []}
+        deployed = runtime_arn()
+        return {"message": GREETING if deployed else f"{GREETING}\n\n{NOT_DEPLOYED}", "type": "text",
+                "suggestions": SUGGESTIONS if deployed else []}
     arn = runtime_arn()
     if not arn:
         return {"message": NOT_DEPLOYED, "type": "text", "suggestions": []}
+    if not conversation_id or not CONVERSATION_ID.match(conversation_id):
+        conversation_id = uuid.uuid4().hex
+    turns = [{"q": str(t.get("q", ""))[:1500], "a": str(t.get("a", ""))[:3000]}
+             for t in (history or [])[-4:] if isinstance(t, dict)]
+    payload = {"prompt": message[:4000], "new": bool(new), "history": turns}
     job_id = uuid.uuid4().hex
     with _lock:
-        _jobs[job_id] = {"status": "pending"}
-    _pool.submit(_run, job_id, arn, message)
-    return {"type": "pending", "job_id": job_id, "message": "Kai is planning your trip..."}
+        while len(_jobs) >= MAX_JOBS:  # drop the oldest answers
+            _jobs.pop(next(iter(_jobs)))
+        _jobs[job_id] = {"status": "pending", "steps": []}
+    _pool.submit(_run, job_id, arn, conversation_id, payload)
+    return {"type": "pending", "job_id": job_id, "conversation_id": conversation_id,
+            "message": "Kai is planning your trip..."}
 
 
 def result(job_id):

@@ -1,12 +1,77 @@
 "use client";
 
 import { useState, useRef, useEffect, type ReactNode } from "react";
-import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus, Car } from "lucide-react";
+import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus, Car, RotateCcw } from "lucide-react";
 import Header from "./components/Header";
+import { consoleHeaders, ensureConsoleSession } from "./components/consoleToken";
+
+// One tool call (or citation check) Kai made while answering.
+interface KaiStep {
+  id: string;
+  tool: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  args: Record<string, any>;
+  state: "running" | "done" | "failed" | "refused";
+  ms: number | null;
+}
 
 interface Message {
   role: "user" | "assistant";
   content: string;
+  steps?: KaiStep[];
+  check?: string | null;
+  suggestions?: string[];
+}
+
+interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; suggestions?: string[]; }
+
+const newConversationId = () =>
+  (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-atlas`;
+
+function stepLabel(s: KaiStep): string {
+  const a = s.args || {};
+  switch (s.tool) {
+    case "search_destinations": return "Search destinations";
+    case "graph_facts": return `Graph facts${a.destination ? ` \u00b7 ${a.destination}` : ""}`;
+    case "get_record": return `Read ${a.record_id ?? "record"}`;
+    case "assess_flight_delay": return `Assess delay${a.flight_id ? ` \u00b7 flight ${a.flight_id}` : ""}`;
+    case "check_answer": return "Citation check";
+    default: return s.tool.replace(/_/g, " ");
+  }
+}
+
+function stepWorking(s?: KaiStep): string {
+  if (!s) return "Kai is reading your request";
+  if (s.state !== "running") return s.tool === "check_answer" && s.state === "refused" ? "Kai is revising the answer" : "Kai is writing the answer";
+  return ({ search_destinations: "Searching destinations", graph_facts: "Reading the travel graph",
+    get_record: "Checking a record", assess_flight_delay: "Assessing the delay" } as Record<string, string>)[s.tool] ?? "Working";
+}
+
+const CHIP_CLS: Record<KaiStep["state"], string> = {
+  running: "border-indigo-200 bg-indigo-50 text-indigo-700",
+  done: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  failed: "border-red-200 bg-red-50 text-red-700",
+  refused: "border-amber-200 bg-amber-50 text-amber-800",
+};
+const DOT_CLS: Record<KaiStep["state"], string> = {
+  running: "bg-indigo-400 animate-pulse", done: "bg-emerald-500", failed: "bg-red-500", refused: "bg-amber-500",
+};
+
+function ToolChips({ steps }: { steps: KaiStep[] }) {
+  if (!steps.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-label="Tools Kai called">
+      {steps.map(s => (
+        <li key={s.id} title={`${s.tool}(${JSON.stringify(s.args)})${s.state === "refused" ? " - refused" : ""}`}
+          className={`inline-flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 text-xs ${CHIP_CLS[s.state]}`}>
+          <i className={`w-1.5 h-1.5 rounded-full ${DOT_CLS[s.state]}`} aria-hidden="true" />
+          <span>{stepLabel(s)}</span>
+          {s.state === "refused" && <span className="sr-only">, refused</span>}
+          {s.ms != null && <small className="opacity-60">{s.ms.toLocaleString("en-US")} ms</small>}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
@@ -94,28 +159,49 @@ export default function Home() {
   useEffect(() => { runSearch("Destinations"); /* eslint-disable-next-line */ }, []);
 
   // Keep the Kai conversation when you leave this page (SRE Dashboard, Agentic Search) and come back.
+  // Each conversation has an ID; follow-up questions reuse it, so Kai keeps the context.
   const CHAT_KEY = "atlas-kai-chat";
   const [chatRestored, setChatRestored] = useState(false);
+  const [liveSteps, setLiveSteps] = useState<KaiStep[]>([]);
+  const [showTools, setShowTools] = useState(true);
+  const conversation = useRef<{ id: string; fresh: boolean }>({ id: "", fresh: true });
+  const saveChat = (fields: Record<string, unknown>) => {
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "{}");
+    sessionStorage.setItem(CHAT_KEY, JSON.stringify({ ...saved, ...fields }));
+  };
   useEffect(() => {
+    ensureConsoleSession(API_BASE);
     try {
       const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "null");
+      conversation.current = { id: saved?.conversationId || newConversationId(), fresh: saved?.fresh ?? true };
+      if (saved?.showTools === false) setShowTools(false);
       if (saved?.messages?.length) { setMessages(saved.messages); setWizardStarted(true); }
       if (saved?.pendingJob) {
+        const id = conversation.current.id;
         setIsLoading(true);
         kaiReply({ type: "pending", job_id: saved.pendingJob, message: "" })
-          .then(reply => setMessages(prev => [...prev, { role: "assistant", content: reply }]))
-          .finally(() => setIsLoading(false));
+          .then(reply => { if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content: reply.message, steps: reply.steps, check: reply.check }]); })
+          .finally(() => { if (conversation.current.id === id) setIsLoading(false); });
       }
-    } catch { /* nothing saved */ }
+    } catch { conversation.current = { id: newConversationId(), fresh: true }; }
     setChatRestored(true);
     /* eslint-disable-next-line */
   }, []);
   useEffect(() => {
     if (!chatRestored) return;
-    const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "{}");
-    sessionStorage.setItem(CHAT_KEY, JSON.stringify({ ...saved, messages }));
+    saveChat({ messages, conversationId: conversation.current.id, fresh: conversation.current.fresh, showTools });
     /* eslint-disable-next-line */
-  }, [messages, chatRestored]);
+  }, [messages, chatRestored, showTools]);
+
+  function newConversation() {
+    conversation.current = { id: newConversationId(), fresh: true };
+    sessionStorage.removeItem(CHAT_KEY);
+    setMessages([]);
+    setLiveSteps([]);
+    setIsLoading(false);
+    setInput("");
+    setWizardStarted(false);
+  }
 
   function switchTab(tab: Tab) {
     setActiveTab(tab);
@@ -144,61 +230,67 @@ export default function Home() {
   }
   const tripTotal = Math.round(trip.reduce((s, i) => s + itemPrice(i), 0) * 100) / 100;
 
-  // Agent Kai answers as a background job: poll until the answer is ready (up to 3 minutes).
-  async function kaiReply(data: { type?: string; job_id?: string; message: string }): Promise<string> {
-    if (data.type !== "pending" || !data.job_id) return data.message;
-    const remember = (job: string | null) => {
-      const saved = JSON.parse(sessionStorage.getItem("atlas-kai-chat") || "{}");
-      sessionStorage.setItem("atlas-kai-chat", JSON.stringify({ ...saved, pendingJob: job }));
-    };
-    remember(data.job_id);
+  // Agent Kai answers as a background job: poll until the answer is ready (up to 3 minutes),
+  // showing each tool call as Kai makes it.
+  async function kaiReply(data: { type?: string; job_id?: string; message: string; suggestions?: string[]; detail?: string }): Promise<KaiReply> {
+    if (data.detail) return { message: "Open the Atlas site from **LoadRunnerURL** in Event outputs to chat with Kai." };
+    if (data.type !== "pending" || !data.job_id) return { message: data.message, suggestions: data.suggestions };
+    saveChat({ pendingJob: data.job_id });
+    setLiveSteps([]);
     try {
-      for (let i = 0; i < 60; i++) {
-        await new Promise(r => setTimeout(r, 3000));
-        const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`);
+      for (let i = 0; i < 120; i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`, { headers: consoleHeaders(), credentials: "same-origin" });
         const d = await res.json();
-        if (d.status === "done") return d.message;
+        if (d.steps) setLiveSteps(d.steps);
+        if (d.status === "done") return { message: d.message, steps: d.steps, check: d.citation_check };
       }
-      return "Kai took too long to answer. Please ask again.";
+      return { message: "Kai took too long to answer. Please ask again." };
     } finally {
-      remember(null);
+      saveChat({ pendingJob: null });
+      setLiveSteps([]);
     }
   }
 
-  async function startWizard() {
-    setWizardStarted(true);
-    setMessages([{ role: "user", content: "Hello! I want to plan a trip." }]);
-    setIsLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/chat`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Hello! I want to plan a trip.", session_id: "default" }),
-      });
-      const data = await res.json();
-      const reply = await kaiReply(data);
-      setMessages(prev => [...prev, { role: "assistant", content: reply }]);
-    } catch {
-      setMessages(prev => [...prev, { role: "assistant", content: "\u26a0\ufe0f Backend not connected." }]);
-    } finally { setIsLoading(false); }
+  // Earlier question-and-answer pairs, in case Kai's session timed out and it needs the context again.
+  function history(prior: Message[]) {
+    const turns: { q: string; a: string }[] = [];
+    prior.forEach((m, i) => {
+      const next = prior[i + 1];
+      if (m.role === "user" && next?.role === "assistant" && !m.content.startsWith("Hello! I want to plan a trip")) turns.push({ q: m.content, a: next.content });
+    });
+    return turns.slice(-4);
   }
 
-  async function sendMessage() {
-    if (!input.trim()) return;
-    setMessages(prev => [...prev, { role: "user", content: input }]);
-    const msg = input;
-    setInput("");
+  async function askKai(msg: string, prior: Message[]) {
+    const id = conversation.current.id;
+    setMessages([...prior, { role: "user", content: msg }]);
     setIsLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/chat`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, session_id: "default" }),
+        method: "POST", headers: consoleHeaders(), credentials: "same-origin",
+        body: JSON.stringify({ message: msg, conversation_id: id, history: history(prior), new: conversation.current.fresh }),
       });
       const data = await res.json();
+      if (data.type === "pending") conversation.current.fresh = false;
       const reply = await kaiReply(data);
-      setMessages(prev => [...prev, { role: "assistant", content: reply }]);
+      if (conversation.current.id !== id) return;  // the traveler started a new conversation meanwhile
+      setMessages(prev => [...prev, { role: "assistant", content: reply.message, steps: reply.steps, check: reply.check, suggestions: reply.suggestions }]);
     } catch {
-      setMessages(prev => [...prev, { role: "assistant", content: "\u26a0\ufe0f Backend not connected." }]);
-    } finally { setIsLoading(false); }
+      if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content: "\u26a0\ufe0f Backend not connected." }]);
+    } finally { if (conversation.current.id === id) setIsLoading(false); }
+  }
+
+  function startWizard() {
+    setWizardStarted(true);
+    askKai("Hello! I want to plan a trip.", []);
+  }
+
+  function sendMessage(text?: string) {
+    const msg = (text ?? input).trim();
+    if (!msg || isLoading) return;
+    setInput("");
+    askKai(msg, messages);
   }
 
   const inputCls = "w-full pl-11 pr-4 py-3 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400 transition-colors";
@@ -429,6 +521,17 @@ export default function Home() {
               Whether you are chasing hidden beaches, luxury resorts, or last-minute flight deals, Kai navigates the
               details so you can simply show up and explore.
             </p>
+            {wizardStarted && (
+              <div className="flex items-center justify-between mt-3">
+                <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
+                  <input type="checkbox" role="switch" checked={showTools} onChange={e => setShowTools(e.target.checked)} className="accent-indigo-500" />
+                  Show tool calls
+                </label>
+                <button onClick={newConversation} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800">
+                  <RotateCcw className="w-3.5 h-3.5" /> New conversation
+                </button>
+              </div>
+            )}
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {!wizardStarted ? (
@@ -441,22 +544,44 @@ export default function Home() {
             ) : (
               <>
                 {messages.map((msg, i) => (
-                  <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <div key={i} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}>
+                    {msg.role === "assistant" && showTools && msg.steps && msg.steps.length > 0 && (
+                      <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} /></div>
+                    )}
                     <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
                       {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
                       <div className="whitespace-pre-wrap">{msg.content}</div>
+                      {msg.check && (
+                        <div className={`mt-2 text-xs font-medium ${msg.check === "passed" ? "text-emerald-700" : "text-amber-700"}`}>
+                          Citation check: {msg.check}
+                        </div>
+                      )}
                     </div>
+                    {msg.role === "assistant" && i === messages.length - 1 && !isLoading && msg.suggestions && msg.suggestions.length > 0 && (
+                      <div className="flex flex-col gap-1.5 mt-2 max-w-[85%]">
+                        {msg.suggestions.map(q => (
+                          <button key={q} onClick={() => sendMessage(q)} className="text-left text-sm border border-indigo-200 text-indigo-700 rounded-xl px-3 py-2 hover:bg-indigo-50">{q}</button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
-                {isLoading && <div className="flex items-center gap-2 text-slate-400 text-sm"><Loader2 className="w-3 h-3 animate-spin" /> Kai is thinking...</div>}
+                {isLoading && (
+                  <div className="space-y-1.5" aria-label="Progress">
+                    <p className="flex items-center gap-2 text-slate-500 text-sm" role="status" aria-live="polite">
+                      <Loader2 className="w-3 h-3 animate-spin" /> {stepWorking(liveSteps[liveSteps.length - 1])}...
+                    </p>
+                    {showTools && <ToolChips steps={liveSteps} />}
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </>
             )}
           </div>
           <div className="p-4 border-t border-slate-100 flex gap-2">
             <input type="text" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && sendMessage()}
-              placeholder="Plan my trip..." className="flex-1 px-4 py-2.5 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400" />
-            <button onClick={sendMessage} disabled={isLoading || !input.trim()} className="p-2.5 bg-indigo-500 text-white rounded-xl hover:bg-indigo-600 disabled:opacity-40 transition-colors"><Send className="w-4 h-4" /></button>
+              placeholder={messages.length > 1 ? "Ask a follow-up..." : "Plan my trip..."} className="flex-1 px-4 py-2.5 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400" />
+            <button onClick={() => sendMessage()} disabled={isLoading || !input.trim()} className="p-2.5 bg-indigo-500 text-white rounded-xl hover:bg-indigo-600 disabled:opacity-40 transition-colors"><Send className="w-4 h-4" /></button>
           </div>
         </div>
       </div>

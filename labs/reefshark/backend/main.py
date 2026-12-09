@@ -16,7 +16,7 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import Depends, Header, HTTPException, Request
 
@@ -58,9 +58,17 @@ async def no_store_for_api(request, call_next):
 agent = TravelAgent()
 
 
+class ChatTurn(BaseModel):
+    q: str = ""
+    a: str = ""
+
+
 class ChatMessage(BaseModel):
     message: str
     session_id: Optional[str] = "default"
+    conversation_id: Optional[str] = None  # one per chat conversation; follow-ups reuse it
+    history: List[ChatTurn] = []           # earlier turns, used if Kai's session has expired
+    new: bool = False                      # first message after "New conversation"
 
 
 @app.get("/app/status")
@@ -311,15 +319,17 @@ def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
             "ragChunks": rag_chunks, "total_latency_ms": total_ms, "errors": errors}
 
 
-@app.post("/app/api/chat")
+# The chat invokes Kai (and so Amazon Bedrock) in the participant's account, so it takes the
+# same Code Editor token as the console controls (LoadRunnerURL carries it as ?tkn=).
+@app.post("/app/api/chat", dependencies=[Depends(require_console_token)])
 def chat(msg: ChatMessage):
     """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (deployed in Lab 3, page 5.2).
     Returns the greeting at once, or a job ID that the page polls."""
     import kai_client
-    return kai_client.chat(msg.message)
+    return kai_client.chat(msg.message, msg.conversation_id, [t.model_dump() for t in msg.history], msg.new)
 
 
-@app.get("/app/api/chat/{job_id}")
+@app.get("/app/api/chat/{job_id}", dependencies=[Depends(require_console_token)])
 def chat_result(job_id: str):
     import kai_client
     return kai_client.result(job_id)
