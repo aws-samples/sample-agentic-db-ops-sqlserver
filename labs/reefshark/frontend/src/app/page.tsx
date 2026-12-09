@@ -61,7 +61,7 @@ const DOT_CLS: Record<KaiStep["state"], string> = {
 // [Activities#10] or [Properties#11; Properties#12]. Render them as React elements (no raw HTML).
 const CITE = /\[((?:TravelHub\.)?[A-Za-z]+#\d+(?:\s*[;,]\s*(?:TravelHub\.)?[A-Za-z]+#\d+)*)\]/g;
 
-function inline(text: string, key: string): ReactNode[] {
+function inline(text: string, key: string, onCite?: (id: string) => void): ReactNode[] {
   const out: ReactNode[] = [];
   text.split(/(\*\*[^*]+\*\*)/g).forEach((part, i) => {
     const bold = part.startsWith("**") && part.endsWith("**") && part.length > 4;
@@ -71,10 +71,10 @@ function inline(text: string, key: string): ReactNode[] {
     for (const m of body.matchAll(CITE)) {
       pieces.push(body.slice(last, m.index));
       m[1].split(/\s*[;,]\s*/).forEach(id => pieces.push(
-        <span key={`${key}-${i}-${m.index}-${id}`} title={id}
-          className="inline-block align-middle ml-1 px-1.5 py-px rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-500 whitespace-nowrap">
+        <button type="button" key={`${key}-${i}-${m.index}-${id}`} title={`Open ${id}`} onClick={() => onCite?.(id)}
+          className="inline-block align-middle ml-1 px-1.5 py-px rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-500 whitespace-nowrap hover:border-indigo-400 hover:text-indigo-700">
           {id.replace("TravelHub.", "").replace("#", " ")}
-        </span>));
+        </button>));
       last = (m.index ?? 0) + m[0].length;
     }
     pieces.push(body.slice(last));
@@ -83,16 +83,16 @@ function inline(text: string, key: string): ReactNode[] {
   return out;
 }
 
-function KaiText({ text }: { text: string }) {
+function KaiText({ text, onCite }: { text: string; onCite?: (id: string) => void }) {
   const blocks = text.trim().split(/\n\s*\n/);
   return (
     <div className="space-y-2">
       {blocks.map((block, b) => {
         const lines = block.split("\n").filter(l => l.trim());
         if (lines.length && lines.every(l => /^\s*[-*\u2022]\s+/.test(l))) {
-          return <ul key={b} className="list-disc pl-5 space-y-1">{lines.map((l, i) => <li key={i}>{inline(l.replace(/^\s*[-*\u2022]\s+/, ""), `${b}-${i}`)}</li>)}</ul>;
+          return <ul key={b} className="list-disc pl-5 space-y-1">{lines.map((l, i) => <li key={i}>{inline(l.replace(/^\s*[-*\u2022]\s+/, ""), `${b}-${i}`, onCite)}</li>)}</ul>;
         }
-        return <p key={b}>{lines.map((l, i) => <span key={i}>{i > 0 && <br />}{inline(l, `${b}-${i}`)}</span>)}</p>;
+        return <p key={b}>{lines.map((l, i) => <span key={i}>{i > 0 && <br />}{inline(l, `${b}-${i}`, onCite)}</span>)}</p>;
       })}
     </div>
   );
@@ -233,6 +233,23 @@ export default function Home() {
     saveChat({ messages, conversationId: conversation.current.id, fresh: conversation.current.fresh, showTools });
     /* eslint-disable-next-line */
   }, [messages, chatRestored, showTools]);
+
+  // Clicking a citation opens the record it points to: "no record, no claim", checked by you.
+  const [record, setRecord] = useState<{ id: string; fields?: Record<string, unknown>; database?: string; note?: string; error?: string } | null>(null);
+  async function openRecord(id: string) {
+    setRecord({ id });
+    try {
+      const r = await fetch(`${API_BASE}/api/record/${encodeURIComponent(id)}`, { headers: consoleHeaders(), credentials: "same-origin" });
+      setRecord(r.ok ? { id, ...(await r.json()) } : { id, error: r.status === 404 ? "No such record" : `HTTP ${r.status}` });
+    } catch { setRecord({ id, error: "Backend not connected" }); }
+  }
+
+  // Lab 3 use case 2: once seed_itineraries.py has picked this environment's disrupted flight, offer it here.
+  const [disruption, setDisruption] = useState<{ available: boolean; label?: string; prompt?: string } | null>(null);
+  useEffect(() => {
+    fetch(`${API_BASE}/api/disruption`, { headers: consoleHeaders(), credentials: "same-origin" })
+      .then(r => r.ok ? r.json() : null).then(setDisruption).catch(() => {});
+  }, []);
 
   function newConversation() {
     conversation.current = { id: newConversationId(), fresh: true };
@@ -546,7 +563,33 @@ export default function Home() {
         </div>
 
         {/* Right: Chat */}
-        <div className="bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
+        <div className="relative bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
+          {record && (
+            <div className="absolute inset-x-3 bottom-20 z-10 bg-white border border-slate-300 shadow-xl rounded-xl p-4 max-h-[60%] overflow-y-auto" role="dialog" aria-label={`Record ${record.id}`}>
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <div className="text-sm font-bold text-slate-900">{record.id}</div>
+                  {record.database && <div className="text-xs text-slate-500">{record.database} database, the row Kai cited</div>}
+                </div>
+                <button onClick={() => setRecord(null)} className="text-slate-400 hover:text-slate-700 text-lg leading-none" aria-label="Close">&times;</button>
+              </div>
+              {!record.fields && !record.error && !record.note && <div className="text-xs text-slate-400 flex items-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> Reading&hellip;</div>}
+              {record.error && <div className="text-sm text-red-600">{record.error}</div>}
+              {record.note && <div className="text-sm text-slate-600">{record.note}</div>}
+              {record.fields && (
+                <table className="text-xs w-full">
+                  <tbody>
+                    {Object.entries(record.fields).map(([k, v]) => (
+                      <tr key={k} className="border-b border-slate-50 last:border-0 align-top">
+                        <td className="py-1 pr-3 text-slate-500 whitespace-nowrap">{k}</td>
+                        <td className="py-1 text-slate-800 break-words">{String(v ?? "")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
           <div className="p-4 border-b border-slate-100">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2 whitespace-nowrap">
               <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
@@ -568,9 +611,17 @@ export default function Home() {
                   <input type="checkbox" role="switch" checked={showTools} onChange={e => setShowTools(e.target.checked)} className="accent-indigo-500" />
                   Show tool calls
                 </label>
-                <button onClick={newConversation} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800">
-                  <RotateCcw className="w-3.5 h-3.5" /> New conversation
-                </button>
+                <span className="flex items-center gap-4">
+                  {disruption?.available && (
+                    <button onClick={() => sendMessage(disruption.prompt)} disabled={isLoading} title={disruption.prompt}
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-700 hover:text-amber-900 disabled:opacity-40">
+                      <Plane className="w-3.5 h-3.5" /> Report a delay: {disruption.label}
+                    </button>
+                  )}
+                  <button onClick={newConversation} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800">
+                    <RotateCcw className="w-3.5 h-3.5" /> New conversation
+                  </button>
+                </span>
               </div>
             )}
           </div>
@@ -591,7 +642,7 @@ export default function Home() {
                     )}
                     <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
                       {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
-                      {msg.role === "assistant" ? <KaiText text={msg.content} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
+                      {msg.role === "assistant" ? <KaiText text={msg.content} onCite={openRecord} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
                       {msg.check && (
                         <div title={msg.check} className={`mt-2 pt-2 border-t border-slate-200 text-xs font-medium ${msg.check === "passed" ? "text-emerald-700" : "text-amber-700"}`}>
                           {msg.check === "passed" ? "\u2713 Citation check passed: every fact cites a record" : `Citation check: ${msg.check}`}

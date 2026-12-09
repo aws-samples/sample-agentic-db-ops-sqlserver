@@ -299,6 +299,44 @@ def hybrid_search(q: str = Query(..., min_length=1, max_length=500)):
     return hybrid_view.run(q)
 
 
+@app.get("/app/api/graph-neighborhood", dependencies=[Depends(require_console_token)])
+def graph_neighborhood(destination: str = Query(..., max_length=100), q: str = Query("", max_length=500)):
+    """One destination's corner of the Lab 3 travel graph, for the picture on Hybrid Search."""
+    import hybrid_view
+    if destination not in hybrid_view.rank.destination_descriptions():
+        raise HTTPException(status_code=404, detail="Unknown destination")
+    return hybrid_view.neighborhood(destination, q)
+
+
+@app.get("/app/api/record/{record_id}", dependencies=[Depends(require_console_token)])
+def read_record(record_id: str):
+    """One record that Kai cited, for example Properties#15."""
+    import hybrid_view
+    rec = hybrid_view.record(record_id[:40])
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Unknown record")
+    return rec
+
+
+@app.get("/app/api/disruption", dependencies=[Depends(require_console_token)])
+def disruption():
+    import hybrid_view
+    return hybrid_view.disruption()
+
+
+@app.post("/app/api/eval", dependencies=[Depends(require_console_token)])
+def start_eval():
+    """Score each retrieval setting on the judged queries (runs in the background)."""
+    import hybrid_view
+    return hybrid_view.start_eval()
+
+
+@app.get("/app/api/eval", dependencies=[Depends(require_console_token)])
+def eval_status():
+    import hybrid_view
+    return hybrid_view.eval_status()
+
+
 @app.get("/app/api/agentic-search")
 def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
     """Run the four TravelAI retrieval strategies, with per-strategy latency and counts,

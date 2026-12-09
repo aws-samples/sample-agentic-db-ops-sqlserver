@@ -11,12 +11,26 @@ import { consoleHeaders, ensureConsoleSession } from "../components/consoleToken
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
+// Requests that test what the graph knows. "tests" says which connection the graph has to follow.
 const EXAMPLES = [
-  { label: "Julie's request", q: "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear." },
-  { label: "Surf lessons", q: "Surf lessons for the kids in July, direct flights from London and an SUV for the boards" },
-  { label: "Penguins", q: "See penguins with the kids in December" },
-  { label: "Ski + kids club", q: "Ski holiday with a kids club in January" },
-  { label: "Typo: Kyto", q: "Temples and gardens in Kyto in spring" },
+  { label: "Julie's request", q: "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+    tests: "All four: water is an activity kind, July is Santorini's summer, family stays, London flights and SUVs from TravelHub" },
+  { label: "Surf lessons", q: "Surf lessons for the kids in July, direct flights from London and an SUV for the boards",
+    tests: "Surfing is a water activity; direct London flights in July; SUV rentals" },
+  { label: "Penguins in December", q: "See penguins with the kids in December",
+    tests: "Seasons by hemisphere: December is summer in Cape Town" },
+  { label: "Warm beach in December", q: "Warm beach holiday with the kids in December, snorkeling every day",
+    tests: "Seasons by hemisphere: the graph moves the top pick to the southern summer" },
+  { label: "Snow + kids club", q: "Snow and a kids club in February",
+    tests: "Who a stay suits: a kids club makes a resort right for families; northern winter" },
+  { label: "Beach from London in January", q: "Beach holiday in January, flying from London",
+    tests: "Facts in another database: which coast has direct London flights in January" },
+  { label: "Canoe on a mountain lake", q: "Paddle a canoe on a mountain lake in July",
+    tests: "Kinds of things: canoeing is paddling, a water activity; mountains; July" },
+  { label: "Honeymoon", q: "Adults-only beach resort for our honeymoon in June",
+    tests: "Who a stay suits: honeymoon means couple; adults-only stays suit couples" },
+  { label: "Control: Reykjavk", q: "Northern lights in Reykjavk",
+    tests: "Control: fuzzy search fixes the typo and the graph adds nothing" },
 ];
 
 type Fact = { fact: string; source: string };
@@ -24,6 +38,10 @@ type Hit = { destination: string; record?: string | null; rank: number; score: n
 type Retriever = { hits: Hit[]; ms: number; state: "ok" | "error" | "not_built" | "unavailable"; error?: string; linked?: { kind: string; concept: string; label: string }[] };
 type Fused = { destination: string; score: number; parts: Record<string, number> };
 type Final = { destination: string; record: string; relevance: number; fused_rank: number; parts: Record<string, number>; card: string; facts: Fact[] };
+type GNode = { id: string; label: string; kind: string; source?: string | null; matched: boolean };
+type GEdge = { from: string; to: string; label: string; negative: boolean };
+type EvalRow = { setting: string; hit_at_1: number; mrr: number; per_query: { top: string | null; hit: boolean }[] };
+type EvalResult = { queries: { query: string; relevant: string[]; why: string }[]; settings: EvalRow[]; graph_ready: boolean };
 type Stage = { fused: Fused[]; final: Final[]; rerank_ms: number; rerank_error: string | null };
 type Resp = {
   query: string; rrf_k: number; retrievers: Record<string, Retriever>; graph_ready: boolean;
@@ -103,6 +121,164 @@ function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?:
   );
 }
 
+const NODE_STYLE: Record<string, { fill: string; stroke: string; text: string; caption: string }> = {
+  destination: { fill: "#312e81", stroke: "#312e81", text: "#ffffff", caption: "destination" },
+  season: { fill: "#f0fdf4", stroke: "#86efac", text: "#14532d", caption: "season" },
+  feature: { fill: "#f0f9ff", stroke: "#7dd3fc", text: "#0c4a6e", caption: "feature" },
+  activity: { fill: "#faf5ff", stroke: "#d8b4fe", text: "#581c87", caption: "activity" },
+  stay: { fill: "#fff7ed", stroke: "#fdba74", text: "#7c2d12", caption: "stay" },
+  car: { fill: "#f8fafc", stroke: "#cbd5e1", text: "#334155", caption: "rental car" },
+  route: { fill: "#f8fafc", stroke: "#cbd5e1", text: "#334155", caption: "flight route" },
+  concept: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "concept" },
+  traveler: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "traveler" },
+  month: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "month" },
+  city: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "home city" },
+};
+
+// Columns by distance from the destination: what it has, then what those connect to.
+function GraphPicture({ destination, query }: { destination: string; query: string }) {
+  const [g, setG] = useState<{ nodes: GNode[]; edges: GEdge[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`${API_BASE}/api/graph-neighborhood?destination=${encodeURIComponent(destination)}&q=${encodeURIComponent(query)}`,
+      { headers: consoleHeaders(), credentials: "same-origin" })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+      .then(d => { if (live) setG(d); })
+      .catch(e => { if (live) setErr(e.message); });
+    return () => { live = false; };
+  }, [destination, query]);
+  if (err) return <div className="text-xs text-red-600">Graph not available: {err}</div>;
+  if (!g) return <div className="text-xs text-slate-400 flex items-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> Reading the graph&hellip;</div>;
+  if (!g.nodes.length) return <div className="text-xs text-slate-500">No graph facts for {destination}.</div>;
+
+  const root = g.nodes.find(n => n.kind === "destination")!;
+  const nbrs = new Map<string, string[]>();
+  g.edges.forEach(e => { nbrs.set(e.from, [...(nbrs.get(e.from) || []), e.to]); nbrs.set(e.to, [...(nbrs.get(e.to) || []), e.from]); });
+  const depth = new Map<string, number>([[root.id, 0]]);
+  const queue = [root.id];
+  while (queue.length) { const id = queue.shift()!; for (const n of nbrs.get(id) || []) if (!depth.has(n)) { depth.set(n, depth.get(id)! + 1); queue.push(n); } }
+  const order = ["season", "feature", "activity", "stay", "car", "route"];
+  const cols: GNode[][] = [];
+  g.nodes.forEach(n => { const d = depth.get(n.id) ?? 1; (cols[d] ||= []).push(n); });
+  cols[1]?.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  const ROW = 34, W = [150, 250, 170, 150], GAP = 70;
+  const pos = new Map<string, { x: number; y: number; w: number }>();
+  const rows = Math.max(...cols.map(c => c?.length || 0));
+  const height = rows * ROW + 20;
+  let x = 0;
+  cols.forEach((col, d) => {
+    if (!col) return;
+    if (d > 1) {  // place each node near the average height of what it connects to
+      col.forEach(n => { const ys = (nbrs.get(n.id) || []).map(m => pos.get(m)?.y).filter((v): v is number => v != null); (n as GNode & { _y?: number })._y = ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0; });
+      col.sort((a, b) => ((a as GNode & { _y?: number })._y ?? 0) - ((b as GNode & { _y?: number })._y ?? 0));
+    }
+    const w = W[Math.min(d, W.length - 1)];
+    const top = (height - col.length * ROW) / 2;
+    col.forEach((n, i) => pos.set(n.id, { x, y: top + i * ROW + ROW / 2, w }));
+    x += w + GAP;
+  });
+  const width = x - GAP;
+  const clip = (s: string, w: number) => (s.length * 6.2 > w - 16 ? s.slice(0, Math.floor((w - 16) / 6.2) - 1) + "\u2026" : s);
+  return (
+    <div className="overflow-x-auto">
+      <svg width={width} height={height} className="text-[11px]" role="img" aria-label={`Graph around ${destination}`}>
+        {g.edges.map((e, i) => {
+          const a = pos.get(e.from), b = pos.get(e.to);
+          if (!a || !b) return null;
+          const [l, r] = a.x <= b.x ? [a, b] : [b, a];
+          const x1 = l.x + l.w, x2 = r.x, mx = (x1 + x2) / 2;
+          const hit = g.nodes.find(n => n.id === e.to)?.matched;
+          return (
+            <g key={i}>
+              <path d={`M${x1},${l.y} C${mx},${l.y} ${mx},${r.y} ${x2},${r.y}`} fill="none"
+                stroke={e.negative ? "#ef4444" : hit ? "#10b981" : "#cbd5e1"} strokeWidth={hit ? 1.6 : 1} strokeDasharray={e.negative ? "4 3" : undefined} />
+              <text x={x2 - 4} y={r.y - 4} textAnchor="end" fill={e.negative ? "#dc2626" : "#94a3b8"} fontSize={9}>{e.label}</text>
+            </g>
+          );
+        })}
+        {g.nodes.map(n => {
+          const p = pos.get(n.id);
+          if (!p) return null;
+          const st = NODE_STYLE[n.kind] || NODE_STYLE.concept;
+          return (
+            <g key={n.id}>
+              <title>{`${st.caption}: ${n.label}${n.source ? ` [${n.source}]` : ""}${n.matched ? " - linked from the request" : ""}`}</title>
+              <rect x={p.x} y={p.y - 12} width={p.w} height={24} rx={6} fill={n.matched ? "#d1fae5" : st.fill} stroke={n.matched ? "#059669" : st.stroke} strokeWidth={n.matched ? 1.6 : 1} />
+              <text x={p.x + 8} y={p.y + 4} fill={n.matched ? "#065f46" : st.text} fontWeight={n.kind === "destination" || n.matched ? 600 : 400}>{clip(n.label, p.w)}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="flex flex-wrap gap-3 text-[11px] text-slate-500 mt-1">
+        <span><span className="inline-block w-3 h-3 align-middle rounded bg-emerald-100 border border-emerald-600 mr-1" />linked from your request</span>
+        <span><span className="inline-block w-4 align-middle border-t border-dashed border-red-500 mr-1" />not suitable</span>
+        <span>Hover a node to see its record</span>
+      </div>
+    </div>
+  );
+}
+
+function Evaluation() {
+  const [ev, setEv] = useState<{ state: string; result: EvalResult | null; error: string | null } | null>(null);
+  const call = useCallback(async (method: "GET" | "POST") => {
+    const r = await fetch(`${API_BASE}/api/eval`, { method, headers: consoleHeaders(), credentials: "same-origin" });
+    return r.ok ? r.json() : { state: "error", result: null, error: `HTTP ${r.status}` };
+  }, []);
+  useEffect(() => { call("GET").then(setEv).catch(() => {}); }, [call]);
+  useEffect(() => {
+    if (ev?.state !== "running") return;
+    const t = setTimeout(() => call("GET").then(setEv), 2000);
+    return () => clearTimeout(t);
+  }, [ev, call]);
+  const res = ev?.result;
+  return (
+    <section className="mt-6">
+      <StageTitle n={4} title="Score each setting">Nine judged requests, each with the destinations a travel expert would pick.</StageTitle>
+      <div className="bg-white rounded-lg border border-slate-200 p-4">
+        <div className="flex items-center gap-3">
+          <button onClick={() => call("POST").then(setEv)} disabled={ev?.state === "running"}
+            className="px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-2">
+            {ev?.state === "running" && <Loader2 className="w-4 h-4 animate-spin" />}{res ? "Score again" : "Score the settings"}
+          </button>
+          <span className="text-xs text-slate-500">hit@1: the first result is a right answer. MRR: 1 / the rank of the first right answer, averaged. About 15 seconds.</span>
+        </div>
+        {ev?.error && <div className="text-sm text-red-600 mt-2">{ev.error}</div>}
+        {res && (
+          <div className="overflow-x-auto mt-3">
+            <table className="text-xs w-full">
+              <thead className="text-slate-500">
+                <tr className="border-b border-slate-100">
+                  <th className="text-left font-medium py-1.5 pr-3">Setting</th>
+                  <th className="font-medium px-2">hit@1</th>
+                  <th className="font-medium px-2">MRR</th>
+                  {res.queries.map((q, i) => <th key={i} className="font-medium px-1 max-w-[90px] truncate" title={`${q.query}\nRight: ${q.relevant.join(", ")}\n${q.why}`}>Q{i + 1}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {res.settings.map(s => (
+                  <tr key={s.setting} className={`border-b border-slate-50 ${s.setting.includes("graph") ? "bg-emerald-50/40" : ""}`}>
+                    <td className="py-1.5 pr-3 font-medium text-slate-800 whitespace-nowrap">{s.setting}</td>
+                    <td className="px-2 text-center font-mono">{s.hit_at_1}/{res.queries.length}</td>
+                    <td className="px-2 text-center font-mono">{s.mrr.toFixed(2)}</td>
+                    {s.per_query.map((p, i) => (
+                      <td key={i} className={`px-1 text-center whitespace-nowrap ${p.hit ? "text-emerald-700" : "text-red-600"}`} title={`${res.queries[i].query}\nFirst result: ${p.top ?? "none"}`}>
+                        {p.hit ? "\u2713" : "\u2717"} <span className="text-slate-500">{p.top ?? "-"}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!res.graph_ready && <p className="text-xs text-slate-500 mt-2">The graph rows appear after you build the graph in Lab 3, section 4.</p>}
+            <p className="text-xs text-slate-500 mt-2">Hover Q1&ndash;Q9 to read each request and its right answers.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Move({ from, to }: { from: number; to: number }) {
   if (from === to) return <span className="inline-flex items-center text-xs text-slate-400"><Minus className="w-3 h-3" /></span>;
   return from > to
@@ -168,12 +344,19 @@ export default function HybridSearchPage() {
               {loading && <Loader2 className="w-4 h-4 animate-spin" />} Search
             </button>
           </form>
-          <div className="flex flex-wrap items-center gap-2 mt-3">
-            <span className="text-xs text-slate-500">Try:</span>
-            {EXAMPLES.map(e => (
-              <button key={e.label} onClick={() => { setQuery(e.q); run(e.q); }} title={e.q}
-                className="text-xs border border-slate-200 rounded-full px-3 py-1 hover:border-indigo-300 hover:text-indigo-700">{e.label}</button>
-            ))}
+          <div className="mt-3">
+            <div className="text-xs text-slate-500 mb-1.5">Requests that test the graph</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {EXAMPLES.map(e => (
+                <button key={e.label} onClick={() => { setQuery(e.q); run(e.q); }} title={e.q}
+                  className={`text-left border rounded-lg px-3 py-2 hover:border-indigo-300 ${query === e.q ? "border-indigo-400 bg-indigo-50/50" : "border-slate-200"}`}>
+                  <div className="text-sm font-semibold text-slate-800">{e.label}</div>
+                  <div className="text-xs text-slate-500 leading-snug">{e.tests}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center mt-3">
             <label className={`ml-auto flex items-center gap-2 text-sm ${data && !data.graph_ready ? "text-slate-400" : "text-slate-700"}`}
               title={data && !data.graph_ready ? "Build the graph in Lab 3, section 4" : "Compare the pipeline with and without the graph retriever"}>
               <input type="checkbox" role="switch" checked={graphOn} disabled={!data?.graph_ready} onChange={e => setUseGraph(e.target.checked)} className="accent-emerald-600" />
@@ -235,10 +418,10 @@ export default function HybridSearchPage() {
             <div className="space-y-2">
               {stage?.final.map((f, i) => {
                 const key = `${graphOn}-${f.destination}`;
-                const isOpen = open === key;
+                const isOpen = open === key || (open === null && i === 0);  // the top pick starts open
                 return (
                   <div key={key} className="bg-white rounded-lg border border-slate-200">
-                    <button onClick={() => setOpen(isOpen ? null : key)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left">
+                    <button onClick={() => setOpen(isOpen ? "none" : key)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left">
                       {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                       <span className="w-5 text-slate-400 text-sm">{i + 1}</span>
                       <span className="font-semibold w-36">{f.destination}</span>
@@ -255,6 +438,12 @@ export default function HybridSearchPage() {
                       <div className="px-11 pb-3 text-sm space-y-2">
                         <div className="text-xs text-slate-500">What the reranker read for {f.destination} [{f.record}]</div>
                         <p className="text-slate-700 bg-slate-50 rounded p-2 text-xs leading-relaxed">{f.card}</p>
+                        {graphOn && (
+                          <div className="pt-1">
+                            <div className="text-xs text-slate-500 mb-1">{f.destination} in the travel graph</div>
+                            <GraphPicture destination={f.destination} query={data!.query} />
+                          </div>
+                        )}
                         {f.facts.length > 0 && (
                           <ul className="text-xs space-y-0.5">
                             {f.facts.map(x => (
@@ -275,6 +464,7 @@ export default function HybridSearchPage() {
               </div>
             )}
           </section>
+          <Evaluation />
         </div>
       </div>
     </div>
