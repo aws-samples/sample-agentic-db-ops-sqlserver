@@ -5,9 +5,12 @@
 -- live in the FastAPI backend (backend/db.py), so the customer-facing search
 -- workload shows up in Query Store as named procedures.
 --
--- Plain TEXT SEARCH only (no semantic / no TravelAI). Multi-word queries are
+-- Plain TEXT SEARCH (no semantic / no TravelAI). Multi-word queries are
 -- tokenized with STRING_SPLIT and matched with OR-any-token across the relevant
--- descriptive columns (same behaviour as the previous inline queries).
+-- descriptive columns. Destinations add typo tolerance: when nothing matches,
+-- a word with JARO_WINKLER_SIMILARITY >= 90 to a name, country, climate or tag
+-- word matches instead, so "desrt" finds the desert destinations and "parsi"
+-- finds Paris, while "rome" does not match "home".
 --
 -- Depends on the enrichment columns added by 05_enrich_for_app_search.sql
 -- (DisplayName/Tags, Hotels.City/Amenities, Activities.Category/Tags/City,
@@ -19,6 +22,10 @@
 USE TravelHub;
 GO
 
+-- JARO_WINKLER_SIMILARITY is a preview feature in SQL Server 2025.
+ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;
+GO
+
 -- ---------------------------------------------------------------------------
 -- Destinations: de-duplicated to one row per real city, ranked by popularity.
 -- ---------------------------------------------------------------------------
@@ -28,31 +35,48 @@ CREATE OR ALTER PROCEDURE dbo.usp_App_SearchDestinations
 AS
 BEGIN
     SET NOCOUNT ON;
-    ;WITH tokens AS (
-        SELECT value AS tok
-        FROM STRING_SPLIT(REPLACE(REPLACE(REPLACE(@Search, '-', ' '), ',', ' '), '/', ' '), ' ')
-        WHERE LEN(value) >= 1
-    ),
-    ded AS (
-        SELECT DisplayName, Country, Continent, Climate, Season, Tags,
-               CAST(Description AS NVARCHAR(4000)) AS Description, PopularityScore,
-               ROW_NUMBER() OVER (PARTITION BY DisplayName ORDER BY PopularityScore DESC) AS rn
-        FROM dbo.Destinations
-    )
+    DECLARE @clean NVARCHAR(400) = REPLACE(REPLACE(REPLACE(ISNULL(@Search, N''), '-', ' '), ',', ' '), '/', ' ');
+    DECLARE @dest TABLE (DisplayName NVARCHAR(200), Country NVARCHAR(200), Continent NVARCHAR(100),
+                         Climate NVARCHAR(100), Season NVARCHAR(100), Tags NVARCHAR(1000),
+                         Description NVARCHAR(4000), PopularityScore FLOAT);
+    DECLARE @hits TABLE (DisplayName NVARCHAR(200) PRIMARY KEY, similarity INT);
+
+    -- One row per city
+    INSERT INTO @dest
+    SELECT DisplayName, Country, Continent, Climate, Season, Tags, Description, PopularityScore
+    FROM (SELECT DisplayName, Country, Continent, Climate, Season, Tags,
+                 CAST(Description AS NVARCHAR(4000)) AS Description, PopularityScore,
+                 ROW_NUMBER() OVER (PARTITION BY DisplayName ORDER BY PopularityScore DESC) AS rn
+          FROM dbo.Destinations) x
+    WHERE rn = 1;
+
+    -- 1. Exact and wildcard match on any word (the original behaviour)
+    INSERT INTO @hits
+    SELECT d.DisplayName, 100 FROM @dest d
+    WHERE LTRIM(RTRIM(@clean)) = N'' OR EXISTS (
+          SELECT 1 FROM STRING_SPLIT(@clean, ' ') t
+          WHERE LEN(t.value) >= 1
+            AND (d.DisplayName LIKE '%' + t.value + '%' OR d.Country LIKE '%' + t.value + '%'
+              OR d.Continent   LIKE '%' + t.value + '%' OR d.Climate LIKE '%' + t.value + '%'
+              OR d.Season      LIKE '%' + t.value + '%' OR ISNULL(d.Tags, '') LIKE '%' + t.value + '%'
+              OR ISNULL(d.Description, '') LIKE '%' + t.value + '%'));
+
+    -- 2. Nothing matched: typo tolerance. A search word of 4+ letters matches a word in the
+    --    name, country, climate or tags with Jaro-Winkler similarity 90 or more.
+    IF NOT EXISTS (SELECT 1 FROM @hits)
+        INSERT INTO @hits
+        SELECT d.DisplayName, MAX(CAST(JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) AS INT))
+        FROM @dest d
+        CROSS APPLY STRING_SPLIT(REPLACE(CONCAT(d.DisplayName, ' ', d.Country, ' ', d.Climate, ' ', d.Tags), ',', ' '), ' ') w
+        CROSS JOIN STRING_SPLIT(@clean, ' ') t
+        WHERE LEN(w.value) >= 3 AND LEN(t.value) >= 4
+          AND JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) >= 90
+        GROUP BY d.DisplayName;
+
     SELECT TOP (@TopK)
-        DisplayName, Country, Continent, Climate, Season, Tags, Description, PopularityScore
-    FROM ded
-    WHERE rn = 1
-      AND (LTRIM(RTRIM(@Search)) = N'' OR EXISTS (
-            SELECT 1 FROM tokens t
-            WHERE ded.DisplayName            LIKE '%' + t.tok + '%'
-               OR ded.Country                LIKE '%' + t.tok + '%'
-               OR ded.Continent              LIKE '%' + t.tok + '%'
-               OR ded.Climate                LIKE '%' + t.tok + '%'
-               OR ded.Season                 LIKE '%' + t.tok + '%'
-               OR ISNULL(ded.Tags, '')        LIKE '%' + t.tok + '%'
-               OR ISNULL(ded.Description, '')  LIKE '%' + t.tok + '%'))
-    ORDER BY PopularityScore DESC;
+        d.DisplayName, d.Country, d.Continent, d.Climate, d.Season, d.Tags, d.Description, d.PopularityScore
+    FROM @dest d JOIN @hits h ON h.DisplayName = d.DisplayName
+    ORDER BY h.similarity DESC, d.PopularityScore DESC, d.DisplayName;
 END
 GO
 
