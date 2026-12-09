@@ -313,8 +313,16 @@ def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
 
 @app.post("/app/api/chat")
 def chat(msg: ChatMessage):
-    """Agentic chat endpoint - the AI guides the user through travel planning."""
-    return agent.process_message(msg.message, msg.session_id)
+    """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (deployed in Lab 3, page 5.2).
+    Returns the greeting at once, or a job ID that the page polls."""
+    import kai_client
+    return kai_client.chat(msg.message)
+
+
+@app.get("/app/api/chat/{job_id}")
+def chat_result(job_id: str):
+    import kai_client
+    return kai_client.result(job_id)
 
 
 @app.get("/app/api/cars")

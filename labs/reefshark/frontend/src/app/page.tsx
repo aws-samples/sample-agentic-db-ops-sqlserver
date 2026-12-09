@@ -120,6 +120,18 @@ export default function Home() {
   }
   const tripTotal = Math.round(trip.reduce((s, i) => s + itemPrice(i), 0) * 100) / 100;
 
+  // Agent Kai answers as a background job: poll until the answer is ready (up to 3 minutes).
+  async function kaiReply(data: { type?: string; job_id?: string; message: string }): Promise<string> {
+    if (data.type !== "pending" || !data.job_id) return data.message;
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`);
+      const d = await res.json();
+      if (d.status === "done") return d.message;
+    }
+    return "Kai took too long to answer. Please ask again.";
+  }
+
   async function startWizard() {
     setWizardStarted(true);
     setMessages([{ role: "user", content: "Hello! I want to plan a trip." }]);
@@ -130,7 +142,8 @@ export default function Home() {
         body: JSON.stringify({ message: "Hello! I want to plan a trip.", session_id: "default" }),
       });
       const data = await res.json();
-      setMessages(prev => [...prev, { role: "assistant", content: data.message }]);
+      const reply = await kaiReply(data);
+      setMessages(prev => [...prev, { role: "assistant", content: reply }]);
     } catch {
       setMessages(prev => [...prev, { role: "assistant", content: "\u26a0\ufe0f Backend not connected." }]);
     } finally { setIsLoading(false); }
@@ -148,7 +161,8 @@ export default function Home() {
         body: JSON.stringify({ message: msg, session_id: "default" }),
       });
       const data = await res.json();
-      setMessages(prev => [...prev, { role: "assistant", content: data.message }]);
+      const reply = await kaiReply(data);
+      setMessages(prev => [...prev, { role: "assistant", content: reply }]);
     } catch {
       setMessages(prev => [...prev, { role: "assistant", content: "\u26a0\ufe0f Backend not connected." }]);
     } finally { setIsLoading(false); }
