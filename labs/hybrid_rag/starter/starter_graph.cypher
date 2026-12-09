@@ -74,5 +74,5 @@ CREATE (h)-[:HAS_AMENITY]->(am)
 // --- a traveler, linked to the existing amenity, airline and airport nodes
 MATCH (shuttle:Amenity:Starter {name: 'Airport Shuttle'}), (wifi:Amenity:Starter {name: 'Free WiFi'}),
       (ua:Airline:Starter {code: 'UA'}), (home:Airport:Starter {code: 'SFO'})
-CREATE (u:User:Starter {id: 'user_001', name: 'Alex'})
+CREATE (u:User:Starter {id: 'user_001', name: 'Bob'})
 CREATE (u)-[:PREFERS]->(shuttle), (u)-[:PREFERS]->(wifi), (u)-[:PREFERS_AIRLINE]->(ua), (u)-[:HOME_AIRPORT]->(home)

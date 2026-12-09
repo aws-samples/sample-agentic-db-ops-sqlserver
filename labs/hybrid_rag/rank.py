@@ -17,7 +17,7 @@ import sys
 import boto3
 
 from common import REGION, sql
-from graph_search import JULIE, graph_search
+from graph_search import BOB, graph_search
 
 RERANK_MODEL = f"arn:aws:bedrock:{REGION}::foundation-model/cohere.rerank-v3-5:0"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -159,4 +159,4 @@ if __name__ == "__main__":
     if "--eval" in args:
         evaluate(with_graph)
     else:
-        show(" ".join(words) or JULIE, RETRIEVERS if with_graph else SQL_RETRIEVERS)
+        show(" ".join(words) or BOB, RETRIEVERS if with_graph else SQL_RETRIEVERS)

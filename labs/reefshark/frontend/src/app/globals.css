@@ -50,3 +50,11 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Graph picture colours (Hybrid Search) */
+:root {
+  --g-edge: #cbd5e1; --g-edge-label: #64748b; --g-hit: #10b981; --g-neg: #ef4444;
+  --g-node: #ffffff; --g-node-line: #94a3b8; --g-node-text: #334155;
+  --g-match: #d1fae5; --g-match-line: #059669; --g-match-text: #065f46;
+  --g-root: #312e81; --g-root-text: #ffffff; --g-bg: #f8fafc;
+}

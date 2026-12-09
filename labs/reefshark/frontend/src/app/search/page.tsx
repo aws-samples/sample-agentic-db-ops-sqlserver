@@ -5,7 +5,7 @@
 // Every value on the page comes from the run; nothing is scripted.
 
 import { useState, useEffect, useCallback, type ReactNode } from "react";
-import { Loader2, Search, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronRight } from "lucide-react";
+import { Loader2, Search, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronRight, X } from "lucide-react";
 import Header from "../components/Header";
 import { consoleHeaders, ensureConsoleSession } from "../components/consoleToken";
 
@@ -13,8 +13,8 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
 // Requests that test what the graph knows. "tests" says which connection the graph has to follow.
 const EXAMPLES = [
-  { label: "Julie's request", q: "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
-    tests: "All four: water is an activity kind, July is Santorini's summer, family stays, London flights and SUVs from TravelHub" },
+  { label: "Bob's request", q: "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+    tests: "Bob's needs: water for the kids, July, a family stay (not adults-only), a direct London flight, an SUV" },
   { label: "Surf lessons", q: "Surf lessons for the kids in July, direct flights from London and an SUV for the boards",
     tests: "Surfing is a water activity; direct London flights in July; SUV rentals" },
   { label: "Penguins in December", q: "See penguins with the kids in December",
@@ -27,8 +27,8 @@ const EXAMPLES = [
     tests: "Facts in another database: which coast has direct London flights in January" },
   { label: "Canoe on a mountain lake", q: "Paddle a canoe on a mountain lake in July",
     tests: "Kinds of things: canoeing is paddling, a water activity; mountains; July" },
-  { label: "Honeymoon", q: "Adults-only beach resort for our honeymoon in June",
-    tests: "Who a stay suits: honeymoon means couple; adults-only stays suit couples" },
+  { label: "Two kids, two interests", q: "Our 11-year-old loves ancient history and our 8-year-old only wants to be in the water. A family trip in July from London",
+    tests: "Kinds of things: one place with both a culture and a water activity. Without the graph, Rome comes first" },
   { label: "Control: Reykjavk", q: "Northern lights in Reykjavk",
     tests: "Control: fuzzy search fixes the typo and the graph adds nothing" },
 ];
@@ -54,11 +54,12 @@ const RETRIEVERS: { key: string; name: string; where: string; finds: string; sco
   { key: "vector", name: "Vector", where: "usp_RetrieveVector · VECTOR_DISTANCE", finds: "the meaning of the request", score: "cosine distance", color: "purple" },
   { key: "graph", name: "Graph", where: "Neptune · travel ontology (SPARQL)", finds: "facts: season, suitability, cars, flights", score: "graph score", color: "emerald" },
 ];
-const COLOR: Record<string, { text: string; bg: string; border: string }> = {
-  sky: { text: "text-sky-700", bg: "bg-sky-50", border: "border-sky-200" },
-  amber: { text: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
-  purple: { text: "text-purple-700", bg: "bg-purple-50", border: "border-purple-200" },
-  emerald: { text: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-200" },
+// line: the divider colour inside a retriever card, the same as its outline
+const COLOR: Record<string, { text: string; bg: string; border: string; line: string }> = {
+  sky: { text: "text-sky-700", bg: "bg-sky-50", border: "border-sky-300 border-t-sky-500", line: "border-sky-300" },
+  amber: { text: "text-amber-700", bg: "bg-amber-50", border: "border-amber-300 border-t-amber-500", line: "border-amber-300" },
+  purple: { text: "text-purple-700", bg: "bg-purple-50", border: "border-purple-300 border-t-purple-500", line: "border-purple-300" },
+  emerald: { text: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-300 border-t-emerald-500", line: "border-emerald-300" },
 };
 const SHORT: Record<string, string> = { fuzzy: "F", fulltext: "T", vector: "V", graph: "G" };
 
@@ -82,15 +83,15 @@ function RankBadge({ retriever, rank }: { retriever: string; rank?: number }) {
 function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?: Retriever }) {
   const c = COLOR[meta.color];
   return (
-    <div className={`bg-white rounded-lg border ${c.border} p-3 flex flex-col`}>
+    <div className={`bg-white rounded-lg border border-t-4 shadow-sm ${c.border} p-3 flex flex-col`}>
       <div className="flex items-center justify-between">
         <h3 className={`text-sm font-bold ${c.text}`}>{meta.name}</h3>
         {data && data.state === "ok" && <span className="text-xs text-slate-400">{data.ms.toLocaleString("en-US")} ms</span>}
       </div>
       <div className="text-[11px] text-slate-500 font-mono mt-0.5">{meta.where}</div>
-      <div className="text-xs text-slate-600 mt-1">Finds {meta.finds}</div>
+      <div className={`text-xs text-slate-600 mt-1 pb-2 border-b ${c.line}`}>Finds {meta.finds}</div>
       {meta.key === "graph" && data?.linked && data.linked.length > 0 && (
-        <div className="mt-2">
+        <div className={`mt-2 pb-2 border-b ${c.line}`}>
           <div className="text-[11px] text-slate-500 mb-1">Concepts linked from the request</div>
           <div className="flex flex-wrap gap-1">
             {data.linked.map(l => (
@@ -101,7 +102,7 @@ function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?:
           </div>
         </div>
       )}
-      <ol className="mt-2 space-y-1 text-sm flex-1">
+      <ol className="mt-1 text-sm flex-1">
         {!data && <li className="text-slate-400 text-xs">&hellip;</li>}
         {data?.state === "not_built" && <li className="text-xs text-slate-500">The graph isn&apos;t built yet. You build it in Lab 3, section 4 Graphs.</li>}
         {(data?.state === "error" || data?.state === "unavailable") && <li className="text-xs text-red-600" title={data.error}>Not available: {data.error}</li>}
@@ -109,7 +110,7 @@ function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?:
           <li className="text-xs text-slate-500">{meta.key === "fuzzy" ? "No destination name in the request" : "No match"}</li>
         )}
         {data?.hits.map(h => (
-          <li key={h.destination} className="flex items-center gap-2">
+          <li key={h.destination} className={`flex items-center gap-2 py-1.5 border-b last:border-0 ${c.line}`}>
             <span className="w-4 text-xs text-slate-400">{h.rank}</span>
             <span className="flex-1 text-slate-800">{h.destination}</span>
             <span className="text-xs text-slate-500" title={meta.score}>{h.score}</span>
@@ -121,24 +122,124 @@ function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?:
   );
 }
 
-const NODE_STYLE: Record<string, { fill: string; stroke: string; text: string; caption: string }> = {
-  destination: { fill: "#312e81", stroke: "#312e81", text: "#ffffff", caption: "destination" },
-  season: { fill: "#f0fdf4", stroke: "#86efac", text: "#14532d", caption: "season" },
-  feature: { fill: "#f0f9ff", stroke: "#7dd3fc", text: "#0c4a6e", caption: "feature" },
-  activity: { fill: "#faf5ff", stroke: "#d8b4fe", text: "#581c87", caption: "activity" },
-  stay: { fill: "#fff7ed", stroke: "#fdba74", text: "#7c2d12", caption: "stay" },
-  car: { fill: "#f8fafc", stroke: "#cbd5e1", text: "#334155", caption: "rental car" },
-  route: { fill: "#f8fafc", stroke: "#cbd5e1", text: "#334155", caption: "flight route" },
-  concept: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "concept" },
-  traveler: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "traveler" },
-  month: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "month" },
-  city: { fill: "#ffffff", stroke: "#94a3b8", text: "#334155", caption: "home city" },
+// Node colours by kind; matched and root nodes use the theme variables in globals.css.
+const KIND_COLOR: Record<string, { light: string; dark: string; caption: string }> = {
+  season: { light: "#16a34a", dark: "#4ade80", caption: "season" },
+  feature: { light: "#0284c7", dark: "#38bdf8", caption: "feature" },
+  activity: { light: "#9333ea", dark: "#c084fc", caption: "activity" },
+  stay: { light: "#ea580c", dark: "#fb923c", caption: "stay" },
+  car: { light: "#64748b", dark: "#94a3b8", caption: "rental car" },
+  route: { light: "#64748b", dark: "#94a3b8", caption: "flight route" },
+  concept: { light: "#475569", dark: "#cbd5e1", caption: "concept" },
+  traveler: { light: "#475569", dark: "#cbd5e1", caption: "traveler" },
+  month: { light: "#475569", dark: "#cbd5e1", caption: "month" },
+  city: { light: "#475569", dark: "#cbd5e1", caption: "home city" },
+  destination: { light: "#312e81", dark: "#6366f1", caption: "destination" },
 };
 
+// Links from the destination are named by the node's own caption; "is a" is drawn without a label.
+const LABELLED = new Set(["suits", "not for", "includes", "from"]);
+
+type Layout = { nodes: GNode[]; edges: GEdge[]; pos: Map<string, { x: number; y: number; w: number }>; width: number; height: number };
+
 // Columns by distance from the destination: what it has, then what those connect to.
+function layout(g: { nodes: GNode[]; edges: GEdge[] }, onlyMatched: boolean, big: boolean): Layout {
+  const root = g.nodes.find(n => n.kind === "destination")!;
+  const nbrs = new Map<string, string[]>();
+  g.edges.forEach(e => { nbrs.set(e.from, [...(nbrs.get(e.from) || []), e.to]); nbrs.set(e.to, [...(nbrs.get(e.to) || []), e.from]); });
+  const depth = new Map<string, number>([[root.id, 0]]);
+  const queue = [root.id];
+  while (queue.length) { const id = queue.shift()!; for (const n of nbrs.get(id) || []) if (!depth.has(n)) { depth.set(n, depth.get(id)! + 1); queue.push(n); } }
+  let nodes = g.nodes, edges = g.edges;
+  if (onlyMatched) {  // keep each path from the destination to a concept the request linked
+    const keep = new Set<string>([root.id]);
+    g.nodes.filter(n => n.matched).forEach(n => {
+      const walk = (id: string) => {
+        if (keep.has(id) && id !== n.id) return;
+        keep.add(id);
+        (nbrs.get(id) || []).filter(m => (depth.get(m) ?? 99) < (depth.get(id) ?? 99)).forEach(walk);
+      };
+      walk(n.id);
+    });
+    nodes = g.nodes.filter(n => keep.has(n.id));
+    edges = g.edges.filter(e => keep.has(e.from) && keep.has(e.to));
+  }
+  const order = ["season", "feature", "activity", "stay", "car", "route"];
+  const cols: GNode[][] = [];
+  nodes.forEach(n => { const d = depth.get(n.id) ?? 1; (cols[d] ||= []).push(n); });
+  cols[1]?.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  const ROW = big ? 46 : 40, W = big ? [190, 330, 220, 190] : [160, 280, 190, 170], GAP = big ? 110 : 80;
+  const pos = new Map<string, { x: number; y: number; w: number }>();
+  const rows = Math.max(...cols.map(c => c?.length || 0));
+  const height = rows * ROW + 24;
+  let x = 0;
+  cols.forEach((col, d) => {
+    if (!col) return;
+    if (d > 1) {  // place each node near the average height of what it connects to
+      const y = (n: GNode) => { const ys = (nbrs.get(n.id) || []).map(m => pos.get(m)?.y).filter((v): v is number => v != null); return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0; };
+      col.sort((a, b) => y(a) - y(b));
+    }
+    const w = W[Math.min(d, W.length - 1)];
+    const top = (height - col.length * ROW) / 2;
+    col.forEach((n, i) => pos.set(n.id, { x, y: top + i * ROW + ROW / 2, w }));
+    x += w + GAP;
+  });
+  return { nodes, edges, pos, width: x - GAP, height };
+}
+
+function GraphSvg({ g, onlyMatched, big }: { g: { nodes: GNode[]; edges: GEdge[] }; onlyMatched: boolean; big: boolean }) {
+  const dark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+  const L = layout(g, onlyMatched, big);
+  const fs = big ? 13 : 12, ch = fs * 0.56;
+  const clip = (s: string, w: number) => (s.length * ch > w - 18 ? s.slice(0, Math.floor((w - 18) / ch) - 1) + "\u2026" : s);
+  const matched = new Set(L.nodes.filter(n => n.matched).map(n => n.id));
+  return (
+    <svg width={L.width} height={L.height} role="img" aria-label="Travel graph" style={{ fontSize: fs }}>
+      {L.edges.map((e, i) => {
+        const a = L.pos.get(e.from), b = L.pos.get(e.to);
+        if (!a || !b) return null;
+        const [l, r] = a.x <= b.x ? [a, b] : [b, a];
+        const x1 = l.x + l.w, x2 = r.x, mx = (x1 + x2) / 2;
+        const hit = matched.has(e.to) || matched.has(e.from);
+        const color = e.negative ? "var(--g-neg)" : hit ? "var(--g-hit)" : "var(--g-edge)";
+        return (
+          <g key={i}>
+            <path d={`M${x1},${l.y} C${mx},${l.y} ${mx},${r.y} ${x2},${r.y}`} fill="none" stroke={color}
+              strokeWidth={hit || e.negative ? 2 : 1.2} strokeDasharray={e.negative ? "5 4" : undefined} />
+            {LABELLED.has(e.label) && (
+              <text x={mx} y={(l.y + r.y) / 2 - 4} textAnchor="middle" paintOrder="stroke" stroke="var(--g-bg)" strokeWidth={3} fill={e.negative ? "var(--g-neg)" : "var(--g-edge-label)"} fontSize={fs - 2}>{e.label}</text>
+            )}
+          </g>
+        );
+      })}
+      {L.nodes.map(n => {
+        const p = L.pos.get(n.id);
+        if (!p) return null;
+        const k = KIND_COLOR[n.kind] || KIND_COLOR.concept;
+        const accent = dark ? k.dark : k.light;
+        const root = n.kind === "destination";
+        return (
+          <g key={n.id}>
+            <title>{`${k.caption}: ${n.label}${n.source ? ` [${n.source}]` : ""}${n.matched ? " - linked from your request" : ""}`}</title>
+            <rect x={p.x} y={p.y - 14} width={p.w} height={28} rx={8}
+              fill={root ? "var(--g-root)" : n.matched ? "var(--g-match)" : "var(--g-node)"}
+              stroke={root ? "var(--g-root)" : n.matched ? "var(--g-match-line)" : "var(--g-node-line)"} strokeWidth={n.matched ? 2 : 1} />
+            {!root && <rect x={p.x} y={p.y - 14} width={4} height={28} rx={2} fill={accent} />}
+            <text x={p.x + 12} y={p.y + 4} fill={root ? "var(--g-root-text)" : n.matched ? "var(--g-match-text)" : "var(--g-node-text)"}
+              fontWeight={root || n.matched ? 600 : 400}>{clip(n.label, p.w - (root ? 0 : k.caption.length * (fs - 3) * 0.56 + 8))}</text>
+            {!root && <text x={p.x + p.w - 8} y={p.y + 4} textAnchor="end" fontSize={fs - 3} fill="var(--g-edge-label)">{k.caption}</text>}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 function GraphPicture({ destination, query }: { destination: string; query: string }) {
   const [g, setG] = useState<{ nodes: GNode[]; edges: GEdge[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [onlyMatched, setOnlyMatched] = useState(false);
+  const [big, setBig] = useState(false);
   useEffect(() => {
     let live = true;
     fetch(`${API_BASE}/api/graph-neighborhood?destination=${encodeURIComponent(destination)}&q=${encodeURIComponent(query)}`,
@@ -148,73 +249,48 @@ function GraphPicture({ destination, query }: { destination: string; query: stri
       .catch(e => { if (live) setErr(e.message); });
     return () => { live = false; };
   }, [destination, query]);
+  useEffect(() => {
+    if (!big) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setBig(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [big]);
   if (err) return <div className="text-xs text-red-600">Graph not available: {err}</div>;
   if (!g) return <div className="text-xs text-slate-400 flex items-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> Reading the graph&hellip;</div>;
   if (!g.nodes.length) return <div className="text-xs text-slate-500">No graph facts for {destination}.</div>;
-
-  const root = g.nodes.find(n => n.kind === "destination")!;
-  const nbrs = new Map<string, string[]>();
-  g.edges.forEach(e => { nbrs.set(e.from, [...(nbrs.get(e.from) || []), e.to]); nbrs.set(e.to, [...(nbrs.get(e.to) || []), e.from]); });
-  const depth = new Map<string, number>([[root.id, 0]]);
-  const queue = [root.id];
-  while (queue.length) { const id = queue.shift()!; for (const n of nbrs.get(id) || []) if (!depth.has(n)) { depth.set(n, depth.get(id)! + 1); queue.push(n); } }
-  const order = ["season", "feature", "activity", "stay", "car", "route"];
-  const cols: GNode[][] = [];
-  g.nodes.forEach(n => { const d = depth.get(n.id) ?? 1; (cols[d] ||= []).push(n); });
-  cols[1]?.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-  const ROW = 34, W = [150, 250, 170, 150], GAP = 70;
-  const pos = new Map<string, { x: number; y: number; w: number }>();
-  const rows = Math.max(...cols.map(c => c?.length || 0));
-  const height = rows * ROW + 20;
-  let x = 0;
-  cols.forEach((col, d) => {
-    if (!col) return;
-    if (d > 1) {  // place each node near the average height of what it connects to
-      col.forEach(n => { const ys = (nbrs.get(n.id) || []).map(m => pos.get(m)?.y).filter((v): v is number => v != null); (n as GNode & { _y?: number })._y = ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0; });
-      col.sort((a, b) => ((a as GNode & { _y?: number })._y ?? 0) - ((b as GNode & { _y?: number })._y ?? 0));
-    }
-    const w = W[Math.min(d, W.length - 1)];
-    const top = (height - col.length * ROW) / 2;
-    col.forEach((n, i) => pos.set(n.id, { x, y: top + i * ROW + ROW / 2, w }));
-    x += w + GAP;
-  });
-  const width = x - GAP;
-  const clip = (s: string, w: number) => (s.length * 6.2 > w - 16 ? s.slice(0, Math.floor((w - 16) / 6.2) - 1) + "\u2026" : s);
+  const nMatched = g.nodes.filter(n => n.matched).length;
+  const controls = (
+    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+        <input type="checkbox" role="switch" checked={onlyMatched} onChange={e => setOnlyMatched(e.target.checked)} className="accent-emerald-600" />
+        Only what matched your request ({nMatched})
+      </label>
+      <span className="flex items-center gap-1"><i className="inline-block w-3 h-3 rounded border-2 border-emerald-500 bg-emerald-50" /> linked from your request</span>
+      <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-dashed border-red-500" /> not suitable</span>
+      <span className="text-slate-400">{g.nodes.length} nodes &middot; {g.edges.length} links &middot; hover a node for its record</span>
+      {!big && <button onClick={() => setBig(true)} className="ml-auto text-indigo-600 hover:text-indigo-800 font-medium">Expand &#x2197;</button>}
+    </div>
+  );
   return (
-    <div className="overflow-x-auto">
-      <svg width={width} height={height} className="text-[11px]" role="img" aria-label={`Graph around ${destination}`}>
-        {g.edges.map((e, i) => {
-          const a = pos.get(e.from), b = pos.get(e.to);
-          if (!a || !b) return null;
-          const [l, r] = a.x <= b.x ? [a, b] : [b, a];
-          const x1 = l.x + l.w, x2 = r.x, mx = (x1 + x2) / 2;
-          const hit = g.nodes.find(n => n.id === e.to)?.matched;
-          return (
-            <g key={i}>
-              <path d={`M${x1},${l.y} C${mx},${l.y} ${mx},${r.y} ${x2},${r.y}`} fill="none"
-                stroke={e.negative ? "#ef4444" : hit ? "#10b981" : "#cbd5e1"} strokeWidth={hit ? 1.6 : 1} strokeDasharray={e.negative ? "4 3" : undefined} />
-              <text x={x2 - 4} y={r.y - 4} textAnchor="end" fill={e.negative ? "#dc2626" : "#94a3b8"} fontSize={9}>{e.label}</text>
-            </g>
-          );
-        })}
-        {g.nodes.map(n => {
-          const p = pos.get(n.id);
-          if (!p) return null;
-          const st = NODE_STYLE[n.kind] || NODE_STYLE.concept;
-          return (
-            <g key={n.id}>
-              <title>{`${st.caption}: ${n.label}${n.source ? ` [${n.source}]` : ""}${n.matched ? " - linked from the request" : ""}`}</title>
-              <rect x={p.x} y={p.y - 12} width={p.w} height={24} rx={6} fill={n.matched ? "#d1fae5" : st.fill} stroke={n.matched ? "#059669" : st.stroke} strokeWidth={n.matched ? 1.6 : 1} />
-              <text x={p.x + 8} y={p.y + 4} fill={n.matched ? "#065f46" : st.text} fontWeight={n.kind === "destination" || n.matched ? 600 : 400}>{clip(n.label, p.w)}</text>
-            </g>
-          );
-        })}
-      </svg>
-      <div className="flex flex-wrap gap-3 text-[11px] text-slate-500 mt-1">
-        <span><span className="inline-block w-3 h-3 align-middle rounded bg-emerald-100 border border-emerald-600 mr-1" />linked from your request</span>
-        <span><span className="inline-block w-4 align-middle border-t border-dashed border-red-500 mr-1" />not suitable</span>
-        <span>Hover a node to see its record</span>
+    <div className="space-y-2">
+      {controls}
+      <div className="overflow-x-auto rounded-lg border border-slate-300 bg-slate-50 p-3">
+        <GraphSvg g={g} onlyMatched={onlyMatched} big={false} />
       </div>
+      {big && (
+        <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-6" onClick={() => setBig(false)}>
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-[96vw] max-h-[92vh] overflow-auto p-5 space-y-3" onClick={e => e.stopPropagation()} role="dialog" aria-label={`${destination} in the travel graph`}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">{destination} in the travel graph</h3>
+              <button onClick={() => setBig(false)} className="text-slate-500 hover:text-slate-900 text-2xl leading-none" aria-label="Close">&times;</button>
+            </div>
+            {controls}
+            <div className="overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <GraphSvg g={g} onlyMatched={onlyMatched} big />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -235,7 +311,7 @@ function Evaluation() {
   return (
     <section className="mt-6">
       <StageTitle n={4} title="Score each setting">Nine judged requests, each with the destinations a travel expert would pick.</StageTitle>
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
+      <div className="bg-white rounded-lg border border-slate-300 shadow-sm p-4">
         <div className="flex items-center gap-3">
           <button onClick={() => call("POST").then(setEv)} disabled={ev?.state === "running"}
             className="px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-2">
@@ -294,6 +370,25 @@ export default function HybridSearchPage() {
   const [useGraph, setUseGraph] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
 
+  // Saved queries: the examples plus your own searches, kept in this browser. x removes one.
+  type Saved = { label: string; q: string; tests?: string };
+  const SAVED_KEY = "atlas-saved-queries";
+  const [saved, setSaved] = useState<Saved[]>(EXAMPLES);
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVED_KEY) || "null");
+      // Saved examples take the current label and description, so renamed examples update
+      if (Array.isArray(s)) setSaved(s.map((x: Saved) => EXAMPLES.find(e => e.q === x.q) ?? x));
+    } catch { /* none saved */ }
+  }, []);
+  const keep = (list: Saved[]) => { setSaved(list); try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch { /* private mode */ } };
+  const remember = (q: string) => {
+    const t = q.trim();
+    if (!t || saved.some(x => x.q === t)) return;
+    keep([...saved, { label: t.length > 40 ? t.slice(0, 38) + "\u2026" : t, q: t }]);
+  };
+  const selected = saved.find(x => x.q === query.trim());
+
   const run = useCallback(async (q: string) => {
     if (!q.trim()) return;
     setLoading(true);
@@ -312,9 +407,8 @@ export default function HybridSearchPage() {
     }
   }, []);
 
-  useEffect(() => { run(EXAMPLES[0].q); }, [run]);
 
-  const graphOn = useGraph && !!data?.graph_ready;
+  const graphOn = useGraph && (data ? data.graph_ready : true);
   const stage = data ? (graphOn ? data.with_graph! : data.without_graph) : null;
   const used = graphOn ? ["fuzzy", "fulltext", "vector", "graph"] : ["fuzzy", "fulltext", "vector"];
   const k = data?.rrf_k ?? 60;
@@ -330,11 +424,16 @@ export default function HybridSearchPage() {
             The retrieval pipeline from Lab 3, run on your request: four retrievers, reciprocal rank fusion (RRF), then Cohere Rerank 3.5.
             Agent Kai calls this same pipeline as its <code className="text-sm bg-slate-100 px-1 rounded">search_destinations</code> tool.
           </p>
+          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
+            <b>For Bob&apos;s trip:</b> start with <b>Bob&apos;s request</b>, then turn <b>Include the graph</b> off and on.
+            Santorini stays first, but the reranker&apos;s relevance goes from about 0.19 to 0.74, because the graph adds the facts behind it:
+            July, a family stay, an SUV and direct London flights.
+          </div>
         </div>
 
         {/* Request */}
-        <div className="bg-white rounded-lg border border-slate-200 p-4">
-          <form onSubmit={e => { e.preventDefault(); run(query); }} className="flex gap-2">
+        <div className="bg-white rounded-lg border border-slate-300 shadow-sm p-4">
+          <form onSubmit={e => { e.preventDefault(); remember(query); run(query); }} className="flex gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input value={query} onChange={e => setQuery(e.target.value)} maxLength={500}
@@ -344,22 +443,29 @@ export default function HybridSearchPage() {
               {loading && <Loader2 className="w-4 h-4 animate-spin" />} Search
             </button>
           </form>
-          <div className="mt-3">
-            <div className="text-xs text-slate-500 mb-1.5">Requests that test the graph</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {EXAMPLES.map(e => (
-                <button key={e.label} onClick={() => { setQuery(e.q); run(e.q); }} title={e.q}
-                  className={`text-left border rounded-lg px-3 py-2 hover:border-indigo-300 ${query === e.q ? "border-indigo-400 bg-indigo-50/50" : "border-slate-200"}`}>
-                  <div className="text-sm font-semibold text-slate-800">{e.label}</div>
-                  <div className="text-xs text-slate-500 leading-snug">{e.tests}</div>
-                </button>
-              ))}
-            </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500 mr-1">Saved:</span>
+            {saved.map(e => {
+              const on = query.trim() === e.q;
+              return (
+                <span key={e.q} title={e.tests ? `${e.q}\n\nTests: ${e.tests}` : e.q}
+                  className={`inline-flex items-center rounded-full border text-sm transition-colors ${on ? "bg-purple-600 border-purple-600 text-white" : "bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"}`}>
+                  <button type="button" onClick={() => { setQuery(e.q); run(e.q); }} className="pl-3 pr-1.5 py-1">{e.label}</button>
+                  <button type="button" onClick={() => keep(saved.filter(x => x.q !== e.q))} aria-label={`Remove ${e.label}`}
+                    className={`mr-1 rounded-full p-0.5 ${on ? "hover:bg-purple-700" : "hover:bg-purple-200"}`}><X className="w-3.5 h-3.5" /></button>
+                </span>
+              );
+            })}
+            {saved.length < EXAMPLES.length || EXAMPLES.some(x => !saved.some(y => y.q === x.q)) ? (
+              <button type="button" onClick={() => keep([...EXAMPLES, ...saved.filter(x => !EXAMPLES.some(y => y.q === x.q))])}
+                className="text-xs text-slate-500 hover:text-purple-700 underline">Reset examples</button>
+            ) : null}
           </div>
+          {selected?.tests && <div className="text-xs text-slate-500 mt-2"><span className="font-medium text-slate-600">Tests:</span> {selected.tests}</div>}
           <div className="flex items-center mt-3">
             <label className={`ml-auto flex items-center gap-2 text-sm ${data && !data.graph_ready ? "text-slate-400" : "text-slate-700"}`}
               title={data && !data.graph_ready ? "Build the graph in Lab 3, section 4" : "Compare the pipeline with and without the graph retriever"}>
-              <input type="checkbox" role="switch" checked={graphOn} disabled={!data?.graph_ready} onChange={e => setUseGraph(e.target.checked)} className="accent-emerald-600" />
+              <input type="checkbox" role="switch" checked={graphOn} disabled={!!data && !data.graph_ready} onChange={e => setUseGraph(e.target.checked)} className="accent-emerald-600" />
               Include the graph
             </label>
           </div>
@@ -367,7 +473,15 @@ export default function HybridSearchPage() {
           {error && <div className="text-sm text-red-600 mt-2">{error}</div>}
         </div>
 
-        <div className={loading ? "opacity-50 transition-opacity" : ""}>
+        {!data && !loading && (
+          <div className="bg-white rounded-lg border border-dashed border-slate-300 p-6 text-center text-slate-600">
+            Pick a request above, or type your own and press <b>Search</b>. Each search calls Amazon Bedrock and Neptune, so it runs only when you ask.
+          </div>
+        )}
+        {!data && loading && (
+          <div className="flex items-center gap-2 text-slate-600"><Loader2 className="w-4 h-4 animate-spin" /> Running the four retrievers, fusion and rerank&hellip;</div>
+        )}
+        {data && <div className={loading ? "opacity-50 transition-opacity" : ""}>
           {/* 1 Retrieve */}
           <section className="mb-6">
             <StageTitle n={1} title="Retrieve">Each retriever ranks destinations its own way. Each one misses something the others catch.</StageTitle>
@@ -381,9 +495,9 @@ export default function HybridSearchPage() {
             <StageTitle n={2} title="Fuse with RRF">
               score = &Sigma; 1 / ({k} + rank) over the lists that returned it{graphOn ? "" : " (graph left out)"}. Ranks count; raw scores don&apos;t.
             </StageTitle>
-            <div className="bg-white rounded-lg border border-slate-200 overflow-x-auto">
+            <div className="bg-white rounded-lg border border-slate-300 shadow-sm overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-xs text-slate-500 border-b border-slate-100">
+                <thead className="text-xs text-slate-700 bg-slate-100 border-b-2 border-slate-900">
                   <tr>
                     <th className="text-left font-medium px-3 py-2 w-10">#</th>
                     <th className="text-left font-medium px-3 py-2">Destination</th>
@@ -393,7 +507,7 @@ export default function HybridSearchPage() {
                 </thead>
                 <tbody>
                   {stage?.fused.map((f, i) => (
-                    <tr key={f.destination} className="border-b border-slate-50 last:border-0">
+                    <tr key={f.destination} className="border-b border-slate-900 last:border-0">
                       <td className="px-3 py-1.5 text-slate-400">{i + 1}</td>
                       <td className="px-3 py-1.5 font-medium">{f.destination}</td>
                       {used.map(u => <td key={u} className="px-2 py-1.5 text-center"><RankBadge retriever={u} rank={f.parts[u]} /></td>)}
@@ -420,7 +534,7 @@ export default function HybridSearchPage() {
                 const key = `${graphOn}-${f.destination}`;
                 const isOpen = open === key || (open === null && i === 0);  // the top pick starts open
                 return (
-                  <div key={key} className="bg-white rounded-lg border border-slate-200">
+                  <div key={key} className={`bg-white rounded-lg border shadow-sm ${isOpen ? "border-indigo-300" : "border-slate-300"}`}>
                     <button onClick={() => setOpen(isOpen ? "none" : key)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left">
                       {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                       <span className="w-5 text-slate-400 text-sm">{i + 1}</span>
@@ -437,7 +551,7 @@ export default function HybridSearchPage() {
                     {isOpen && (
                       <div className="px-11 pb-3 text-sm space-y-2">
                         <div className="text-xs text-slate-500">What the reranker read for {f.destination} [{f.record}]</div>
-                        <p className="text-slate-700 bg-slate-50 rounded p-2 text-xs leading-relaxed">{f.card}</p>
+                        <p className="text-slate-700 bg-slate-50 border border-slate-200 rounded p-2 text-xs leading-relaxed">{f.card}</p>
                         {graphOn && (
                           <div className="pt-1">
                             <div className="text-xs text-slate-500 mb-1">{f.destination} in the travel graph</div>
@@ -464,8 +578,8 @@ export default function HybridSearchPage() {
               </div>
             )}
           </section>
-          <Evaluation />
-        </div>
+        </div>}
+        <Evaluation />
       </div>
     </div>
   );

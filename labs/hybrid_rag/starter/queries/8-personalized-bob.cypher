@@ -1,5 +1,5 @@
-// Personalized: from Alex's home airport to JFK, hotels with free cancellation that have amenities
-// Alex prefers. His preferences are edges to the same Amenity and Airline nodes the hotels and
+// Personalized: from Bob's home airport to JFK, hotels with free cancellation that have amenities
+// Bob prefers. His preferences are edges to the same Amenity and Airline nodes the hotels and
 // flights use, so a match is a shared neighbor.
 MATCH (u:User {id: 'user_001'})-[:HOME_AIRPORT]->(home:Airport),
       (f:Flight)-[:DEPARTS_FROM]->(home),
