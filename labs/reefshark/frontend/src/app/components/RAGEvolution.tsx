@@ -219,7 +219,7 @@ export default function RAGEvolution() {
   return (
     <div className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 overflow-hidden">
       {/* Header */}
-      <div className="bg-slate-900 px-5 py-4 border-b border-slate-700">
+      <div className="bg-gradient-to-r from-indigo-900 to-purple-900 px-5 py-4 border-b border-slate-700">
         <div className="flex items-center gap-3">
           <div className="bg-white/10 rounded-lg p-2">
             <Brain className="w-5 h-5 text-indigo-300" />
@@ -506,7 +506,7 @@ export default function RAGEvolution() {
         {activeSection === "agents" && (
           <div className="space-y-4">
             {/* Coordinator */}
-            <div className="bg-slate-800/40 rounded-lg border border-indigo-700/50 p-4">
+            <div className="bg-gradient-to-r from-indigo-900/30 to-purple-900/30 rounded-lg border border-indigo-700/50 p-4">
               <div className="flex items-center gap-2 mb-2">
                 <Brain className="w-5 h-5 text-indigo-400" />
                 <span className="font-bold text-sm">{MULTI_AGENT_ARCHITECTURE.coordinator.name}</span>

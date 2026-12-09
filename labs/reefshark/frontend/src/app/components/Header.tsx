@@ -15,7 +15,7 @@ export default function Header() {
   return (
     <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-50">
       <Link href="/" className="flex items-center gap-3">
-        <div className="bg-slate-900 rounded-xl p-2">
+        <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl p-2">
           <Sparkles className="w-5 h-5 text-white" />
         </div>
         <div>
@@ -33,8 +33,8 @@ export default function Header() {
               aria-current={active ? "page" : undefined}
               className={`flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg transition-all ${
                 active
-                  ? "text-white bg-slate-900"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                  ? "text-white bg-gradient-to-r from-indigo-500 to-purple-600 shadow-sm"
+                  : "text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
               }`}
             >
               <Icon className="w-4 h-4" />
