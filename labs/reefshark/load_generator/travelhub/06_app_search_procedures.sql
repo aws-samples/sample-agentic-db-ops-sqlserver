@@ -8,9 +8,10 @@
 -- Plain TEXT SEARCH (no semantic / no TravelAI). Multi-word queries are
 -- tokenized with STRING_SPLIT and matched with OR-any-token across the relevant
 -- descriptive columns. Destinations add typo tolerance: when nothing matches,
--- a word with JARO_WINKLER_SIMILARITY >= 90 to a name, country, climate or tag
--- word matches instead, so "desrt" finds the desert destinations and "parsi"
--- finds Paris, while "rome" does not match "home".
+-- a word with JARO_WINKLER_SIMILARITY >= 90 to a word in the name, country,
+-- climate, tags or description matches instead, so "desrt" finds the desert destinations and "parsi"
+-- finds Paris, and one missing letter is allowed ("ocen" finds ocean); "rome"
+-- does not match "home".
 --
 -- Depends on the enrichment columns added by 05_enrich_for_app_search.sql
 -- (DisplayName/Tags, Hotels.City/Amenities, Activities.Category/Tags/City,
@@ -62,15 +63,18 @@ BEGIN
               OR ISNULL(d.Description, '') LIKE '%' + t.value + '%'));
 
     -- 2. Nothing matched: typo tolerance. A search word of 4+ letters matches a word in the
-    --    name, country, climate or tags with Jaro-Winkler similarity 90 or more.
+    --    name, country, climate, tags or description with Jaro-Winkler similarity 90 or more,
+    --    or one missing letter.
     IF NOT EXISTS (SELECT 1 FROM @hits)
         INSERT INTO @hits
         SELECT d.DisplayName, MAX(CAST(JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) AS INT))
         FROM @dest d
-        CROSS APPLY STRING_SPLIT(REPLACE(CONCAT(d.DisplayName, ' ', d.Country, ' ', d.Climate, ' ', d.Tags), ',', ' '), ' ') w
+        CROSS APPLY STRING_SPLIT(REPLACE(REPLACE(REPLACE(CONCAT(d.DisplayName, ' ', d.Country, ' ', d.Climate, ' ', d.Tags, ' ', d.Description), ',', ' '), '.', ' '), '-', ' '), ' ') w
         CROSS JOIN STRING_SPLIT(@clean, ' ') t
         WHERE LEN(w.value) >= 3 AND LEN(t.value) >= 4
-          AND JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) >= 90
+          AND (JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) >= 90
+               -- or exactly one missing letter: "ocen" -> "ocean"
+               OR (LEN(w.value) = LEN(t.value) + 1 AND EDIT_DISTANCE(LOWER(t.value), LOWER(w.value)) = 1))
         GROUP BY d.DisplayName;
 
     SELECT TOP (@TopK)
