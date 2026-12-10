@@ -66,6 +66,13 @@ GO
 -- ---------------------------------------------------------------------------
 
 -- Flights: origin/destination text + optional date + cabin class + passengers.
+-- Route search: find a city pair's flights by date without scanning every flight
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Flights_Route' AND object_id = OBJECT_ID('dbo.Flights'))
+    CREATE NONCLUSTERED INDEX IX_Flights_Route ON dbo.Flights (OriginCity, DestCity, DepartDate)
+    INCLUDE (Airline, FlightNumber, Origin, Destination, DepartTime, ArriveTime, DurationMinutes,
+             Price, SeatsAvailable, Aircraft, CabinClass);
+GO
+
 CREATE OR ALTER PROCEDURE dbo.usp_App_SearchFlights
     @Origin      NVARCHAR(200) = N'',
     @Destination NVARCHAR(200) = N'',
@@ -77,25 +84,46 @@ AS
 BEGIN
     SET NOCOUNT ON;
     IF @Passengers IS NULL OR @Passengers < 1 SET @Passengers = 1;
+    -- No date: flights from today on, not ones that already left
+    IF @DepartDate IS NULL SET @DepartDate = CAST(GETDATE() AS DATE);
+    DECLARE @o NVARCHAR(200) = LOWER(LTRIM(RTRIM(ISNULL(@Origin, N''))));
+    DECLARE @d NVARCHAR(200) = LOWER(LTRIM(RTRIM(ISNULL(@Destination, N''))));
+
+    -- The places flights serve: one row per city with its country
+    DECLARE @places TABLE (City NVARCHAR(200) PRIMARY KEY, Country NVARCHAR(200));
+    INSERT INTO @places
+    SELECT DisplayName, MAX(Country) FROM dbo.Destinations WHERE DisplayName IS NOT NULL GROUP BY DisplayName;
+
+    -- Turn what the traveler typed into cities: the start of a city name ("new y",
+    -- not "uk" inside "Phuket"), the country ("japan" -> Tokyo, Kyoto), or a near-miss
+    -- spelling ("sydny", Jaro-Winkler 90+). An empty side means any city.
+    DECLARE @from TABLE (City NVARCHAR(200) PRIMARY KEY);
+    DECLARE @to   TABLE (City NVARCHAR(200) PRIMARY KEY);
+    INSERT INTO @from SELECT City FROM @places
+    WHERE @o = N'' OR LOWER(City) LIKE @o + N'%' OR LOWER(City) LIKE N'% ' + @o + N'%' OR LOWER(Country) = @o
+          OR (LEN(@o) >= 4 AND (JARO_WINKLER_SIMILARITY(@o, LOWER(City)) >= 90
+                                OR JARO_WINKLER_SIMILARITY(@o, LOWER(Country)) >= 90));
+    INSERT INTO @to SELECT City FROM @places
+    WHERE @d = N'' OR LOWER(City) LIKE @d + N'%' OR LOWER(City) LIKE N'% ' + @d + N'%' OR LOWER(Country) = @d
+          OR (LEN(@d) >= 4 AND (JARO_WINKLER_SIMILARITY(@d, LOWER(City)) >= 90
+                                OR JARO_WINKLER_SIMILARITY(@d, LOWER(Country)) >= 90));
+
     SELECT TOP (@TopK)
-        Airline, FlightNumber, OriginCity, DestCity, Origin, Destination,
-        CONVERT(varchar(10), DepartDate, 23) AS DepartDate,
-        CONVERT(varchar(5),  DepartTime, 108) AS DepartTime,
-        CONVERT(varchar(5),  ArriveTime, 108) AS ArriveTime,
-        DurationMinutes, Price, SeatsAvailable, Aircraft, CabinClass
-    FROM dbo.Flights
-    WHERE (LTRIM(RTRIM(@Origin)) = N'' OR EXISTS (
-            SELECT 1 FROM STRING_SPLIT(REPLACE(@Origin, '-', ' '), ' ') s
-            WHERE LEN(s.value) >= 1
-              AND (OriginCity LIKE '%' + s.value + '%' OR Origin LIKE '%' + s.value + '%')))
-      AND (LTRIM(RTRIM(@Destination)) = N'' OR EXISTS (
-            SELECT 1 FROM STRING_SPLIT(REPLACE(@Destination, '-', ' '), ' ') s
-            WHERE LEN(s.value) >= 1
-              AND (DestCity LIKE '%' + s.value + '%' OR Destination LIKE '%' + s.value + '%')))
-      AND (@DepartDate IS NULL OR DepartDate >= @DepartDate)
-      AND (LTRIM(RTRIM(@CabinClass)) = N'' OR CabinClass = @CabinClass)
-      AND (SeatsAvailable >= @Passengers)
-    ORDER BY DepartDate ASC, Price ASC;
+        f.Airline, f.FlightNumber, f.OriginCity, f.DestCity, f.Origin, f.Destination,
+        CONVERT(varchar(10), f.DepartDate, 23) AS DepartDate,
+        CONVERT(varchar(5),  f.DepartTime, 108) AS DepartTime,
+        CONVERT(varchar(5),  f.ArriveTime, 108) AS ArriveTime,
+        f.DurationMinutes, f.Price, f.SeatsAvailable, f.Aircraft, f.CabinClass
+    -- One index seek (IX_Flights_Route) per city pair
+    FROM @from fo
+    CROSS JOIN @to tt
+    JOIN dbo.Flights f ON f.OriginCity = fo.City AND f.DestCity = tt.City
+    WHERE fo.City <> tt.City
+      AND f.DepartDate >= @DepartDate
+      AND (LTRIM(RTRIM(@CabinClass)) = N'' OR f.CabinClass = @CabinClass)
+      AND f.SeatsAvailable >= @Passengers
+    ORDER BY f.DepartDate ASC, f.Price ASC
+    OPTION (RECOMPILE);
 END
 GO
 
