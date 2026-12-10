@@ -357,13 +357,32 @@ export default function Home() {
   const [meta, setMeta] = useState<{ count: number; ms?: number; source?: string }>({ count: 0 });
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState<string | null>(null);
+  // Set when a search is missing a required field, or before the first search
+  const [hint, setHint] = useState<string | null>("Type a search or pick a saved search.");
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   useEffect(() => { scrollToBottom(); }, [messages]);
 
+  // What each tab needs before it searches; an empty search returns nothing
+  function missingField(kind: Exclude<Tab, "Plan Trip">, q?: string): string | null {
+    if (kind === "Destinations") return (q ?? destQ).trim() ? null : "Enter what you are looking for, for example: places where i can surf.";
+    if (kind === "Flights") return flightFrom.trim() && flightTo.trim() ? null : "Enter where you fly from and where you fly to.";
+    if (kind === "Hotels") return hotelDest.trim() ? null : "Enter a city or an amenity.";
+    if (kind === "Activities") return actQ.trim() ? null : "Enter an activity, for example: diving.";
+    return carLoc.trim() ? null : "Enter a pick-up city.";
+  }
+
   async function runSearch(kind: Exclude<Tab, "Plan Trip">, q?: string) {
-    setSearching(true);
+    const missing = missingField(kind, q);
     setSearchErr(null);
+    if (missing) {
+      setResults([]);
+      setMeta({ count: 0 });
+      setHint(missing);
+      return;
+    }
+    setHint(null);
+    setSearching(true);
     try {
       let url = "";
       if (kind === "Destinations") {
@@ -393,8 +412,6 @@ export default function Home() {
     }
   }
 
-  // Auto-run the Destinations search on first load.
-  useEffect(() => { runSearch("Destinations"); /* eslint-disable-next-line */ }, []);
 
   // Keep the Kai conversation when you leave this page (SRE Dashboard, Hybrid Search) and come back.
   // Each conversation has an ID; follow-up questions reuse it, so Kai keeps the context.
@@ -472,6 +489,7 @@ export default function Home() {
     setResults([]);
     setMeta({ count: 0 });
     setSearchErr(null);
+    setHint(tab === "Plan Trip" ? null : "Fill in the search, then select Search.");
   }
 
   function switchComponent(c: Component) {
@@ -763,6 +781,7 @@ export default function Home() {
             <div className="flex items-center gap-2 text-sm text-slate-500">
               {searching ? <><Loader2 className="w-3 h-3 animate-spin" /> Searching...</>
                 : searchErr ? <span className="text-red-500">Error: {searchErr}</span>
+                : hint ? <span className="text-amber-700">{hint}</span>
                 : <span>{meta.count} results{meta.ms != null ? ` \u00b7 ${meta.ms}ms` : ""}{meta.source ? ` \u00b7 ${meta.source}` : ""}</span>}
             </div>
           </div>
@@ -776,7 +795,7 @@ export default function Home() {
               <ResultCard key={i} tab={cardKind} r={r}
                 onAdd={tabComponent ? () => addToTrip(tabComponent, r) : undefined} />
             ))}
-            {!searching && results.length === 0 && !searchErr && (
+            {!searching && results.length === 0 && !searchErr && !hint && (
               <div className="text-base text-slate-400">No results &mdash; try a different search.</div>
             )}
           </div>
