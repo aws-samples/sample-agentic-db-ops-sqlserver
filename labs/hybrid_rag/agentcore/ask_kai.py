@@ -56,7 +56,7 @@ def main():
         print(json.dumps(body, indent=2))
         return
     kai_report.report(prompt, body.get("answer", ""), body.get("steps", []), body.get("citation_check"),
-                      f"deployed runtime {NAME}")
+                      f"deployed runtime {NAME}", body.get("revisions", []))
 
 
 if __name__ == "__main__":

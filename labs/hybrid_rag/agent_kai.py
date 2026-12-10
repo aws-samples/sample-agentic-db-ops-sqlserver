@@ -306,8 +306,10 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
    traveler's needs as filters (family, kids club, seats). Say so when none matches.
 9. When a flight delay is reported, call assess_flight_delay instead of searching. Report the
    new arrival, each booking that misses its connection with the hotel and tour at risk (by name),
-   the earliest rebooking with seats for it, and any knock-on rotation. Cite computed values
-   such as the new arrival or a buffer with [Disruption#<flight_id>].
+   the earliest rebooking with seats for it, and any knock-on rotation. Give each rebooking's
+   departure and arrival with their dates, as the tool shows them (Jul 10 18:00, arr Jul 11 10:21).
+   Cite [Disruption#<flight_id>] once, with the new arrival. On each booking line cite only
+   its own records (booking, flights, hotel, tour); its buffer is checked through them.
 Answer only what the traveler asked.
 For trip requests, answer in at most 170 words: your top two destinations with reasons
 (including how the traveler gets there and gets around, when they asked). Add one caveat only
@@ -374,7 +376,11 @@ def check_answer(text):
             problems.append(f"names a destination without a citation: \"{s[:80]}\"")
         numbers = re.findall(r"\d+(?:\.\d+)?", CITATION_GROUP.sub("", s))
         if numbers and cited:
-            records = " ".join(json.dumps(EVIDENCE.get(c) or _fetch(c), default=str) for c in cited if c in EVIDENCE)
+            # A record the delay assessment returned brings that assessment with it, so a line
+            # citing Bookings#800001 can state its buffer without citing Disruption# again.
+            linked = [k for k, v in EVIDENCE.items() if k.startswith("Disruption#") and k not in cited and v
+                      and set(cited) & set(RECORD_ID.findall(json.dumps(v, default=str)))]
+            records = " ".join(json.dumps(EVIDENCE.get(c) or _fetch(c), default=str) for c in cited + linked if c in EVIDENCE)
             # Whole-number match: "7" must appear as its own number, not inside "467"
             record_numbers = set(re.findall(r"\d+(?:\.\d+)?", records))
             record_numbers |= {x.split(".")[0] for x in record_numbers} | {x.rstrip("0").rstrip(".") for x in record_numbers if "." in x}

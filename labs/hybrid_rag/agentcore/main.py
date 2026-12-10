@@ -7,7 +7,7 @@ Payload:
             messages yet (for example after the runtime session timed out)
   stream    true to stream each tool call as it happens, then the answer (server-sent events)
 
-Without "stream", Kai returns {"answer", "citation_check", "steps"} in one response.
+Without "stream", Kai returns {"answer", "citation_check", "steps", "revisions"} in one response.
 Each runtime session ID is its own conversation: follow-up questions keep Kai's context.
 """
 import queue
@@ -36,7 +36,7 @@ def _request(payload):
 def _answer(request, asked):
     reply, status = agent_kai.answer(request, asked)
     steps = [{k: v for k, v in s.items() if k != "t0"} for s in agent_kai.TRACE]
-    return {"answer": reply, "citation_check": status, "steps": steps}
+    return {"answer": reply, "citation_check": status, "steps": steps, "revisions": list(agent_kai.REVISIONS)}
 
 
 def _stream(request, asked):

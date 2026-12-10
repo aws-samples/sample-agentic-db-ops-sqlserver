@@ -50,7 +50,8 @@ def report(prompt, answer, steps, check, where="local", revisions=()):
     for table in sorted(by_table):
         keys = sorted(by_table[table])
         source = "computed" if table == "Disruption" else SOURCES.get(table, "")
-        prefix = f"  {table + ' (' + str(len(keys)) + ')':<25}{source:<11}"
+        # TravelHub.Activities shows as Activities; the source column says TravelHub
+        prefix = f"  {table.split('.')[-1] + ' (' + str(len(keys)) + ')':<25}{source:<11}"
         print(textwrap.fill(", ".join(f"#{k}" for k in keys), WIDTH, initial_indent=prefix,
                             subsequent_indent=" " * len(prefix)))
 
