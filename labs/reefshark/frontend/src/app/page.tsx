@@ -291,7 +291,7 @@ export default function Home() {
   // Agent Kai answers as a background job: poll until the answer is ready (up to 3 minutes),
   // showing each tool call as Kai makes it.
   async function kaiReply(data: { type?: string; job_id?: string; message: string; suggestions?: string[]; detail?: string }): Promise<KaiReply> {
-    if (data.detail) return { message: "Open the Atlas site from **LoadRunnerURL** in Event outputs to chat with Kai." };
+    if (data.detail) return { message: "Open the Atlas site from **AtlasAdventuresURL** in Event outputs to chat with Kai." };
     if (data.type !== "pending" || !data.job_id) return { message: data.message, suggestions: data.suggestions };
     saveChat({ pendingJob: data.job_id });
     setLiveSteps([]);

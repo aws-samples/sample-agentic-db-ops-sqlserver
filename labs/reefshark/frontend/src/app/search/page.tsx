@@ -397,7 +397,7 @@ export default function HybridSearchPage() {
     try {
       await ensureConsoleSession(API_BASE);
       const res = await fetch(`${API_BASE}/api/hybrid-search?q=${encodeURIComponent(q.trim())}`, { headers: consoleHeaders(), credentials: "same-origin" });
-      if (res.status === 401) throw new Error("Open the Atlas site from LoadRunnerURL in Event outputs to use this page.");
+      if (res.status === 401) throw new Error("Open the Atlas site from AtlasAdventuresURL in Event outputs to use this page.");
       if (!res.ok) throw new Error(`Search failed (HTTP ${res.status})`);
       setData(await res.json());
     } catch (e) {

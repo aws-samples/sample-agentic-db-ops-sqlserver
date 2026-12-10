@@ -366,7 +366,7 @@ def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
 
 
 # The chat invokes Kai (and so Amazon Bedrock) in the participant's account, so it takes the
-# same Code Editor token as the console controls (LoadRunnerURL carries it as ?tkn=).
+# same Code Editor token as the console controls (AtlasAdventuresURL carries it as ?tkn=).
 @app.post("/app/api/chat", dependencies=[Depends(require_console_token)])
 def chat(msg: ChatMessage):
     """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (deployed in Lab 3, page 5.2).
