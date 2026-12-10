@@ -65,10 +65,18 @@ def main():
         conn.close()
         return
 
-    # 2. The disrupted flight: the inbound flight on DAY with the most onward connections
-    cur.execute(f"""WITH c AS ({CONNECTIONS})
-        SELECT TOP 1 a_id, hub, COUNT(DISTINCT final_city) AS onward FROM c
-        GROUP BY a_id, hub ORDER BY onward DESC, a_id""")
+    # 2. The disrupted flight: the inbound flight on DAY with the most onward connections,
+    #    preferring one whose airline leaves the same city 45-90 minutes after it lands, so
+    #    the knock-on (turnaround) query in 4.3 has a flight to find.
+    cur.execute(f"""WITH c AS ({CONNECTIONS}),
+        t AS (SELECT DISTINCT a.FlightID AS a_id FROM dbo.Flights a JOIN dbo.Flights g
+                ON g.Airline = a.Airline AND g.OriginCity = a.DestCity AND g.DepartDate = a.DepartDate
+               AND g.FlightID <> a.FlightID AND DATEDIFF(MINUTE, a.ArriveTime, g.DepartTime) BETWEEN 45 AND 90
+              WHERE a.DepartDate = '{DAY}')
+        SELECT TOP 1 c.a_id, c.hub, COUNT(DISTINCT c.final_city) AS onward,
+               CASE WHEN t.a_id IS NULL THEN 0 ELSE 1 END AS has_turnaround
+        FROM c LEFT JOIN t ON t.a_id = c.a_id
+        GROUP BY c.a_id, c.hub, t.a_id ORDER BY has_turnaround DESC, onward DESC, c.a_id""")
     scenario = cur.fetchone()
     cur.execute(f"SELECT FlightNumber, Airline, OriginCity, DestCity, DepartTime, ArriveTime FROM dbo.Flights WHERE FlightID = {scenario['a_id']}")
     f = cur.fetchone()
