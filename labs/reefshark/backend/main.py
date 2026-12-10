@@ -381,6 +381,52 @@ def chat_result(job_id: str):
     return kai_client.result(job_id)
 
 
+# InvestigationURL (Event dashboard): redirect to the newest CPU alarm investigation in the
+# Ops Agent web app. The investigation id only exists once the alarm fires, so a stack
+# output can't hold it; this looks it up on each click. Read-only Ops Agent calls.
+# Gated by the Code Editor token: ?tkn= from the output, or the console/Code Editor cookie.
+INVESTIGATION_SPACE = "sql-server-dbops"
+INVESTIGATION_TITLE = "CloudWatch alarm: dbops-infra-sqlserver-cpu-alarm"
+
+
+@app.get("/app/investigation")
+def open_investigation(request: Request, tkn: str = ""):
+    import html
+    import console_auth
+    import kai_client
+    from starlette.responses import HTMLResponse, RedirectResponse
+    if not any(console_auth.token_valid(t) for t in (
+            tkn, request.cookies.get(console_auth.COOKIE_NAME, ""), request.cookies.get("vscode-tkn", ""))):
+        raise HTTPException(status_code=401, detail="Open this link from the Event dashboard (InvestigationURL)")
+    space, err = None, None
+    try:
+        c = kai_client._client("devops-agent")
+        space = next((s["agentSpaceId"] for s in c.list_agent_spaces().get("agentSpaces", [])
+                      if s.get("name") == INVESTIGATION_SPACE), None)
+        tasks = []
+        if space:
+            tasks = [t for t in c.list_backlog_tasks(agentSpaceId=space).get("tasks", [])
+                     if t.get("taskType") == "INVESTIGATION" and t.get("title") == INVESTIGATION_TITLE]
+        if tasks:
+            task = max(tasks, key=lambda t: str(t.get("createdAt", "")))["taskId"]
+            return RedirectResponse(f"https://{space}.aidevops.global.app.aws/investigation/{task}",
+                                    status_code=302, headers={"Cache-Control": "no-store"})
+    except Exception as e:  # noqa: BLE001
+        err = str(e) or type(e).__name__
+    if err:
+        msg = f"Could not look up the investigation: {err}"
+    elif not space:
+        msg = f"The {INVESTIGATION_SPACE} Agent Space isn't created yet. Refresh this page in a minute."
+    else:
+        msg = ("The investigation isn't created yet. It starts a few minutes after the "
+               "dbops-infra-sqlserver-cpu-alarm alarm fires. Refresh this page in a minute.")
+    link = (f'<p><a href="https://{space}.aidevops.global.app.aws/dashboard">Open the {INVESTIGATION_SPACE} '
+            f'web app</a></p>') if space else ""
+    body = (f"<!doctype html><meta charset=utf-8><title>Investigation</title>"
+            f"<body style='font:15px system-ui;margin:2rem'><p>{html.escape(msg)}</p>{link}")
+    return HTMLResponse(body, status_code=503 if err else 200, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/app/api/cars")
 def search_cars(location: str = "", car_type: str = "", seats: int = 1,
                 days: int = 0, topk: int = 8):
