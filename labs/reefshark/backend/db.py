@@ -120,20 +120,25 @@ def _nights(checkin, checkout, default=1):
 # --- Destinations ----------------------------------------------------------
 
 def search_destinations(q, topk=8):
-    """Text search over enriched Destinations via usp_App_SearchDestinations."""
+    """Destinations tab: fuzzy, full-text and vector search fused with RRF, in one
+    TravelAI procedure (usp_App_SearchDestinations). Each row carries its provenance:
+    its rank in each search and the evidence that search used. Displayed as returned."""
     k = _clamp(topk)
-    rows, ms = _run_db("EXEC dbo.usp_App_SearchDestinations %s, %d", (q or "", k))
+    rows, ms = _run_db("EXEC dbo.usp_App_SearchDestinations %s, %d", (q or "", k), dbname="TravelAI")
     out = [{
-        "title": r["DisplayName"],
-        "country": r["Country"],
-        "continent": r["Continent"],
-        "climate": r["Climate"],
-        "season": r["Season"],
-        "tags": r["Tags"],
-        "snippet": r["Description"],
-        "score": r["PopularityScore"],
-        "matched_by": r.get("Method"),      # Keyword, Fuzzy or All
-        "matched_on": r.get("MatchedOn"),   # e.g. "beach" in tags, or "desrt" ~ "desert"
+        "id": f"Destinations#{r['destination_id']}",
+        "title": r["name"],
+        "country": r["country_code"],
+        "continent": r["region"],
+        "climate": r["climate"],
+        "season": r["best_season"],
+        "snippet": r["description"],
+        "score": float(r["popularity_score"]) if r["popularity_score"] is not None else None,
+        "fuzzy_rank": r["fuzzy_rank"], "fuzzy_match": r["fuzzy_match"],
+        "fulltext_rank": r["fulltext_rank"], "fulltext_words": r["fulltext_words"],
+        "vector_rank": r["vector_rank"],
+        "cosine_distance": float(r["cosine_distance"]) if r["cosine_distance"] is not None else None,
+        "rrf_score": float(r["rrf_score"]) if r["rrf_score"] is not None else None,
     } for r in rows]
     return out, ms
 

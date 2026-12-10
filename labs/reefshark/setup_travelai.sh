@@ -8,7 +8,8 @@
 #   4. Deploy the embedding proxy and register it with CREATE EXTERNAL MODEL.
 #   5. Embed every destination and document chunk, then create the vector index.
 #   6. Create usp_HybridSearch for the Atlas Agentic Search page.
-#   7. Create the Lab 3 retrievers (fuzzy, full-text, vector).
+#   7. Create the Lab 3 retrievers (fuzzy, full-text, vector), and the Atlas main-page
+#      Destinations search that fuses all three (08_app_destination_search.sql).
 #   8. Build the travel knowledge graph in Neptune (participants rebuild it in 1.3).
 #   9. Deploy Agent Kai to AgentCore Runtime as agent_kai (agentcore/deploy_kai.sh).
 # Log: /var/log/travelai-setup.log
@@ -92,6 +93,9 @@ run_sql "$TRAVELAI/07_create_hybrid_search.sql"
 
 echo "7. Lab 3 retrievers"
 run_sql "$HYBRID_DIR/sql/retrievers.sql"
+
+echo "7b. Atlas Destinations search (fuzzy + full-text + vector, fused with RRF)"
+run_sql "$TRAVELAI/08_app_destination_search.sql"
 
 echo "8. Travel knowledge graph"
 # The graph reads TravelHub flights and cars, which setup_travelhub.sh loads in parallel.

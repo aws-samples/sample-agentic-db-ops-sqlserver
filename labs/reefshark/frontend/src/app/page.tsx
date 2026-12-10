@@ -28,8 +28,9 @@ interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; 
 const newConversationId = () =>
   (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-atlas`;
 
-// Destination searches to try; the misspellings show fuzzy matching
-const SAVED_SEARCHES = ["tropical beach", "desrt", "santorni", "snorkeling", "northern lights", "ancient ruins", "wine country"];
+// Destination searches to try: misspellings show fuzzy search, plain words full-text,
+// and "somewhere warm to learn to ride waves" shows meaning (vector) search alone
+const SAVED_SEARCHES = ["places where i can surf", "safary", "santorni", "hikng in the mountains", "temples and markets", "somewhere warm to learn to ride waves", "northern lights"];
 
 function stepLabel(s: KaiStep): string {
   const a = s.args || {};
@@ -916,6 +917,26 @@ function TagList({ tags, max = 4 }: { tags?: string; max?: number }) {
   return <div className="flex gap-1.5 flex-wrap mt-2">{items.map((t, i) => <Tag key={i}>{t}</Tag>)}</div>;
 }
 
+// Which search found a destination, exactly as usp_App_SearchDestinations returned it:
+// its rank in each search, the evidence that search used, and the fused RRF score.
+function FoundBy({ r }: { r: Row }) {
+  const found = [
+    r.fuzzy_rank != null && { k: "fuzzy", label: `Fuzzy #${r.fuzzy_rank}`, ev: r.fuzzy_match, cls: "bg-amber-50 border-amber-200 text-amber-800" },
+    r.fulltext_rank != null && { k: "ft", label: `Full-text #${r.fulltext_rank}`, ev: r.fulltext_words, cls: "bg-sky-50 border-sky-200 text-sky-800" },
+    r.vector_rank != null && { k: "vec", label: `Meaning #${r.vector_rank}`, ev: r.cosine_distance != null ? `cosine distance ${r.cosine_distance.toFixed(2)}` : "", cls: "bg-violet-50 border-violet-200 text-violet-800" },
+  ].filter(Boolean) as { k: string; label: string; ev?: string; cls: string }[];
+  if (!found.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 mb-1.5 text-xs">
+      <span className="text-slate-500">Found by</span>
+      {found.map(f => (
+        <span key={f.k} className={`rounded-md px-2 py-0.5 border font-medium ${f.cls}`}>{f.label}{f.ev ? `: ${f.ev}` : ""}</span>
+      ))}
+      {r.rrf_score != null && <span className="text-slate-400">RRF {r.rrf_score.toFixed(4)}</span>}
+    </div>
+  );
+}
+
 function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row; onAdd?: () => void }) {
   let body: ReactNode;
   if (tab === "Destinations") {
@@ -925,11 +946,7 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><MapPin className="w-4 h-4 text-indigo-500" />{r.title}{r.country ? `, ${r.country}` : ""}</h4>
           {r.score != null && <Tag>{`Popularity ${r.score}`}</Tag>}
         </div>
-        {r.matched_by && r.matched_by !== "All" && (
-          <p className={`text-xs font-medium mb-1.5 inline-block rounded-md px-2 py-0.5 border ${r.matched_by === "Fuzzy" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-sky-50 border-sky-200 text-sky-800"}`}>
-            Matched by {r.matched_by === "Fuzzy" ? "fuzzy match" : "keyword"}{r.matched_on ? `: ${r.matched_on}` : ""}
-          </p>
-        )}
+        <FoundBy r={r} />
         <p className="text-sm text-slate-500 leading-relaxed mb-1 line-clamp-3">{r.snippet}</p>
         <div className="flex gap-1.5 flex-wrap mt-2"><Tag>{r.climate}</Tag><Tag>{r.season}</Tag><Tag>{r.continent}</Tag></div>
         <TagList tags={r.tags} />

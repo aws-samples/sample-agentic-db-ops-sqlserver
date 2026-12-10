@@ -231,7 +231,7 @@ def api_search(q: str = "", topk: int = 8):
     try:
         results, ms = db.search_destinations(q, topk)
         return {"query": q, "results": results, "count": len(results),
-                "latency_ms": ms, "source": "TravelHub.Destinations"}
+                "latency_ms": ms, "source": "TravelAI.usp_App_SearchDestinations (fuzzy + full-text + vector, RRF)"}
     except Exception as e:
         return {"query": q, "results": [], "count": 0, "error": str(e)}
 
