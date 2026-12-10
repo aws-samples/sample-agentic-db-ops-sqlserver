@@ -925,6 +925,11 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><MapPin className="w-4 h-4 text-indigo-500" />{r.title}{r.country ? `, ${r.country}` : ""}</h4>
           {r.score != null && <Tag>{`Popularity ${r.score}`}</Tag>}
         </div>
+        {r.matched_by && r.matched_by !== "All" && (
+          <p className={`text-xs font-medium mb-1.5 inline-block rounded-md px-2 py-0.5 border ${r.matched_by === "Fuzzy" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-sky-50 border-sky-200 text-sky-800"}`}>
+            Matched by {r.matched_by === "Fuzzy" ? "fuzzy match" : "keyword"}{r.matched_on ? `: ${r.matched_on}` : ""}
+          </p>
+        )}
         <p className="text-sm text-slate-500 leading-relaxed mb-1 line-clamp-3">{r.snippet}</p>
         <div className="flex gap-1.5 flex-wrap mt-2"><Tag>{r.climate}</Tag><Tag>{r.season}</Tag><Tag>{r.continent}</Tag></div>
         <TagList tags={r.tags} />

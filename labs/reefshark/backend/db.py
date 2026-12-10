@@ -132,6 +132,8 @@ def search_destinations(q, topk=8):
         "tags": r["Tags"],
         "snippet": r["Description"],
         "score": r["PopularityScore"],
+        "matched_by": r.get("Method"),      # Keyword, Fuzzy or All
+        "matched_on": r.get("MatchedOn"),   # e.g. "beach" in tags, or "desrt" ~ "desert"
     } for r in rows]
     return out, ms
 

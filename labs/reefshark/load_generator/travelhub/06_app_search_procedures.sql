@@ -40,7 +40,9 @@ BEGIN
     DECLARE @dest TABLE (DisplayName NVARCHAR(200), Country NVARCHAR(200), Continent NVARCHAR(100),
                          Climate NVARCHAR(100), Season NVARCHAR(100), Tags NVARCHAR(1000),
                          Description NVARCHAR(4000), PopularityScore FLOAT);
-    DECLARE @hits TABLE (DisplayName NVARCHAR(200) PRIMARY KEY, similarity INT);
+    -- Method and MatchedOn say why each destination matched, for the result card
+    DECLARE @hits TABLE (DisplayName NVARCHAR(200) PRIMARY KEY, similarity INT,
+                         Method NVARCHAR(20), MatchedOn NVARCHAR(400));
 
     -- One row per city
     INSERT INTO @dest
@@ -51,34 +53,52 @@ BEGIN
           FROM dbo.Destinations) x
     WHERE rn = 1;
 
-    -- 1. Exact and wildcard match on any word (the original behaviour)
-    INSERT INTO @hits
-    SELECT d.DisplayName, 100 FROM @dest d
-    WHERE LTRIM(RTRIM(@clean)) = N'' OR EXISTS (
-          SELECT 1 FROM STRING_SPLIT(@clean, ' ') t
-          WHERE LEN(t.value) >= 1
-            AND (d.DisplayName LIKE '%' + t.value + '%' OR d.Country LIKE '%' + t.value + '%'
-              OR d.Continent   LIKE '%' + t.value + '%' OR d.Climate LIKE '%' + t.value + '%'
-              OR d.Season      LIKE '%' + t.value + '%' OR ISNULL(d.Tags, '') LIKE '%' + t.value + '%'
-              OR ISNULL(d.Description, '') LIKE '%' + t.value + '%'));
+    IF LTRIM(RTRIM(@clean)) = N''
+        INSERT INTO @hits SELECT DisplayName, 100, N'All', NULL FROM @dest;
+    ELSE
+        -- 1. Keyword: any search word appears in a field. MatchedOn lists each word and
+        --    the first field it was found in, for example: "beach" in tags.
+        INSERT INTO @hits
+        SELECT d.DisplayName, 100, N'Keyword', m.detail
+        FROM @dest d
+        CROSS APPLY (
+            SELECT STRING_AGG(CONCAT(N'"', x.tok, N'" in ', x.field), N', ') AS detail
+            FROM (SELECT t.value AS tok,
+                         (SELECT TOP 1 f.field
+                          FROM (VALUES (1, N'name', d.DisplayName), (2, N'country', d.Country),
+                                       (3, N'continent', d.Continent), (4, N'climate', d.Climate),
+                                       (5, N'season', d.Season), (6, N'tags', ISNULL(d.Tags, N'')),
+                                       (7, N'description', ISNULL(d.Description, N''))) f(ord, field, val)
+                          WHERE f.val LIKE '%' + t.value + '%' ORDER BY f.ord) AS field
+                  FROM STRING_SPLIT(@clean, ' ') t
+                  WHERE LEN(t.value) >= 1) x
+            WHERE x.field IS NOT NULL) m
+        WHERE m.detail IS NOT NULL;
 
     -- 2. Nothing matched: typo tolerance. A search word of 4+ letters matches a word in the
     --    name, country, climate, tags or description with Jaro-Winkler similarity 90 or more,
-    --    or one missing letter.
+    --    or one missing letter. MatchedOn shows the closest word, for example: "desrt" ~ "desert".
     IF NOT EXISTS (SELECT 1 FROM @hits)
         INSERT INTO @hits
-        SELECT d.DisplayName, MAX(CAST(JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) AS INT))
-        FROM @dest d
-        CROSS APPLY STRING_SPLIT(REPLACE(REPLACE(REPLACE(CONCAT(d.DisplayName, ' ', d.Country, ' ', d.Climate, ' ', d.Tags, ' ', d.Description), ',', ' '), '.', ' '), '-', ' '), ' ') w
-        CROSS JOIN STRING_SPLIT(@clean, ' ') t
-        WHERE LEN(w.value) >= 3 AND LEN(t.value) >= 4
-          AND (JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) >= 90
-               -- or exactly one missing letter: "ocen" -> "ocean"
-               OR (LEN(w.value) = LEN(t.value) + 1 AND EDIT_DISTANCE(LOWER(t.value), LOWER(w.value)) = 1))
-        GROUP BY d.DisplayName;
+        SELECT DisplayName, sim, N'Fuzzy',
+               CONCAT(N'"', tok, N'" ~ "', word, N'"',
+                      CASE WHEN sim >= 90 THEN CONCAT(N' (Jaro-Winkler ', sim, N')') ELSE N' (one letter missing)' END)
+        FROM (SELECT d.DisplayName, t.value AS tok, LOWER(w.value) AS word,
+                     CAST(JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) AS INT) AS sim,
+                     ROW_NUMBER() OVER (PARTITION BY d.DisplayName
+                                        ORDER BY JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) DESC) AS rn
+              FROM @dest d
+              CROSS APPLY STRING_SPLIT(REPLACE(REPLACE(REPLACE(CONCAT(d.DisplayName, ' ', d.Country, ' ', d.Climate, ' ', d.Tags, ' ', d.Description), ',', ' '), '.', ' '), '-', ' '), ' ') w
+              CROSS JOIN STRING_SPLIT(@clean, ' ') t
+              WHERE LEN(w.value) >= 3 AND LEN(t.value) >= 4
+                AND (JARO_WINKLER_SIMILARITY(LOWER(t.value), LOWER(w.value)) >= 90
+                     -- or exactly one missing letter: "ocen" -> "ocean"
+                     OR (LEN(w.value) = LEN(t.value) + 1 AND EDIT_DISTANCE(LOWER(t.value), LOWER(w.value)) = 1))) z
+        WHERE rn = 1;
 
     SELECT TOP (@TopK)
-        d.DisplayName, d.Country, d.Continent, d.Climate, d.Season, d.Tags, d.Description, d.PopularityScore
+        d.DisplayName, d.Country, d.Continent, d.Climate, d.Season, d.Tags, d.Description, d.PopularityScore,
+        h.Method, h.MatchedOn
     FROM @dest d JOIN @hits h ON h.DisplayName = d.DisplayName
     ORDER BY h.similarity DESC, d.PopularityScore DESC, d.DisplayName;
 END
