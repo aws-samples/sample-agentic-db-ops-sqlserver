@@ -379,7 +379,13 @@ export default function Home() {
   // What each tab needs before it searches; an empty search returns nothing
   function missingField(kind: Exclude<Tab, "Plan Trip">, q?: string): string | null {
     if (kind === "Destinations") return (q ?? destQ).trim() ? null : "Enter what you are looking for, for example: places where i can surf.";
-    if (kind === "Flights") return flightFrom.trim() && flightTo.trim() ? null : "Enter where you fly from and where you fly to.";
+    if (kind === "Flights") {
+      if (!flightFrom.trim() || !flightTo.trim()) return "Enter where you fly from and where you fly to.";
+      if (!flightDate) return "Pick a departure date.";
+      if (tripType === "round" && !flightReturn) return "Pick a return date, or choose One-way.";
+      if (tripType === "round" && flightReturn < flightDate) return "The return date is before the departure date.";
+      return null;
+    }
     if (kind === "Hotels") return hotelDest.trim() ? null : "Enter a city or an amenity.";
     if (kind === "Activities") return actQ.trim() ? null : "Enter an activity, for example: diving.";
     return carLoc.trim() ? null : "Enter a pick-up city.";
