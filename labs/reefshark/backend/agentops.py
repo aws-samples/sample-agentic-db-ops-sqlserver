@@ -49,6 +49,10 @@ def approval_requests(limit=25):
             "status": _s(it, "status"),
             "created_at": _s(it, "created_at"),
             "decided_at": _s(it, "decided_at"),
+            "decided_by": _s(it, "decided_by"),
+            "requested_by": _s(it, "requested_by"),
+            "executed_at": _s(it, "executed_at"),
+            "result": _s(it, "result"),
         })
     reqs.sort(key=lambda x: x.get("created_at") or "", reverse=True)
     return reqs[:limit]
@@ -127,3 +131,24 @@ def remediation():
         steps.append({"step": "Fix", "content": latest.get("sql") or "(no SQL statement)"})
     return {"steps": steps, "cpu_before": peak, "cpu_after": cur,
             "status": (latest or {}).get("status"), "request_id": (latest or {}).get("request_id")}
+
+
+def audit(limit=50):
+    """The approval audit trail: every change an agent asked for, who decided it, and whether it ran."""
+    out = []
+    for r in approval_requests(limit):
+        out.append({
+            "request_id": r.get("request_id"),
+            "requested": _hhmmss(r.get("created_at")),
+            "requested_by": r.get("requested_by") or "",
+            "action": r.get("action") or "",
+            "risk": r.get("risk") or "",
+            "sql": r.get("sql") or "",
+            "reason": r.get("description") or "",
+            "decision": r.get("status") or "",
+            "decided_by": r.get("decided_by") or "",
+            "decided": _hhmmss(r.get("decided_at")),
+            "ran": _hhmmss(r.get("executed_at")),
+            "result": r.get("result") or "",
+        })
+    return out

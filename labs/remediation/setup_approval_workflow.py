@@ -122,6 +122,7 @@ def create_lambda_function(role_arn, table_name):
     # Lambda code
     lambda_code = """
 import base64
+import hashlib
 import html as htmllib
 import json
 import boto3
@@ -145,6 +146,10 @@ def handler(event, context):
         params = {k: v[0] for k, v in parse_qs(body).items()}
     request_id = params.get('id', '')
     token = params.get('token', '')
+    # A generated approver ID, the same for the same browser, instead of a name or an email:
+    # no personal data is stored, only a hash of the browser's IP address and user agent.
+    http = event.get('requestContext', {}).get('http', {})
+    approver = 'dba-' + hashlib.sha256((http.get('sourceIp', '') + '|' + http.get('userAgent', '')).encode()).hexdigest()[:6]
     safe_id = htmllib.escape(request_id, quote=True)
     safe_token = htmllib.escape(token, quote=True)
 
@@ -189,6 +194,7 @@ def handler(event, context):
                 <form method="POST" action="{path}" style="margin: 0;">
                     <input type="hidden" name="id" value="{safe_id}">
                     <input type="hidden" name="token" value="{safe_token}">
+                    <p style="color: #64748b; font-size: 13px; margin: 0 0 16px;">Recorded as approver <span style="font-family: monospace; color: #1e293b;">{approver}</span></p>
                     <button type="submit" style="background: {color}; color: white; padding: 14px 36px; border: none;
                        border-radius: 8px; font-weight: 600; font-size: 15px; cursor: pointer;
                        box-shadow: 0 2px 8px rgba(0,0,0,0.15);">
@@ -202,20 +208,31 @@ def handler(event, context):
         </body></html>'''
         return {'statusCode': 200, 'headers': {'Content-Type': 'text/html'}, 'body': html}
 
-    # Update DynamoDB with token validation
+    # Record the decision with who made it, when and from where. The record is kept as the
+    # audit trail: expiry is checked here (expires_at) instead of deleting the item.
+    decided_at = datetime.now(timezone.utc).isoformat()
     try:
         table.update_item(
             Key={'request_id': request_id},
-            UpdateExpression='SET #s = :status, decided_at = :ts',
-            ConditionExpression='attribute_exists(request_id) AND #s = :pending AND #t = :token',
+            UpdateExpression='SET #s = :status, decided_at = :ts, decided_by = :by',
+            ConditionExpression=('attribute_exists(request_id) AND #s = :pending AND #t = :token '
+                                 'AND (attribute_not_exists(expires_at) OR expires_at > :now)'),
             ExpressionAttributeNames={'#s': 'status', '#t': 'token'},
             ExpressionAttributeValues={
                 ':status': status,
-                ':ts': datetime.now(timezone.utc).isoformat(),
+                ':ts': decided_at,
+                ':by': approver,
                 ':pending': 'pending',
-                ':token': token
+                ':token': token,
+                ':now': int(datetime.now(timezone.utc).timestamp())
             }
         )
+        item = table.get_item(Key={'request_id': request_id}).get('Item', {})
+        print('AUDIT ' + json.dumps({'audit': 'approval_decision', 'request_id': request_id,
+                                     'decision': status, 'decided_by': approver, 'decided_at': decided_at,
+                                     'action': item.get('action', ''),
+                                     'requested_by': item.get('requested_by', ''),
+                                     'sql_statement': item.get('sql_statement', '')}, default=str))
     except Exception as e:
         html = '''<html>
         <head><title>DB Operations</title></head>

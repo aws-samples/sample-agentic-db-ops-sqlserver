@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Header from "../components/Header";
 import FareSearchPanel from "../components/FareSearchPanel";
+import ApprovalAudit from "../components/ApprovalAudit";
 import { Cpu, Activity, AlertTriangle, Zap } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
@@ -169,6 +170,9 @@ export default function DBOpsPage() {
           </ol>
         </div>
         </div>
+
+        {/* Every change an agent asked for, and who approved it */}
+        <ApprovalAudit />
 
         {/* Bottom: the three FareSearch scenarios */}
         <FareSearchPanel />

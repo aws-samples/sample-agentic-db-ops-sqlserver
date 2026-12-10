@@ -137,8 +137,10 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
             'description': description,
             'sql_statement': sql_statement,
             'token': token,
+            'requested_by': 'Action Agent (Autonomous remediation)',
             'created_at': datetime.now(timezone.utc).isoformat(),
-            'ttl': ttl
+            # Checked by the approval Lambda; the record itself is kept as the audit trail
+            'expires_at': ttl
         })
 
         # Send SNS notification with approve/reject links

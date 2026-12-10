@@ -203,6 +203,16 @@ def faresearch_release(scenario: str, req: FareSearchRelease):
         return {"error": str(e)}
 
 
+# Approver emails, source IPs and SQL: console-token only, like the other record endpoints.
+@app.get("/app/api/approvals", dependencies=[Depends(require_console_token)])
+def api_approvals():
+    import agentops
+    try:
+        return {"approvals": agentops.audit()}
+    except Exception as e:
+        return {"approvals": [], "error": str(e)}
+
+
 @app.get("/app/api/alerts")
 def api_alerts():
     import agentops

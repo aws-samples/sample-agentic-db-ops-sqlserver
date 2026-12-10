@@ -104,6 +104,12 @@ def check_sql(sql: str) -> Dict[str, Any]:
     return {"ok": False, "error": "Only CREATE OR ALTER PROCEDURE, CREATE INDEX and UPDATE STATISTICS are allowed."}
 
 
+def _audit(event: str, **fields) -> None:
+    """One AUDIT line per step, for CloudWatch Logs Insights (filter @message like /AUDIT/)."""
+    print("AUDIT " + json.dumps({"audit": event, "timestamp": datetime.now(timezone.utc).isoformat(), **fields},
+                                default=str), flush=True)
+
+
 def _approvals():
     api_url = os.getenv("APPROVAL_API_URL", "")
     table_name = os.getenv("APPROVAL_TABLE_NAME", "")
@@ -133,6 +139,7 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
     sql_statement = clean_sql(sql_statement)
     check = check_sql(sql_statement)
     if not check["ok"]:
+        _audit("sql_rejected", stage="request", reason=check["error"], sql_statement=sql_statement)
         return {"status": "rejected", "error": check["error"]}
     config = _approvals()
     if not config:
@@ -144,7 +151,7 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
         "request_id": request_id, "status": "pending", "action": f"execute_sql ({check['kind']})",
         "risk_level": risk, "description": reason, "sql_statement": sql_statement, "token": token,
         "requested_by": "AWS Ops Agent via dbops_action_agent",
-        "created_at": datetime.now(timezone.utc).isoformat(), "ttl": int(time.time()) + APPROVAL_TIMEOUT_SECONDS,
+        "created_at": datetime.now(timezone.utc).isoformat(), "expires_at": int(time.time()) + APPROVAL_TIMEOUT_SECONDS,
     })
     boto3.client("sns", region_name=AWS_REGION).publish(
         TopicArn=topic_arn,
@@ -158,6 +165,8 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
             f"The request expires in {APPROVAL_TIMEOUT_SECONDS // 60} minutes."
         ),
     )
+    _audit("approval_requested", request_id=request_id, kind=check["kind"], target=check["target"],
+           risk_level=risk, reason=reason, sql_statement=sql_statement)
     return {"status": "pending", "request_id": request_id, "risk_level": risk, "target": check["target"],
             "message": f"Approval email sent. After you approve it, ask me to run request {request_id}."}
 
@@ -177,8 +186,10 @@ def execute_sql(request_id: str) -> Dict[str, Any]:
     if not item:
         return {"status": "error", "error": f"No approval request {request_id}."}
     if item.get("status") != "approved":
+        _audit("execute_refused", request_id=request_id, reason=f"status {item.get('status')}")
         return {"status": item.get("status", "pending"), "error": f"Request {request_id} is {item.get('status')}, not approved. Nothing ran."}
     if item.get("executed_at"):
+        _audit("execute_refused", request_id=request_id, reason="already ran")
         return {"status": "error", "error": f"Request {request_id} already ran at {item['executed_at']}."}
     sql_statement = item["sql_statement"]
     check = check_sql(sql_statement)
@@ -196,11 +207,19 @@ def execute_sql(request_id: str) -> Dict[str, Any]:
             cur.execute("EXEC sp_recompile %s", (check["target"],))
         conn.commit()
     except Exception as e:
+        table.update_item(Key={"request_id": request_id}, UpdateExpression="SET #r = :r",
+                          ExpressionAttributeNames={"#r": "result"}, ExpressionAttributeValues={":r": f"error: {e}"[:500]})
+        _audit("sql_executed", request_id=request_id, result="error", error=str(e)[:500],
+               approved_by=item.get("decided_by", ""), sql_statement=sql_statement)
         return {"status": "error", "request_id": request_id, "error": str(e)}
     finally:
         conn.close()
+    table.update_item(Key={"request_id": request_id}, UpdateExpression="SET #r = :r",
+                      ExpressionAttributeNames={"#r": "result"}, ExpressionAttributeValues={":r": "success"})
+    _audit("sql_executed", request_id=request_id, result="success", kind=check["kind"], target=check["target"],
+           approved_by=item.get("decided_by", ""), approved_at=item.get("decided_at", ""), sql_statement=sql_statement)
     return {"status": "success", "request_id": request_id, "kind": check["kind"], "target": check["target"],
-            "approved_by": item.get("decided_by", "approver"), "message": f"{check['target']} changed as approved."}
+            "approved_by": item.get("decided_by", "unknown"), "message": f"{check['target']} changed as approved."}
 
 
 SYSTEM_PROMPT = """You are the Action Agent for Amazon RDS for SQL Server (database TravelHub).
