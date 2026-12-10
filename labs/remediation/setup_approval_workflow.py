@@ -122,7 +122,6 @@ def create_lambda_function(role_arn, table_name):
     # Lambda code
     lambda_code = """
 import base64
-import hashlib
 import html as htmllib
 import json
 import boto3
@@ -146,10 +145,9 @@ def handler(event, context):
         params = {k: v[0] for k, v in parse_qs(body).items()}
     request_id = params.get('id', '')
     token = params.get('token', '')
-    # A generated approver ID, the same for the same browser, instead of a name or an email:
-    # no personal data is stored, only a hash of the browser's IP address and user agent.
-    http = event.get('requestContext', {}).get('http', {})
-    approver = 'dba-' + hashlib.sha256((http.get('sourceIp', '') + '|' + http.get('userAgent', '')).encode()).hexdigest()[:6]
+    # The approver pastes an approval ID generated on the SRE dashboard (APR-...). It must exist
+    # in the approvals table, be unused and not expired; it is then used up by this decision.
+    approval_id = (params.get('approval_id') or '').strip().upper()
     safe_id = htmllib.escape(request_id, quote=True)
     safe_token = htmllib.escape(token, quote=True)
 
@@ -187,14 +185,13 @@ def handler(event, context):
                 <div style="font-size: 48px; margin-bottom: 16px;">&#9889;</div>
                 <h1 style="color: #1e293b; margin: 0 0 8px; font-size: 24px;">Confirm {action_verb}</h1>
                 <p style="color: #64748b; margin: 0 0 24px; font-size: 16px;">Are you sure you want to {action_verb.lower()} this action?</p>
-                <div style="margin-bottom: 16px;">
-                    <span style="color: #64748b; font-size: 13px;">Request ID: </span>
-                    <span style="color: #1e293b; font-size: 13px; font-family: monospace;">{safe_id}</span>
-                </div>
                 <form method="POST" action="{path}" style="margin: 0;">
                     <input type="hidden" name="id" value="{safe_id}">
                     <input type="hidden" name="token" value="{safe_token}">
-                    <p style="color: #64748b; font-size: 13px; margin: 0 0 16px;">Recorded as approver <span style="font-family: monospace; color: #1e293b;">{approver}</span></p>
+                    <label style="display: block; color: #64748b; font-size: 13px; margin-bottom: 6px;">Approval ID (generate it on the SRE dashboard)</label>
+                    <input type="text" name="approval_id" required placeholder="APR-..." autocomplete="off"
+                           style="width: 100%; box-sizing: border-box; padding: 10px 12px; margin-bottom: 16px; font-family: monospace;
+                                  border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;">
                     <button type="submit" style="background: {color}; color: white; padding: 14px 36px; border: none;
                        border-radius: 8px; font-weight: 600; font-size: 15px; cursor: pointer;
                        box-shadow: 0 2px 8px rgba(0,0,0,0.15);">
@@ -208,32 +205,77 @@ def handler(event, context):
         </body></html>'''
         return {'statusCode': 200, 'headers': {'Content-Type': 'text/html'}, 'body': html}
 
-    # Record the decision with who made it, when and from where. The record is kept as the
+    def refuse(why):
+        print('AUDIT ' + json.dumps({'audit': 'approval_refused', 'request_id': request_id,
+                                     'approval_id': approval_id, 'reason': why}))
+        return {'statusCode': 400, 'headers': {'Content-Type': 'text/html'},
+                'body': "<html><body style='font-family: sans-serif; text-align: center; padding: 48px;'>"
+                        "<h2 style='color: #ef4444;'>Approval ID not accepted</h2>"
+                        "<p style='color: #64748b;'>" + htmllib.escape(why) + " Nothing was approved. "
+                        "Generate an approval ID on the SRE dashboard and try again.</p></body></html>"}
+
+    now = int(datetime.now(timezone.utc).timestamp())
+    if not approval_id.startswith('APR-'):
+        return refuse('That is not an approval ID.')
+    rec = table.get_item(Key={'request_id': approval_id}).get('Item')
+    if not rec or rec.get('kind') != 'approval_id':
+        return refuse('That approval ID does not exist.')
+    if rec.get('status') != 'unused':
+        return refuse('That approval ID was already used.')
+    if int(rec.get('expires_at', 0)) <= now:
+        return refuse('That approval ID has expired.')
+    # Use it up first, so the same approval ID can never approve two requests
+    try:
+        table.update_item(Key={'request_id': approval_id},
+                          UpdateExpression='SET #s = :used, used_for = :r, used_at = :t',
+                          ConditionExpression='#s = :unused',
+                          ExpressionAttributeNames={'#s': 'status'},
+                          ExpressionAttributeValues={':used': 'used', ':unused': 'unused', ':r': request_id,
+                                                     ':t': datetime.now(timezone.utc).isoformat()})
+    except Exception:
+        return refuse('That approval ID was already used.')
+
+    # Record the decision and when, confirmed with the approval ID. The record is kept as the
     # audit trail: expiry is checked here (expires_at) instead of deleting the item.
     decided_at = datetime.now(timezone.utc).isoformat()
     try:
         table.update_item(
             Key={'request_id': request_id},
-            UpdateExpression='SET #s = :status, decided_at = :ts, decided_by = :by',
+            UpdateExpression='SET #s = :status, decided_at = :ts, approval_id = :aid',
             ConditionExpression=('attribute_exists(request_id) AND #s = :pending AND #t = :token '
                                  'AND (attribute_not_exists(expires_at) OR expires_at > :now)'),
             ExpressionAttributeNames={'#s': 'status', '#t': 'token'},
             ExpressionAttributeValues={
                 ':status': status,
                 ':ts': decided_at,
-                ':by': approver,
+                ':aid': approval_id,
                 ':pending': 'pending',
                 ':token': token,
-                ':now': int(datetime.now(timezone.utc).timestamp())
+                ':now': now
             }
         )
         item = table.get_item(Key={'request_id': request_id}).get('Item', {})
         print('AUDIT ' + json.dumps({'audit': 'approval_decision', 'request_id': request_id,
-                                     'decision': status, 'decided_by': approver, 'decided_at': decided_at,
+                                     'decision': status, 'decided_at': decided_at, 'approval_id': approval_id,
                                      'action': item.get('action', ''),
                                      'requested_by': item.get('requested_by', ''),
                                      'sql_statement': item.get('sql_statement', '')}, default=str))
     except Exception as e:
+        # The request was already decided or expired: give the approval ID back
+        table.update_item(Key={'request_id': approval_id},
+                          UpdateExpression='SET #s = :unused REMOVE used_for, used_at',
+                          ExpressionAttributeNames={'#s': 'status'}, ExpressionAttributeValues={':unused': 'unused'})
+        req = table.get_item(Key={'request_id': request_id}).get('Item') or {}
+        if not req:
+            headline, detail = 'Request not found', 'There is no approval request with this ID.'
+        elif req.get('status') != 'pending':
+            headline = 'Already ' + str(req.get('status'))
+            detail = 'This request was already ' + str(req.get('status')) + ' at ' + str(req.get('decided_at', ''))[11:19] + ' UTC.'
+        elif int(req.get('expires_at', 0)) <= now:
+            exp = datetime.fromtimestamp(int(req['expires_at']), timezone.utc).strftime('%H:%M')
+            headline, detail = 'Request expired', 'This request expired at ' + exp + ' UTC, 30 minutes after it was sent. Ask the agent for a new one.'
+        else:
+            headline, detail = 'Not processed', 'This link is not valid for this request.'
         html = '''<html>
         <head><title>DB Operations</title></head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -242,8 +284,8 @@ def handler(event, context):
             <div style="text-align: center; padding: 40px; background: white; border-radius: 16px;
                         box-shadow: 0 4px 24px rgba(0,0,0,0.08); max-width: 480px;">
                 <div style="font-size: 48px; margin-bottom: 16px;">&#9888;</div>
-                <h2 style="color: #f59e0b; margin: 0 0 12px;">Already Processed</h2>
-                <p style="color: #64748b;">This request has already been processed or has expired.</p>
+                <h2 style="color: #f59e0b; margin: 0 0 12px;">''' + htmllib.escape(headline) + '''</h2>
+                <p style="color: #64748b;">''' + htmllib.escape(detail) + '''</p>
             </div>
         </body></html>'''
         return {'statusCode': 200, 'headers': {'Content-Type': 'text/html'}, 'body': html}

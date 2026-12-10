@@ -40,6 +40,8 @@ def approval_requests(limit=25):
     r = _ddb().scan(TableName=APPROVAL_TABLE)
     reqs = []
     for it in r.get("Items", []):
+        if _s(it, "kind") == "approval_id":
+            continue  # approval IDs generated on the dashboard, not requests
         reqs.append({
             "request_id": _s(it, "request_id"),
             "action": _s(it, "action"),
@@ -49,9 +51,9 @@ def approval_requests(limit=25):
             "status": _s(it, "status"),
             "created_at": _s(it, "created_at"),
             "decided_at": _s(it, "decided_at"),
-            "decided_by": _s(it, "decided_by"),
             "requested_by": _s(it, "requested_by"),
             "executed_at": _s(it, "executed_at"),
+            "approval_id": _s(it, "approval_id"),
             "result": _s(it, "result"),
         })
     reqs.sort(key=lambda x: x.get("created_at") or "", reverse=True)
@@ -146,9 +148,27 @@ def audit(limit=50):
             "sql": r.get("sql") or "",
             "reason": r.get("description") or "",
             "decision": r.get("status") or "",
-            "decided_by": r.get("decided_by") or "",
             "decided": _hhmmss(r.get("decided_at")),
+            "approval_id": r.get("approval_id") or "",
             "ran": _hhmmss(r.get("executed_at")),
             "result": r.get("result") or "",
         })
     return out
+
+
+APPROVAL_ID_MINUTES = 60
+
+
+def generate_approval_id():
+    """An approval ID for the approval page: APR- and 16 characters, unused, valid for 60 minutes."""
+    import time, uuid
+    aid = "APR-" + uuid.uuid4().hex[:16].upper()
+    now = datetime.now(timezone.utc)
+    _ddb().put_item(TableName=APPROVAL_TABLE, Item={
+        "request_id": {"S": aid}, "kind": {"S": "approval_id"}, "status": {"S": "unused"},
+        "created_at": {"S": now.isoformat()}, "generated_by": {"S": "SRE dashboard"},
+        "expires_at": {"N": str(int(time.time()) + APPROVAL_ID_MINUTES * 60)},
+    }, ConditionExpression="attribute_not_exists(request_id)")
+    print("AUDIT " + __import__("json").dumps({"audit": "approval_id_generated", "approval_id": aid,
+                                                "generated_at": now.isoformat(), "valid_minutes": APPROVAL_ID_MINUTES}), flush=True)
+    return {"approval_id": aid, "valid_minutes": APPROVAL_ID_MINUTES}

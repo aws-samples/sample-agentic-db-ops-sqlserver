@@ -145,7 +145,7 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
     if not config:
         return {"status": "error", "error": "The approval workflow is not set up yet (Lab 1, Autonomous remediation, Setup Guardrails)."}
     api_url, table, topic_arn = config
-    request_id, token = str(uuid.uuid4())[:8], str(uuid.uuid4())[:16]
+    request_id, token = "REQ-" + uuid.uuid4().hex[:12].upper(), str(uuid.uuid4())[:16]
     risk = "LOW" if check["kind"] == "statistics" else "MEDIUM"
     table.put_item(Item={
         "request_id": request_id, "status": "pending", "action": f"execute_sql ({check['kind']})",
@@ -210,16 +210,16 @@ def execute_sql(request_id: str) -> Dict[str, Any]:
         table.update_item(Key={"request_id": request_id}, UpdateExpression="SET #r = :r",
                           ExpressionAttributeNames={"#r": "result"}, ExpressionAttributeValues={":r": f"error: {e}"[:500]})
         _audit("sql_executed", request_id=request_id, result="error", error=str(e)[:500],
-               approved_by=item.get("decided_by", ""), sql_statement=sql_statement)
+               approval_id=item.get("approval_id", ""), approved_at=item.get("decided_at", ""), sql_statement=sql_statement)
         return {"status": "error", "request_id": request_id, "error": str(e)}
     finally:
         conn.close()
     table.update_item(Key={"request_id": request_id}, UpdateExpression="SET #r = :r",
                       ExpressionAttributeNames={"#r": "result"}, ExpressionAttributeValues={":r": "success"})
     _audit("sql_executed", request_id=request_id, result="success", kind=check["kind"], target=check["target"],
-           approved_by=item.get("decided_by", ""), approved_at=item.get("decided_at", ""), sql_statement=sql_statement)
+           approval_id=item.get("approval_id", ""), approved_at=item.get("decided_at", ""), sql_statement=sql_statement)
     return {"status": "success", "request_id": request_id, "kind": check["kind"], "target": check["target"],
-            "approved_by": item.get("decided_by", "unknown"), "message": f"{check['target']} changed as approved."}
+            "approved_at": item.get("decided_at", ""), "approval_id": item.get("approval_id", ""), "message": f"{check['target']} changed as approved."}
 
 
 SYSTEM_PROMPT = """You are the Action Agent for Amazon RDS for SQL Server (database TravelHub).

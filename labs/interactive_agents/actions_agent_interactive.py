@@ -122,7 +122,7 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
 
     # If external approval is configured, use SNS + DynamoDB
     if api_url and table_name and topic_arn:
-        request_id = str(uuid.uuid4())[:8]
+        request_id = 'REQ-' + uuid.uuid4().hex[:12].upper()
         token = str(uuid.uuid4())[:16]
         ttl = int(_time.time()) + APPROVAL_TIMEOUT_SECONDS
 
