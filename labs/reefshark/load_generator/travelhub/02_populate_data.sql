@@ -370,7 +370,7 @@ BEGIN
         d.Code,
         DATEADD(DAY, (CAST(HASHBYTES('MD5', CONCAT(N'fd', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 365, @anchor),
         CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'fdt', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1440, '00:00') AS TIME),
-        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'fat', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1440, '00:00') AS TIME),
+        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'fdt', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1440 + (60 + (CAST(HASHBYTES('MD5', CONCAT(N'fm', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 840), '00:00') AS TIME),  -- arrival = departure + duration
         60 + (CAST(HASHBYTES('MD5', CONCAT(N'fm', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 840,
         100 + (CAST(HASHBYTES('MD5', CONCAT(N'fp', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1900,
         (CAST(HASHBYTES('MD5', CONCAT(N'fs', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 180

@@ -325,7 +325,7 @@ BEGIN
         r.OCode, r.DCode,
         DATEADD(DAY, (CAST(HASHBYTES('MD5', CONCAT(N'gfd', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 365, '2026-09-01'),
         CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'gfdt', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1440, CAST('00:00:00' AS TIME)) AS TIME),
-        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'gfat', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1440, CAST('00:00:00' AS TIME)) AS TIME),
+        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'gfdt', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1440 + (180 + (CAST(HASHBYTES('MD5', CONCAT(N'gfm', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 720), CAST('00:00:00' AS TIME)) AS TIME),  -- arrival = departure + duration
         180 + (CAST(HASHBYTES('MD5', CONCAT(N'gfm', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 720,
         CAST(100 + (CAST(HASHBYTES('MD5', CONCAT(N'gfp', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1900 AS DECIMAL(10,2)),
         20 + (CAST(HASHBYTES('MD5', CONCAT(N'gfs', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 280,

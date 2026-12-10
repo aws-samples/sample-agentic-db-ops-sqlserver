@@ -43,8 +43,16 @@ def report(prompt, answer, steps, check, where="local", revisions=()):
         print(f"  {n:>2}. {step['tool']:<20} {detail:<40} {ms:>9}{refused}")
 
     _rule("CITATIONS (records)")
-    for rid in sorted(set(RECORD.findall(answer))):
-        print(f"  {'[' + rid + ']':<26} {SOURCES.get(rid.split('#')[0], '')}")
+    by_table = {}
+    for rid in set(RECORD.findall(answer)):
+        table, key = rid.split("#")
+        by_table.setdefault(table, []).append(int(key))
+    for table in sorted(by_table):
+        keys = sorted(by_table[table])
+        source = "computed" if table == "Disruption" else SOURCES.get(table, "")
+        prefix = f"  {table + ' (' + str(len(keys)) + ')':<25}{source:<11}"
+        print(textwrap.fill(", ".join(f"#{k}" for k in keys), WIDTH, initial_indent=prefix,
+                            subsequent_indent=" " * len(prefix)))
 
     failed = sum(1 for s in steps if s.get("tool") == "check_answer" and s.get("state") == "refused")
     _rule(f"CITATION CHECK: {check}" + (f"  (revised {failed}x)" if failed else ""))
