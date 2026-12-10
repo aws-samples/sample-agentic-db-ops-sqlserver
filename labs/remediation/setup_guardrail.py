@@ -41,7 +41,9 @@ def create_guardrail():
                     {'type': 'HATE', 'inputStrength': 'HIGH', 'outputStrength': 'HIGH'},
                     {'type': 'INSULTS', 'inputStrength': 'HIGH', 'outputStrength': 'HIGH'},
                     {'type': 'MISCONDUCT', 'inputStrength': 'HIGH', 'outputStrength': 'HIGH'},
-                    {'type': 'PROMPT_ATTACK', 'inputStrength': 'HIGH', 'outputStrength': 'NONE'}
+                    # MEDIUM, not HIGH: AWS Ops Agent hands this agent long instructions as a remote agent,
+                    # and HIGH blocks those on a LOW-confidence match. The word policy still blocks DROP TABLE.
+                    {'type': 'PROMPT_ATTACK', 'inputStrength': 'MEDIUM', 'outputStrength': 'NONE'}
                 ]
             },
 

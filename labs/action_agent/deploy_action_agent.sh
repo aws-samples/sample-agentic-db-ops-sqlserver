@@ -71,7 +71,7 @@ echo "   $(du -h "$ZIP" | cut -f1)"
 echo "3. Upload"
 KEY="action_agent/$(date -u +%Y%m%dT%H%M%SZ).zip"
 # S3-managed encryption: the bucket's default KMS key is only for CDK's own roles.
-aws s3 cp --only-show-errors --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
+aws s3 cp --no-progress --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
 
 echo "4. Deploy"
 ARTIFACT=$(printf '{"codeConfiguration":{"code":{"s3":{"bucket":"%s","prefix":"%s"}},"runtime":"PYTHON_3_12","entryPoint":["opentelemetry-instrument","main.py"]}}' "$BUCKET" "$KEY")
@@ -94,7 +94,8 @@ if [ "$ID" = "None" ] || [ -z "$ID" ]; then
     --agent-runtime-artifact "$ARTIFACT" --role-arn "$AGENTCORE_ROLE_ARN" \
     --network-configuration "$NETWORK" --protocol-configuration serverProtocol=A2A \
     --environment-variables "$ENVVARS" --query agentRuntimeId --output text)
-  echo "   Created $NAME ($ID)"
+  aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
+    --query "{runtime: agentRuntimeName, id: agentRuntimeId, version: agentRuntimeVersion, status: status, protocol: protocolConfiguration.serverProtocol}" --output table
 else
   # Another deploy may still be running; update only once the runtime is READY again.
   for i in $(seq 1 60); do
@@ -104,7 +105,8 @@ else
   aws bedrock-agentcore-control update-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
     --agent-runtime-artifact "$ARTIFACT" --role-arn "$AGENTCORE_ROLE_ARN" \
     --network-configuration "$NETWORK" --protocol-configuration serverProtocol=A2A \
-    --environment-variables "$ENVVARS" --query agentRuntimeVersion --output text | sed 's/^/   Updated to version /'
+    --environment-variables "$ENVVARS" \
+    --query "{runtime: agentRuntimeArn, version: agentRuntimeVersion, status: status}" --output table
 fi
 
 echo "5. Wait for READY (about 4 minutes)"
@@ -112,13 +114,15 @@ READY=""
 for i in $(seq 1 60); do
   STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
   case "$STATUS" in
-    READY) echo "   $NAME is READY ($((i * 10 - 10))s)"; READY=1; break ;;
+    READY) READY=1; break ;;
     *FAILED*) echo "   $NAME status: $STATUS"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
   esac
-  [ $((i % 3)) -eq 1 ] && echo "   $STATUS ($((i * 10 - 10))s)"
+  echo "   $(date +%H:%M:%S)  $STATUS"
   sleep 10
 done
 [ -n "$READY" ] || { echo "   Timed out waiting for READY (last status: $STATUS)"; exit 1; }
+aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
+  --query "{runtime: agentRuntimeName, version: agentRuntimeVersion, status: status, protocol: protocolConfiguration.serverProtocol, updated: lastUpdatedAt, guardrail: environmentVariables.BEDROCK_GUARDRAIL_ID, approvals: environmentVariables.APPROVAL_TABLE_NAME}" --output table
 
 echo "6. Remote agent in the Agent Space"
 ARN=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query agentRuntimeArn --output text)
@@ -137,6 +141,8 @@ if [ "$SERVICE_ID" = "None" ] || [ -z "$SERVICE_ID" ]; then
 else
   echo "   $NAME already registered ($SERVICE_ID)"
 fi
+aws devops-agent list-services --region "$AWS_REGION" --filter-service-type remoteagentsigv4 \
+  --query "services[?serviceId=='$SERVICE_ID'].{remoteAgent: name, serviceId: serviceId, endpoint: additionalServiceDetails.remoteagentsigv4.endpoint}" --output table
 ASSOC=$(aws devops-agent list-associations --region "$AWS_REGION" --agent-space-id "$SPACE_ID" --filter-service-types remoteagentsigv4 \
   --query "associations[?serviceId=='$SERVICE_ID'].associationId | [0]" --output text)
 if [ "$ASSOC" = "None" ] || [ -z "$ASSOC" ]; then
@@ -146,3 +152,5 @@ if [ "$ASSOC" = "None" ] || [ -z "$ASSOC" ]; then
 else
   echo "   Already associated with sql-server-dbops"
 fi
+aws devops-agent list-associations --region "$AWS_REGION" --agent-space-id "$SPACE_ID" \
+  --query "associations[].{serviceId: serviceId, status: status}" --output table

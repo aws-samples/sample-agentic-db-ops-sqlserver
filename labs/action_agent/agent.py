@@ -61,6 +61,16 @@ def _normalize(sql: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_GO = re.compile(r"^\s*GO\s*;?\s*$", re.I | re.M)
+_LOCK_TIMEOUT = re.compile(r"^\s*SET\s+LOCK_TIMEOUT\s+\d+\s*;?\s*", re.I)
+
+
+def clean_sql(sql: str) -> str:
+    """The statement to run, as AWS Ops Agent often writes it: drop GO separator lines and a
+    leading SET LOCK_TIMEOUT, which are client-tool batch syntax, not part of the change."""
+    return _LOCK_TIMEOUT.sub("", _GO.sub("", sql)).strip()
+
+
 def check_sql(sql: str) -> Dict[str, Any]:
     """{'ok': True, 'kind', 'target'} for allowed SQL, else {'ok': False, 'error'}."""
     stmt = _normalize(sql)
@@ -120,12 +130,13 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
             UPDATE STATISTICS statement, complete and ready to run
         reason: The root cause this change fixes, for the approver and the audit trail
     """
+    sql_statement = clean_sql(sql_statement)
     check = check_sql(sql_statement)
     if not check["ok"]:
         return {"status": "rejected", "error": check["error"]}
     config = _approvals()
     if not config:
-        return {"status": "error", "error": "The approval workflow is not set up yet (Lab 1, Set up safety infrastructure)."}
+        return {"status": "error", "error": "The approval workflow is not set up yet (Lab 1, Autonomous remediation, Setup Guardrails)."}
     api_url, table, topic_arn = config
     request_id, token = str(uuid.uuid4())[:8], str(uuid.uuid4())[:16]
     risk = "LOW" if check["kind"] == "statistics" else "MEDIUM"
