@@ -95,12 +95,16 @@ else
     --environment-variables "$ENVVARS" --query agentRuntimeVersion --output text | sed 's/^/   Updated to version /'
 fi
 
+# AgentCore now starts the new version in your VPC, which takes about 4 minutes.
+# ask_kai.py waits for READY on its own, so you can ask Kai right away.
+echo "5. Wait for READY (about 4 minutes)"
 for i in $(seq 1 60); do
   STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
   case "$STATUS" in
-    READY) echo "   $NAME is READY"; exit 0 ;;
+    READY) echo "   $NAME is READY ($((i * 10 - 10))s)"; exit 0 ;;
     *FAILED*) echo "   $NAME status: $STATUS"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
   esac
+  [ $((i % 3)) -eq 1 ] && echo "   $STATUS ($((i * 10 - 10))s)"
   sleep 10
 done
 echo "   Timed out waiting for READY (last status: $STATUS)"; exit 1

@@ -9,6 +9,7 @@ Usage:  python3 agentcore/ask_kai.py "Beach trip in Santorni for my family in Ju
 import json
 import os
 import sys
+import time
 import uuid
 
 import boto3
@@ -23,7 +24,14 @@ NAME = os.getenv("KAI_RUNTIME_NAME", "agent_kai")
 
 def invoke(prompt):
     control = boto3.client("bedrock-agentcore-control", region_name=REGION)
-    runtime = next((r for r in control.list_agent_runtimes()["agentRuntimes"] if r["agentRuntimeName"] == NAME), None)
+    runtime = None
+    for waited in range(0, 361, 15):
+        runtime = next((r for r in control.list_agent_runtimes()["agentRuntimes"] if r["agentRuntimeName"] == NAME), None)
+        if not runtime or runtime["status"] not in ("CREATING", "UPDATING"):
+            break
+        # A deploy is still rolling out the new version (a few minutes); ask once it is READY.
+        print(f"  {NAME} is {runtime['status']} ({waited}s); waiting for READY...", file=sys.stderr)
+        time.sleep(15)
     if not runtime or runtime["status"] != "READY":
         state = runtime["status"] if runtime else "not deployed"
         sys.exit(f"{NAME} is {state}. Run: bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh")

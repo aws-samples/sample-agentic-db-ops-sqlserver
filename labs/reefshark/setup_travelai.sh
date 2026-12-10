@@ -110,6 +110,14 @@ fi
 (cd "$HYBRID_DIR" && $PY build_graph.py) || echo "   Graph build failed; participants build it in 1.3."
 
 echo "9. Agent Kai on AgentCore Runtime"
+# Kai's traces need CloudWatch Transaction Search, set once per account. Without it the
+# AgentCore console shows "Observability has not been enabled". Same two commands as
+# Lab 2's Enable X-Ray observability step; both are safe to repeat.
+aws logs put-resource-policy --region "$AWS_REGION" --policy-name XRaySpansLogGroupPolicy \
+  --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"xray.amazonaws.com"},"Action":["logs:PutLogEvents","logs:CreateLogStream"],"Resource":"*"}]}' \
+  >/dev/null && aws xray update-trace-segment-destination --region "$AWS_REGION" --destination CloudWatchLogs >/dev/null \
+  && echo "   Transaction Search enabled (X-Ray -> CloudWatch Logs)" \
+  || echo "   Transaction Search not enabled; Lab 2 Deploy agents enables it."
 chmod 755 "$HYBRID_DIR/agentcore/deploy_kai.sh"
 if id participant >/dev/null 2>&1; then
   sudo -u participant -H bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
