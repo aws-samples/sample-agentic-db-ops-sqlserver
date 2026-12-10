@@ -94,4 +94,15 @@ python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/08_app_
 echo "Creating Cars data and search procedure (09_cars.sql)..."
 python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/09_cars.sql
 
+# The Action Agent (Lab 1) on AgentCore Runtime, registered as a remote agent in the
+# sql-server-dbops Agent Space so AWS Ops Agent can hand it fixes (Lab 2).
+echo "Deploying the Action Agent (dbops_action_agent) and registering it with the Agent Space..."
+ACTION_AGENT_DEPLOY="$SCRIPT_DIR/../action_agent/deploy_action_agent.sh"
+chmod 755 "$ACTION_AGENT_DEPLOY"
+if id participant >/dev/null 2>&1; then
+  sudo -u participant -H bash "$ACTION_AGENT_DEPLOY" || echo "   Action Agent deploy failed; rerun labs/action_agent/deploy_action_agent.sh."
+else
+  bash "$ACTION_AGENT_DEPLOY" || echo "   Action Agent deploy failed; rerun labs/action_agent/deploy_action_agent.sh."
+fi
+
 echo "TravelHub setup complete. Start load from the Atlas console."

@@ -1,0 +1,219 @@
+"""Action Agent on AgentCore Runtime, the remote agent AWS Ops Agent calls (Lab 2).
+
+The workshop deploys this agent at boot as the AgentCore runtime "dbops_action_agent" and
+registers it in the sql-server-dbops Agent Space as a remote agent (A2A, IAM SigV4).
+
+Ops Agent investigates and writes the fix. When you ask it to apply the fix, it sends the SQL
+here. Changing the database takes two calls, because Ops Agent closes a remote-agent call after
+one minute without data and nobody approves an email that fast:
+
+  1. request_sql_approval  checks the SQL, stores it with a new approval request and emails you
+                           the approve and reject links. It returns at once: "approval pending".
+  2. execute_sql           runs the stored SQL of an approved request, exactly as approved.
+
+execute_sql is written below but not in TOOLS: in Lab 1 you add it and push the change with
+  bash /workshop/labs/action_agent/deploy_action_agent.sh
+"""
+import json
+import os
+import re
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict
+
+import boto3
+from strands import Agent, tool
+
+# The Lab 1 Action Agent: its model (with the guardrail when BEDROCK_GUARDRAIL_ID is set),
+# database connection and read-only tools.
+from actions_agent_interactive import (
+    AWS_REGION,
+    check_index_fragmentation,
+    check_stale_statistics,
+    classify_action_risk,
+    get_alarm_history,
+    get_alarm_status,
+    get_db_connection,
+    model,
+)
+
+APPROVAL_TIMEOUT_SECONDS = int(os.getenv("APPROVAL_TIMEOUT_SECONDS", "1800"))
+
+# ----------------------------------------------------------------------------------------------
+# Which SQL may run
+# ----------------------------------------------------------------------------------------------
+_PROC = re.compile(r"^CREATE\s+OR\s+ALTER\s+PROC(?:EDURE)?\s+((?:\[?\w+\]?\.)?\[?\w+\]?)", re.I)
+_INDEX = re.compile(r"^CREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+)?INDEX\s+\[?\w+\]?\s+ON\s+", re.I)
+_STATS = re.compile(r"^UPDATE\s+STATISTICS\s+((?:\[?\w+\]?\.)?\[?\w+\]?)", re.I)
+# Never allowed, not even inside a procedure body
+_FORBIDDEN = [
+    (kw, re.compile(r"(?<![A-Z0-9_@#$])" + kw.replace(" ", r"\s+") + r"(?![A-Z0-9_@#$])"))
+    for kw in ["DROP", "TRUNCATE", "GRANT", "REVOKE", "DENY", "ALTER LOGIN", "CREATE LOGIN",
+               "ALTER DATABASE", "XP_CMDSHELL", "SP_CONFIGURE", "SHUTDOWN", "RECONFIGURE",
+               "OPENROWSET", "OPENDATASOURCE"]
+]
+
+
+def _normalize(sql: str) -> str:
+    text = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
+    text = re.sub(r"--[^\n]*", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def check_sql(sql: str) -> Dict[str, Any]:
+    """{'ok': True, 'kind', 'target'} for allowed SQL, else {'ok': False, 'error'}."""
+    stmt = _normalize(sql)
+    upper = stmt.upper()
+    for keyword, pattern in _FORBIDDEN:
+        if pattern.search(upper):
+            return {"ok": False, "error": f"{keyword} is never allowed."}
+    m = _PROC.match(stmt)
+    if m:
+        # A procedure body may contain DML: creating the procedure does not run it.
+        target = m.group(1).replace("[", "").replace("]", "")
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("SELECT OBJECT_ID(%s, 'P')", (target,))
+            exists = cur.fetchone()[0] is not None
+            conn.close()
+        except Exception as e:
+            return {"ok": False, "error": f"Could not check the procedure: {e}"}
+        if not exists:
+            return {"ok": False, "error": f"{target} does not exist. Only existing procedures can be replaced."}
+        return {"ok": True, "kind": "procedure", "target": target}
+    single = stmt.rstrip(";")
+    if ";" in single:
+        return {"ok": False, "error": "Send one statement at a time."}
+    if _INDEX.match(single):
+        return {"ok": True, "kind": "index", "target": single.split(" ON ", 1)[1].split("(")[0].strip()}
+    m = _STATS.match(single)
+    if m:
+        return {"ok": True, "kind": "statistics", "target": m.group(1)}
+    return {"ok": False, "error": "Only CREATE OR ALTER PROCEDURE, CREATE INDEX and UPDATE STATISTICS are allowed."}
+
+
+def _approvals():
+    api_url = os.getenv("APPROVAL_API_URL", "")
+    table_name = os.getenv("APPROVAL_TABLE_NAME", "")
+    topic_arn = os.getenv("APPROVAL_SNS_TOPIC_ARN", "")
+    if not (api_url and table_name and topic_arn):
+        return None
+    table = boto3.resource("dynamodb", region_name=AWS_REGION).Table(table_name)
+    return api_url, table, topic_arn
+
+
+# ----------------------------------------------------------------------------------------------
+# Tools
+# ----------------------------------------------------------------------------------------------
+@tool
+def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
+    """Ask a person to approve one SQL change before it runs. Use this for every change.
+
+    Checks the statement, stores it with a new approval request and emails the approve and
+    reject links. Returns at once with the request ID and status "pending". Tell the user to
+    approve the email, then call execute_sql with the request ID when they say they approved it.
+
+    Args:
+        sql_statement: One CREATE OR ALTER PROCEDURE (of an existing procedure), CREATE INDEX or
+            UPDATE STATISTICS statement, complete and ready to run
+        reason: The root cause this change fixes, for the approver and the audit trail
+    """
+    check = check_sql(sql_statement)
+    if not check["ok"]:
+        return {"status": "rejected", "error": check["error"]}
+    config = _approvals()
+    if not config:
+        return {"status": "error", "error": "The approval workflow is not set up yet (Lab 1, Set up safety infrastructure)."}
+    api_url, table, topic_arn = config
+    request_id, token = str(uuid.uuid4())[:8], str(uuid.uuid4())[:16]
+    risk = "LOW" if check["kind"] == "statistics" else "MEDIUM"
+    table.put_item(Item={
+        "request_id": request_id, "status": "pending", "action": f"execute_sql ({check['kind']})",
+        "risk_level": risk, "description": reason, "sql_statement": sql_statement, "token": token,
+        "requested_by": "AWS Ops Agent via dbops_action_agent",
+        "created_at": datetime.now(timezone.utc).isoformat(), "ttl": int(time.time()) + APPROVAL_TIMEOUT_SECONDS,
+    })
+    boto3.client("sns", region_name=AWS_REGION).publish(
+        TopicArn=topic_arn,
+        Subject=f"[{risk}] Approve: {check['kind']} change on {check['target']}"[:100],
+        Message=(
+            "Database change requested by AWS Ops Agent through the Action Agent\n\n"
+            f"Request ID:  {request_id}\nRisk level:  {risk}\nTarget:      {check['target']}\n\n"
+            f"Reason:\n{reason}\n\nSQL:\n{sql_statement}\n\n"
+            f"APPROVE this change:\n{api_url}/approve?id={request_id}&token={token}\n\n"
+            f"REJECT this change:\n{api_url}/reject?id={request_id}&token={token}\n\n"
+            f"The request expires in {APPROVAL_TIMEOUT_SECONDS // 60} minutes."
+        ),
+    )
+    return {"status": "pending", "request_id": request_id, "risk_level": risk, "target": check["target"],
+            "message": f"Approval email sent. After you approve it, ask me to run request {request_id}."}
+
+
+@tool
+def execute_sql(request_id: str) -> Dict[str, Any]:
+    """Run the SQL of an approved request. It runs exactly the statement that was approved.
+
+    Args:
+        request_id: The ID request_sql_approval returned
+    """
+    config = _approvals()
+    if not config:
+        return {"status": "error", "error": "The approval workflow is not set up yet."}
+    _, table, _ = config
+    item = table.get_item(Key={"request_id": request_id}).get("Item")
+    if not item:
+        return {"status": "error", "error": f"No approval request {request_id}."}
+    if item.get("status") != "approved":
+        return {"status": item.get("status", "pending"), "error": f"Request {request_id} is {item.get('status')}, not approved. Nothing ran."}
+    if item.get("executed_at"):
+        return {"status": "error", "error": f"Request {request_id} already ran at {item['executed_at']}."}
+    sql_statement = item["sql_statement"]
+    check = check_sql(sql_statement)
+    if not check["ok"]:
+        return {"status": "rejected", "error": check["error"]}
+    # Mark it first, so the same approval can never run twice
+    table.update_item(Key={"request_id": request_id}, UpdateExpression="SET executed_at = :t",
+                      ConditionExpression="attribute_not_exists(executed_at)",
+                      ExpressionAttributeValues={":t": datetime.now(timezone.utc).isoformat()})
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql_statement)
+        if check["kind"] == "procedure":
+            cur.execute("EXEC sp_recompile %s", (check["target"],))
+        conn.commit()
+    except Exception as e:
+        return {"status": "error", "request_id": request_id, "error": str(e)}
+    finally:
+        conn.close()
+    return {"status": "success", "request_id": request_id, "kind": check["kind"], "target": check["target"],
+            "approved_by": item.get("decided_by", "approver"), "message": f"{check['target']} changed as approved."}
+
+
+SYSTEM_PROMPT = """You are the Action Agent for Amazon RDS for SQL Server (database TravelHub).
+AWS Ops Agent sends you fixes it found during an investigation. You change the database only
+through an approval:
+1. For each change, call request_sql_approval with the complete SQL statement and the root cause.
+   Reply with the request ID and tell the user to approve the email. Do not wait for it.
+2. When the user says they approved a request, call execute_sql with its request ID and report
+   the result. If execute_sql is not one of your tools, say that this agent cannot run changes yet.
+Never rewrite a statement after it was sent for approval. For questions, use your read-only tools.
+Answer briefly."""
+
+# Lab 1: add execute_sql to the end of this list, then run deploy_action_agent.sh
+TOOLS = [classify_action_risk, check_stale_statistics, check_index_fragmentation, get_alarm_status,
+         get_alarm_history, request_sql_approval]
+
+agent = Agent(
+    name="dbops_action_agent",
+    description=("Applies approved fixes to the TravelHub database on Amazon RDS for SQL Server: a corrected "
+                 "stored procedure, a new index or a statistics update, each only after a person approves it by email."),
+    model=model, system_prompt=SYSTEM_PROMPT, tools=TOOLS, callback_handler=None,
+)
+
+
+if __name__ == "__main__":
+    import sys
+    print(agent(" ".join(sys.argv[1:]) or "Who are you and what tools do you have?"))
