@@ -1,8 +1,9 @@
 """Agent Kai for the Atlas "Meet Your Travel Planner" chat.
 
-The chat talks to the Agent Kai you deploy to Amazon Bedrock AgentCore Runtime in
-Lab 3 (page 4.1 Deploy Agent Kai). Nothing here needs editing: the backend finds the runtime by name.
-Until Kai is deployed, the chat says how to deploy it.
+The chat talks to Agent Kai on Amazon Bedrock AgentCore Runtime (agent_kai), deployed when the
+environment starts and refreshed in
+Lab 3 (page 4.1 Agent Kai). Nothing here needs editing: the backend finds the runtime by name.
+Until Kai is ready, the chat says how to deploy it.
 
 Kai can take longer than CloudFront waits for one request, so each message runs as a
 background job: POST /app/api/chat returns a job ID and the page polls
@@ -23,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 import boto3
 
 REGION = os.getenv("AWS_REGION", "us-west-2")
-RUNTIME_NAME = os.getenv("KAI_RUNTIME_NAME", "agentKai")
+RUNTIME_NAME = os.getenv("KAI_RUNTIME_NAME", "agent_kai")
 
 _clients = {}
 
@@ -39,8 +40,9 @@ _jobs = {}
 _lock = threading.Lock()
 _cache = {"arn": None, "checked": 0.0}
 
-NOT_DEPLOYED = ("Agent Kai isn't deployed yet. Deploy it in **Lab 3, page 4.1 Deploy Agent Kai**, "
-                "then ask me again here.")
+NOT_DEPLOYED = ("Agent Kai isn't ready yet. Your environment deploys it as `agent_kai` when it starts. "
+                "If Kai still doesn't answer, run `bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh` "
+                "in Code Editor (**Lab 3, page 4.1 Agent Kai**), then ask me again.")
 GREETING = ("Hi, I'm **Agent Kai**, the Atlas Adventures travel planner. Tell me your whole trip in one "
             "message: where or what kind of place, when, who is travelling, where you fly from, and "
             "anything you need, such as a rental car. Every fact in my answer cites the record it came from.")
@@ -57,7 +59,7 @@ def runtime_arn():
         while True:
             page = _client("bedrock-agentcore-control").list_agent_runtimes(**({"nextToken": token} if token else {}))
             for rt in page.get("agentRuntimes", []):
-                if rt.get("agentRuntimeName", "").startswith(RUNTIME_NAME) and rt.get("status") == "READY":
+                if rt.get("agentRuntimeName", "") == RUNTIME_NAME and rt.get("status") == "READY":
                     _cache["arn"] = rt["agentRuntimeArn"]
                     return _cache["arn"]
             token = page.get("nextToken")

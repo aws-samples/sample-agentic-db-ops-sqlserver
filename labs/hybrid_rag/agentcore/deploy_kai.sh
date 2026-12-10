@@ -1,0 +1,106 @@
+#!/bin/bash
+# Deploy Agent Kai to Amazon Bedrock AgentCore Runtime as "agent_kai", or refresh it.
+#
+# The workshop runs this once when your environment starts, so Kai is already deployed.
+# Run it again after you change Kai's code (agent_kai.py, its tools, or main.py):
+#
+#   bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh
+#
+# What it does:
+#   1. Installs Kai's Python dependencies for the runtime (Python 3.12, arm64), once.
+#      They are cached and reinstalled only when pyproject.toml changes.
+#   2. Packages Kai's code with them as a .zip (direct code deployment, no container).
+#   3. Uploads the .zip to the account's CDK staging bucket.
+#   4. Creates the runtime "agent_kai", or updates it with the new code, then waits
+#      until it is READY. The DEFAULT endpoint always serves the latest version.
+set -euo pipefail
+
+NAME="${KAI_RUNTIME_NAME:-agent_kai}"
+AGENTCORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="$(cd "$AGENTCORE_DIR/.." && pwd)"
+
+# Settings come from the environment; /etc/environment has them when run at boot.
+for v in AWS_REGION AGENTCORE_ROLE_ARN SUBNET1 SUBNET2 SECURITY_GROUP_ID DB_SECRET_ID NEPTUNE_ENDPOINT; do
+  if [ -z "${!v:-}" ] && [ -f /etc/environment ]; then
+    val=$(grep -E "^(export )?$v=" /etc/environment | tail -1 | sed -E "s/^(export )?$v=//; s/^['\"]//; s/['\"]$//")
+    [ -n "$val" ] && export "$v=$val"
+  fi
+  [ -n "${!v:-}" ] || { echo "Missing $v"; exit 1; }
+done
+MODEL_ID="${KAI_MODEL_ID:-us.anthropic.claude-opus-5}"
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+BUCKET="${KAI_CODE_BUCKET:-cdk-hnb659fds-assets-$ACCOUNT-$AWS_REGION}"
+BUILD="${KAI_BUILD_DIR:-$HOME/.agent_kai_build}"
+PY=$(command -v python3.11 || command -v python3)
+mkdir -p "$BUILD"
+
+echo "1. Dependencies"
+DEPS_KEY=$(sha256sum "$AGENTCORE_DIR/pyproject.toml" | cut -c1-16)
+if [ ! -f "$BUILD/deps/.built-$DEPS_KEY" ]; then
+  rm -rf "$BUILD/deps"
+  mapfile -t DEPS < <("$PY" -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]))' "$AGENTCORE_DIR/pyproject.toml")
+  "$PY" -m pip install --quiet --disable-pip-version-check --target "$BUILD/deps" --platform manylinux2014_aarch64 \
+    --implementation cp --python-version 3.12 --only-binary=:all: "${DEPS[@]}"
+  touch "$BUILD/deps/.built-$DEPS_KEY"
+else
+  echo "   Cached."
+fi
+
+echo "2. Package"
+STAGE="$BUILD/stage"; ZIP="$BUILD/agent_kai.zip"
+rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
+cp -r "$BUILD/deps/." "$STAGE/"
+cp "$SRC"/common.py "$SRC"/graph_search.py "$SRC"/rank.py "$SRC"/agent_kai.py "$STAGE/"
+cp -r "$SRC/ops" "$SRC/queries" "$STAGE/"
+cp "$AGENTCORE_DIR/main.py" "$STAGE/main.py"
+find "$STAGE" -name "__pycache__" -prune -exec rm -rf {} +
+"$PY" - "$STAGE" "$ZIP" <<'PY'
+import os, sys, zipfile
+stage, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for root, _, files in os.walk(stage):
+        for f in files:
+            p = os.path.join(root, f)
+            z.write(p, os.path.relpath(p, stage))
+PY
+echo "   $(du -h "$ZIP" | cut -f1)"
+
+echo "3. Upload"
+KEY="agent_kai/$(date -u +%Y%m%dT%H%M%SZ).zip"
+# S3-managed encryption: the bucket's default KMS key is only for CDK's own roles.
+aws s3 cp --only-show-errors --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
+
+echo "4. Deploy"
+ARTIFACT=$(printf '{"codeConfiguration":{"code":{"s3":{"bucket":"%s","prefix":"%s"}},"runtime":"PYTHON_3_12","entryPoint":["opentelemetry-instrument","main.py"]}}' "$BUCKET" "$KEY")
+NETWORK=$(printf '{"networkMode":"VPC","networkModeConfig":{"subnets":["%s","%s"],"securityGroups":["%s"]}}' "$SUBNET1" "$SUBNET2" "$SECURITY_GROUP_ID")
+ENVVARS=$(printf '{"AWS_REGION":"%s","DB_SECRET_ID":"%s","NEPTUNE_ENDPOINT":"%s","BEDROCK_MODEL_ID":"%s","AGENT_OBSERVABILITY_ENABLED":"true"}' "$AWS_REGION" "$DB_SECRET_ID" "$NEPTUNE_ENDPOINT" "$MODEL_ID")
+ID=$(aws bedrock-agentcore-control list-agent-runtimes --region "$AWS_REGION" \
+  --query "agentRuntimes[?agentRuntimeName=='$NAME'].agentRuntimeId | [0]" --output text)
+if [ "$ID" = "None" ] || [ -z "$ID" ]; then
+  ID=$(aws bedrock-agentcore-control create-agent-runtime --region "$AWS_REGION" --agent-runtime-name "$NAME" \
+    --description "Agent Kai, the Atlas Adventures travel planner (Lab 3)" \
+    --agent-runtime-artifact "$ARTIFACT" --role-arn "$AGENTCORE_ROLE_ARN" \
+    --network-configuration "$NETWORK" --protocol-configuration serverProtocol=HTTP \
+    --environment-variables "$ENVVARS" --query agentRuntimeId --output text)
+  echo "   Created $NAME ($ID)"
+else
+  # Another deploy may still be running; update only once the runtime is READY again.
+  for i in $(seq 1 60); do
+    STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
+    case "$STATUS" in CREATING|UPDATING) echo "   $NAME is $STATUS; waiting..."; sleep 10 ;; *) break ;; esac
+  done
+  aws bedrock-agentcore-control update-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
+    --agent-runtime-artifact "$ARTIFACT" --role-arn "$AGENTCORE_ROLE_ARN" \
+    --network-configuration "$NETWORK" --protocol-configuration serverProtocol=HTTP \
+    --environment-variables "$ENVVARS" --query agentRuntimeVersion --output text | sed 's/^/   Updated to version /'
+fi
+
+for i in $(seq 1 60); do
+  STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
+  case "$STATUS" in
+    READY) echo "   $NAME is READY"; exit 0 ;;
+    *FAILED*) echo "   $NAME status: $STATUS"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
+  esac
+  sleep 10
+done
+echo "   Timed out waiting for READY (last status: $STATUS)"; exit 1

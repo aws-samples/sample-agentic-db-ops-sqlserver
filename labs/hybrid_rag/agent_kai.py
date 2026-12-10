@@ -71,8 +71,15 @@ def _emit(step):
         ON_STEP(dict(step))
 
 
+# KAI_VERBOSE=1 prints each tool call as it happens (the runtime logs show them too).
+VERBOSE = os.getenv("KAI_VERBOSE") == "1"
+# Why each draft of the last answer failed the citation check, for the report.
+REVISIONS = []
+
+
 def _note(name, **args):
-    print(f"  -> {name}({', '.join(f'{k}={v!r}' for k, v in args.items())})", flush=True)
+    if VERBOSE:
+        print(f"  -> {name}({', '.join(f'{k}={v!r}' for k, v in args.items())})", flush=True)
 
 
 def _fetch(source):
@@ -199,8 +206,13 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
    new arrival, each booking that misses its connection with its hotel night and tour at risk,
    the earliest rebooking with seats for it, and any knock-on rotation. Cite computed values
    such as the new arrival or a buffer with [Disruption#<flight_id>].
+Answer only what the traveler asked.
 For trip requests, answer in at most 170 words: your top two destinations with reasons
-(including how the traveler gets there and gets around, when they asked), then one caveat.
+(including how the traveler gets there and gets around, when they asked). Add one caveat only
+when the data cannot support part of the request.
+For a question about one detail, such as an amenity, a hotel or a price, answer it in at most
+100 words with its records. Suggest alternatives only when the answer is no. Add no caveat
+about other topics.
 For a delay, answer in at most 250 words, one line per affected booking."""
 
 agent = Agent(
@@ -284,13 +296,16 @@ def _checked(reply):
 def answer(request, asked=None):
     """Answer a request. asked is what the traveler wrote, when request adds context to it."""
     TRACE.clear()
+    REVISIONS.clear()
     ASKED_NUMBERS.update(re.findall(r"\d+(?:\.\d+)?", asked if asked is not None else request))
     reply = str(agent(request)).strip()
     problems = _checked(reply)
     for _ in range(2):  # up to two revisions
         if not problems:
             break
-        print("  Citation check failed; asking Kai to revise:\n    " + "\n    ".join(problems), flush=True)
+        REVISIONS.append(list(problems))
+        if VERBOSE:
+            print("  Citation check failed; asking Kai to revise:\n    " + "\n    ".join(problems), flush=True)
         reply = str(agent("Your answer failed the citation check:\n- " + "\n- ".join(problems) +
                           "\nRewrite it using only facts from your tool results, each cited. "
                           "Copy numbers exactly from the records; do not add any that are not there.")).strip()
@@ -300,10 +315,18 @@ def answer(request, asked=None):
 
 
 if __name__ == "__main__":
+    import kai_report
+    ON_STEP = kai_report.progress
+    where = "local, no graph" if NO_GRAPH else "local"
+
+    def run(request):
+        reply, status = answer(request)
+        kai_report.clear_progress()
+        kai_report.report(request, reply, TRACE, status, where, REVISIONS)
+
     words = [a for a in sys.argv[1:] if a != "--no-graph"]
     if words:
-        reply, status = answer(" ".join(words))
-        print(f"\n{reply}\n\nCitation check: {status}")
+        run(" ".join(words))
         sys.exit(0)
     print(f"Agent Kai - Atlas Adventures travel planner{' (no graph)' if NO_GRAPH else ''}. Type 'exit' to quit.\n")
     while True:
@@ -314,5 +337,5 @@ if __name__ == "__main__":
         if request.lower() in ("exit", "quit"):
             break
         if request:
-            reply, status = answer(request)
-            print(f"\nKai: {reply}\n\nCitation check: {status}\n")
+            run(request)
+            print()

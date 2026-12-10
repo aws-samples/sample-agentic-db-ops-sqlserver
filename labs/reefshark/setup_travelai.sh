@@ -9,6 +9,8 @@
 #   5. Embed every destination and document chunk, then create the vector index.
 #   6. Create usp_HybridSearch for the Atlas Agentic Search page.
 #   7. Create the Lab 3 retrievers (fuzzy, full-text, vector).
+#   8. Build the travel knowledge graph in Neptune (participants rebuild it in 1.3).
+#   9. Deploy Agent Kai to AgentCore Runtime as agent_kai (agentcore/deploy_kai.sh).
 # Log: /var/log/travelai-setup.log
 
 set -u
@@ -90,5 +92,25 @@ run_sql "$TRAVELAI/07_create_hybrid_search.sql"
 
 echo "7. Lab 3 retrievers"
 run_sql "$HYBRID_DIR/sql/retrievers.sql"
+
+echo "8. Travel knowledge graph"
+# The graph reads TravelHub flights and cars, which setup_travelhub.sh loads in parallel.
+for i in $(seq 1 90); do
+  [ "$(query "SELECT CASE WHEN OBJECT_ID('TravelHub.dbo.Cars') IS NOT NULL AND EXISTS (SELECT 1 FROM TravelHub.dbo.Cars) AND EXISTS (SELECT 1 FROM TravelHub.dbo.Flights WHERE OriginCity = N'London') THEN 1 ELSE 0 END")" = "1" ] && break
+  echo "   Waiting for TravelHub flights and cars ($i)..."; sleep 20
+done
+if [ -z "${NEPTUNE_ENDPOINT:-}" ]; then
+  NEPTUNE_ENDPOINT=$(grep -E '^(export )?NEPTUNE_ENDPOINT=' /etc/environment | tail -1 | sed -E 's/^(export )?NEPTUNE_ENDPOINT=//')
+  export NEPTUNE_ENDPOINT
+fi
+(cd "$HYBRID_DIR" && $PY build_graph.py) || echo "   Graph build failed; participants build it in 1.3."
+
+echo "9. Agent Kai on AgentCore Runtime"
+chmod 755 "$HYBRID_DIR/agentcore/deploy_kai.sh"
+if id participant >/dev/null 2>&1; then
+  sudo -u participant -H bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+else
+  bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+fi
 
 echo "TravelAI setup complete."
