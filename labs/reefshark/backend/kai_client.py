@@ -1,7 +1,7 @@
 """Agent Kai for the Atlas "Meet Your Travel Planner" chat.
 
 The chat talks to the Agent Kai you deploy to Amazon Bedrock AgentCore Runtime in
-Lab 3 (page 5.2). Nothing here needs editing: the backend finds the runtime by name.
+Lab 3 (page 4.1 Deploy Agent Kai). Nothing here needs editing: the backend finds the runtime by name.
 Until Kai is deployed, the chat says how to deploy it.
 
 Kai can take longer than CloudFront waits for one request, so each message runs as a
@@ -39,7 +39,7 @@ _jobs = {}
 _lock = threading.Lock()
 _cache = {"arn": None, "checked": 0.0}
 
-NOT_DEPLOYED = ("Agent Kai isn't deployed yet. Deploy it in **Lab 3, page 5.2 Agent Kai with the graph**, "
+NOT_DEPLOYED = ("Agent Kai isn't deployed yet. Deploy it in **Lab 3, page 4.1 Deploy Agent Kai**, "
                 "then ask me again here.")
 GREETING = ("Hi, I'm **Agent Kai**, the Atlas Adventures travel planner. Tell me your whole trip in one "
             "message: where or what kind of place, when, who is travelling, where you fly from, and "

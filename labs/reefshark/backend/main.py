@@ -369,7 +369,7 @@ def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
 # same Code Editor token as the console controls (AtlasAdventuresURL carries it as ?tkn=).
 @app.post("/app/api/chat", dependencies=[Depends(require_console_token)])
 def chat(msg: ChatMessage):
-    """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (deployed in Lab 3, page 5.2).
+    """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (deployed in Lab 3, page 4.1 Deploy Agent Kai).
     Returns the greeting at once, or a job ID that the page polls."""
     import kai_client
     return kai_client.chat(msg.message, msg.conversation_id, [t.model_dump() for t in msg.history], msg.new)
