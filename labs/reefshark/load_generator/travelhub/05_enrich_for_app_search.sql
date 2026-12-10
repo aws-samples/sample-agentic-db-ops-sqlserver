@@ -321,22 +321,23 @@ BEGIN
          DurationMinutes, Price, SeatsAvailable, Aircraft, OriginCity, DestCity)
     SELECT
         a.Name,
-        a.IATA + RIGHT('0000' + CAST(ABS(CHECKSUM(NEWID())) % 9000 + 1000 AS NVARCHAR(4)), 4),
+        a.IATA + RIGHT('0000' + CAST((CAST(HASHBYTES('MD5', CONCAT(N'gfn', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 9000 + 1000 AS NVARCHAR(4)), 4),
         r.OCode, r.DCode,
-        DATEADD(DAY, ABS(CHECKSUM(NEWID())) % 365, '2026-09-01'),
-        CAST(DATEADD(MINUTE, ABS(CHECKSUM(NEWID())) % 1440, CAST('00:00:00' AS TIME)) AS TIME),
-        CAST(DATEADD(MINUTE, ABS(CHECKSUM(NEWID())) % 1440, CAST('00:00:00' AS TIME)) AS TIME),
-        180 + ABS(CHECKSUM(NEWID())) % 720,
-        CAST(100 + ABS(CHECKSUM(NEWID())) % 1900 AS DECIMAL(10,2)),
-        20 + ABS(CHECKSUM(NEWID())) % 280,
-        CASE ABS(CHECKSUM(NEWID())) % 5
+        DATEADD(DAY, (CAST(HASHBYTES('MD5', CONCAT(N'gfd', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 365, '2026-09-01'),
+        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'gfdt', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1440, CAST('00:00:00' AS TIME)) AS TIME),
+        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'gfat', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1440, CAST('00:00:00' AS TIME)) AS TIME),
+        180 + (CAST(HASHBYTES('MD5', CONCAT(N'gfm', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 720,
+        CAST(100 + (CAST(HASHBYTES('MD5', CONCAT(N'gfp', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 1900 AS DECIMAL(10,2)),
+        20 + (CAST(HASHBYTES('MD5', CONCAT(N'gfs', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 280,
+        CASE (CAST(HASHBYTES('MD5', CONCAT(N'gfa', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n))) AS INT) & 2147483647) % 5
             WHEN 0 THEN N'Boeing 787 Dreamliner' WHEN 1 THEN N'Airbus A350'
             WHEN 2 THEN N'Boeing 777' WHEN 3 THEN N'Airbus A320neo'
             ELSE N'Boeing 737 MAX' END,
         r.OName, r.DName
     FROM routes r
     CROSS JOIN #N
-    CROSS APPLY (SELECT TOP 1 Name, IATA FROM #Air ORDER BY NEWID()) a;
+    CROSS APPLY (SELECT TOP 1 Name, IATA FROM #Air ORDER BY (CAST(HASHBYTES('MD5', CONCAT(N'gfl', N':', CONCAT(r.OCode, N'-', r.DCode, N'-', #N.n), N':', IATA)) AS INT) & 2147483647), IATA) a
+    ORDER BY r.OCode, r.DCode, #N.n;
 
     PRINT 'Generated flights for previously-uncovered cities.';
 END

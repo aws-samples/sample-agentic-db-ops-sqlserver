@@ -7,6 +7,11 @@ GO
 SET NOCOUNT ON;
 DECLARE @cnt INT;
 
+-- Deterministic data: every environment gets the same rows and IDs.
+-- Each value comes from an MD5 hash of the row's key instead of a random
+-- number, and dates are counted from a fixed day instead of today.
+DECLARE @anchor DATE = '2026-09-01';
+
 PRINT '========================================';
 PRINT 'Populating TravelHub with test data';
 PRINT '========================================';
@@ -87,8 +92,8 @@ PRINT '  ✅ Created ' + CAST(@@ROWCOUNT AS VARCHAR) + ' preference tags';
 -- =============================================
 PRINT 'Creating destinations...';
 
-DECLARE @Cities TABLE (CityName NVARCHAR(100), Country NVARCHAR(50), Continent NVARCHAR(30), Climate NVARCHAR(30), Season NVARCHAR(20));
-INSERT INTO @Cities VALUES
+DECLARE @Cities TABLE (Seq INT IDENTITY(1,1), CityName NVARCHAR(100), Country NVARCHAR(50), Continent NVARCHAR(30), Climate NVARCHAR(30), Season NVARCHAR(20));
+INSERT INTO @Cities (CityName, Country, Continent, Climate, Season) VALUES
 ('Paris', 'France', 'Europe', 'Temperate', 'spring'),
 ('Bali', 'Indonesia', 'Asia', 'Tropical', 'dry-season'),
 ('Tokyo', 'Japan', 'Asia', 'Temperate', 'spring'),
@@ -131,9 +136,10 @@ BEGIN
         Continent,
         Climate,
         'A wonderful destination in ' + Country + ' known for its ' + Climate + ' climate and diverse activities. Perfect for travelers seeking authentic experiences.',
-        ABS(CHECKSUM(NEWID())) % 100,
+        (CAST(HASHBYTES('MD5', CONCAT(N'dest', N':', @i, N':', Seq)) AS INT) & 2147483647) % 100,
         Season
-    FROM @Cities;
+    FROM @Cities
+    ORDER BY Seq;
     SET @i = @i + 1;
 END
 
@@ -174,8 +180,9 @@ BEGIN
             ELSE 'Singapore'
         END,
         'City' + CAST(n % 200 AS VARCHAR),
-        DATEADD(DAY, -ABS(CHECKSUM(NEWID())) % 730, GETDATE())
-    FROM Numbers;
+        DATEADD(DAY, -((CAST(HASHBYTES('MD5', CONCAT(N'user', N':', (@batch - 1) * @batchSize + n)) AS INT) & 2147483647) % 730), @anchor)
+    FROM Numbers
+    ORDER BY n;
 
     IF @batch % 10 = 0
         PRINT '    Users: ' + CAST(@batch * @batchSize AS VARCHAR);
@@ -199,14 +206,14 @@ BEGIN
         SELECT UserID FROM Users
         WHERE UserID BETWEEN (@batch - 1) * 10000 + 1 AND @batch * 10000
     )
-    INSERT INTO UserPreferences (UserID, TagID, Strength)
-    SELECT UserID, TagID, MAX(Strength)
+    INSERT INTO UserPreferences (UserID, TagID, Strength, AddedDate)
+    SELECT UserID, TagID, MAX(Strength), @anchor
     FROM (
         SELECT u.UserID AS UserID,
-               (ABS(CHECKSUM(NEWID())) % @maxTagID) + 1 AS TagID,
-               CAST((ABS(CHECKSUM(NEWID())) % 100) / 100.0 AS DECIMAL(3,2)) AS Strength
+               ((CAST(HASHBYTES('MD5', CONCAT(N'upt', N':', u.UserID, N':', tags.t)) AS INT) & 2147483647) % @maxTagID) + 1 AS TagID,
+               CAST(((CAST(HASHBYTES('MD5', CONCAT(N'ups', N':', u.UserID, N':', tags.t)) AS INT) & 2147483647) % 100) / 100.0 AS DECIMAL(3,2)) AS Strength
         FROM UserBatch u
-        CROSS APPLY (SELECT TOP (3 + ABS(CHECKSUM(NEWID())) % 6) n = 1 FROM sys.all_objects) tags
+        CROSS APPLY (SELECT TOP (3 + (CAST(HASHBYTES('MD5', CONCAT(N'upn', N':', u.UserID)) AS INT) & 2147483647) % 6) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS t FROM sys.all_objects) tags
     ) g
     GROUP BY UserID, TagID;
 
@@ -222,8 +229,8 @@ SET @cnt = (SELECT COUNT(*) FROM UserPreferences); PRINT '  ✅ Created user pre
 -- =============================================
 PRINT 'Creating activities...';
 
-DECLARE @activityNames TABLE (Name NVARCHAR(100), Difficulty NVARCHAR(20), AvgPrice DECIMAL(10,2), AvgDuration DECIMAL(4,1));
-INSERT INTO @activityNames VALUES
+DECLARE @activityNames TABLE (Seq INT IDENTITY(1,1), Name NVARCHAR(100), Difficulty NVARCHAR(20), AvgPrice DECIMAL(10,2), AvgDuration DECIMAL(4,1));
+INSERT INTO @activityNames (Name, Difficulty, AvgPrice, AvgDuration) VALUES
 ('Snorkeling Tour', 'Easy', 75, 3), ('Deep Sea Diving', 'Hard', 150, 4),
 ('Sunset Cruise', 'Easy', 90, 3), ('Mountain Hiking', 'Medium', 45, 6),
 ('City Walking Tour', 'Easy', 30, 3), ('Cooking Class', 'Easy', 80, 3),
@@ -247,16 +254,17 @@ SELECT
     a.Name + ' - ' + CAST(d.DestinationID AS VARCHAR),
     d.DestinationID,
     'Experience ' + a.Name + ' in this amazing destination. Perfect for all skill levels.',
-    a.AvgPrice + (ABS(CHECKSUM(NEWID())) % 50),
+    a.AvgPrice + ((CAST(HASHBYTES('MD5', CONCAT(N'actp', N':', d.DestinationID, N':', a.Seq)) AS INT) & 2147483647) % 50),
     a.AvgDuration,
     a.Difficulty
 FROM DestBatch d
 CROSS APPLY (
-    SELECT TOP (2 + ABS(CHECKSUM(NEWID())) % 8) Name, Difficulty, AvgPrice, AvgDuration
+    SELECT TOP (2 + (CAST(HASHBYTES('MD5', CONCAT(N'actn', N':', d.DestinationID)) AS INT) & 2147483647) % 8) Seq, Name, Difficulty, AvgPrice, AvgDuration
     FROM @activityNames
-    ORDER BY NEWID()
+    ORDER BY (CAST(HASHBYTES('MD5', CONCAT(N'acto', N':', d.DestinationID, N':', Seq)) AS INT) & 2147483647), Seq
 ) a
-WHERE d.rn <= 5000;
+WHERE d.rn <= 5000
+ORDER BY d.DestinationID, a.Seq;
 
 SET @cnt = (SELECT COUNT(*) FROM Activities); PRINT '  ✅ Created activities: ' + CAST(@cnt AS VARCHAR);
 
@@ -268,9 +276,9 @@ PRINT 'Creating activity tags...';
 INSERT INTO ActivityTags (ActivityID, TagID)
 SELECT DISTINCT
     a.ActivityID,
-    (ABS(CHECKSUM(NEWID())) % @maxTagID) + 1
+    ((CAST(HASHBYTES('MD5', CONCAT(N'att', N':', a.ActivityID, N':', tags.t)) AS INT) & 2147483647) % @maxTagID) + 1
 FROM Activities a
-CROSS APPLY (SELECT TOP (2 + ABS(CHECKSUM(NEWID())) % 4) n = 1 FROM sys.all_objects) tags;
+CROSS APPLY (SELECT TOP (2 + (CAST(HASHBYTES('MD5', CONCAT(N'atn', N':', a.ActivityID)) AS INT) & 2147483647) % 4) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS t FROM sys.all_objects) tags;
 
 SET @cnt = (SELECT COUNT(*) FROM ActivityTags); PRINT '  ✅ Created activity tags: ' + CAST(@cnt AS VARCHAR);
 
@@ -300,13 +308,14 @@ SELECT
         WHEN 3 THEN 'Lodge ' WHEN 4 THEN 'Suites '
     END + d.CityName + ' ' + CAST(n AS VARCHAR),
     d.DestinationID,
-    1 + ABS(CHECKSUM(NEWID())) % 5,
-    50 + ABS(CHECKSUM(NEWID())) % 450,
-    20 + ABS(CHECKSUM(NEWID())) % 280,
+    1 + (CAST(HASHBYTES('MD5', CONCAT(N'hs', N':', d.DestinationID, N':', n)) AS INT) & 2147483647) % 5,
+    50 + (CAST(HASHBYTES('MD5', CONCAT(N'hp', N':', d.DestinationID, N':', n)) AS INT) & 2147483647) % 450,
+    20 + (CAST(HASHBYTES('MD5', CONCAT(N'hr', N':', d.DestinationID, N':', n)) AS INT) & 2147483647) % 280,
     'A ' + CASE (d.DestinationID + n) % 3 WHEN 0 THEN 'luxurious' WHEN 1 THEN 'comfortable' ELSE 'modern' END + ' hotel in ' + d.Country + ' offering world-class amenities and stunning views.',
-    CAST(2.0 + (ABS(CHECKSUM(NEWID())) % 30) / 10.0 AS DECIMAL(3,1))
+    CAST(2.0 + ((CAST(HASHBYTES('MD5', CONCAT(N'hv', N':', d.DestinationID, N':', n)) AS INT) & 2147483647) % 30) / 10.0 AS DECIMAL(3,1))
 FROM DestBatch d
-CROSS APPLY (SELECT TOP 20 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) nums;
+CROSS APPLY (SELECT TOP 20 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) nums
+ORDER BY d.DestinationID, n;
 
 SET @cnt = (SELECT COUNT(*) FROM Hotels); PRINT '  ✅ Created hotels: ' + CAST(@cnt AS VARCHAR);
 
@@ -322,10 +331,10 @@ SELECT DISTINCT
     pt.TagID
 FROM Hotels h
 CROSS APPLY (
-    SELECT TOP (3 + ABS(CHECKSUM(NEWID())) % 5) TagID, TagName
+    SELECT TOP (3 + (CAST(HASHBYTES('MD5', CONCAT(N'han', N':', h.HotelID)) AS INT) & 2147483647) % 5) TagID, TagName
     FROM PreferenceTags
     WHERE Category = 'Amenity'
-    ORDER BY NEWID()
+    ORDER BY (CAST(HASHBYTES('MD5', CONCAT(N'hao', N':', h.HotelID, N':', TagID)) AS INT) & 2147483647), TagID
 ) pt;
 
 SET @cnt = (SELECT COUNT(*) FROM HotelAmenities); PRINT '  ✅ Created hotel amenities: ' + CAST(@cnt AS VARCHAR);
@@ -348,7 +357,7 @@ SELECT TOP 50
     LEFT(REPLACE(CityName, ' ', ''), 3),
     DestinationID
 FROM Destinations
-ORDER BY PopularityScore DESC;
+ORDER BY PopularityScore DESC, DestinationID;
 
 SET @batch = 1;
 WHILE @batch <= 50
@@ -356,20 +365,20 @@ BEGIN
     INSERT INTO Flights (Airline, FlightNumber, Origin, Destination, DepartDate, DepartTime, ArriveTime, DurationMinutes, Price, SeatsAvailable)
     SELECT TOP 10000
         al.Airline,
-        al.Code + CAST(1000 + ABS(CHECKSUM(NEWID())) % 9000 AS VARCHAR),
+        al.Code + CAST(1000 + (CAST(HASHBYTES('MD5', CONCAT(N'fn', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 9000 AS VARCHAR),
         o.Code,
         d.Code,
-        DATEADD(DAY, ABS(CHECKSUM(NEWID())) % 365, GETDATE()),
-        CAST(DATEADD(MINUTE, ABS(CHECKSUM(NEWID())) % 1440, '00:00') AS TIME),
-        CAST(DATEADD(MINUTE, ABS(CHECKSUM(NEWID())) % 1440, '00:00') AS TIME),
-        60 + ABS(CHECKSUM(NEWID())) % 840,
-        100 + ABS(CHECKSUM(NEWID())) % 1900,
-        ABS(CHECKSUM(NEWID())) % 180
+        DATEADD(DAY, (CAST(HASHBYTES('MD5', CONCAT(N'fd', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 365, @anchor),
+        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'fdt', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1440, '00:00') AS TIME),
+        CAST(DATEADD(MINUTE, (CAST(HASHBYTES('MD5', CONCAT(N'fat', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1440, '00:00') AS TIME),
+        60 + (CAST(HASHBYTES('MD5', CONCAT(N'fm', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 840,
+        100 + (CAST(HASHBYTES('MD5', CONCAT(N'fp', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 1900,
+        (CAST(HASHBYTES('MD5', CONCAT(N'fs', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647) % 180
     FROM @airports o
     CROSS JOIN @airports d
     CROSS JOIN @airlines al
     WHERE o.Code <> d.Code
-    ORDER BY NEWID();
+    ORDER BY (CAST(HASHBYTES('MD5', CONCAT(N'fo', N':', CONCAT(@batch, N'-', o.DestID, N'-', d.DestID, N'-', al.Code))) AS INT) & 2147483647), o.DestID, d.DestID, al.Code;
 
     IF @batch % 10 = 0
         PRINT '    Flights: ' + CAST(@batch * 10000 AS VARCHAR);
@@ -386,23 +395,27 @@ PRINT 'Creating bookings (800K)...';
 SET @batch = 1;
 WHILE @batch <= 80
 BEGIN
+    -- k runs 1..800000; 104729 is prime, so k maps evenly onto the 500,000 users.
     ;WITH UserBatch AS (
-        SELECT TOP 10000 UserID FROM Users ORDER BY NEWID()
+        SELECT TOP 10000
+            k = (@batch - 1) * 10000 + ROW_NUMBER() OVER (ORDER BY (SELECT NULL))
+        FROM sys.all_objects a CROSS JOIN sys.all_objects b
     )
     INSERT INTO Bookings (UserID, DestinationID, BookingDate, TravelStartDate, TravelEndDate, TotalAmount, Status)
     SELECT
-        u.UserID,
-        (ABS(CHECKSUM(NEWID())) % @destCount) + 1,
-        DATEADD(DAY, -ABS(CHECKSUM(NEWID())) % 730, GETDATE()),
-        DATEADD(DAY, ABS(CHECKSUM(NEWID())) % 365, GETDATE()),
-        DATEADD(DAY, ABS(CHECKSUM(NEWID())) % 365 + 3, GETDATE()),
-        200 + ABS(CHECKSUM(NEWID())) % 4800,
-        CASE ABS(CHECKSUM(NEWID())) % 10
+        CAST((CAST(u.k AS BIGINT) * 104729) % 500000 AS INT) + 1,
+        ((CAST(HASHBYTES('MD5', CONCAT(N'bd', N':', u.k)) AS INT) & 2147483647) % @destCount) + 1,
+        DATEADD(DAY, -((CAST(HASHBYTES('MD5', CONCAT(N'bb', N':', u.k)) AS INT) & 2147483647) % 730), @anchor),
+        DATEADD(DAY, (CAST(HASHBYTES('MD5', CONCAT(N'bs', N':', u.k)) AS INT) & 2147483647) % 365, @anchor),
+        DATEADD(DAY, (CAST(HASHBYTES('MD5', CONCAT(N'be', N':', u.k)) AS INT) & 2147483647) % 365 + 3, @anchor),
+        200 + (CAST(HASHBYTES('MD5', CONCAT(N'ba', N':', u.k)) AS INT) & 2147483647) % 4800,
+        CASE (CAST(HASHBYTES('MD5', CONCAT(N'bt', N':', u.k)) AS INT) & 2147483647) % 10
             WHEN 0 THEN 'Cancelled'
             WHEN 1 THEN 'Pending'
             ELSE 'Confirmed'
         END
-    FROM UserBatch u;
+    FROM UserBatch u
+    ORDER BY u.k;
 
     IF @batch % 20 = 0
         PRINT '    Bookings: ' + CAST(@batch * 10000 AS VARCHAR);
@@ -418,20 +431,22 @@ PRINT 'Creating availability inventory...';
 
 DECLARE @hotelCount INT;  SET @hotelCount  = (SELECT COUNT(*) FROM Hotels);
 DECLARE @flightCount INT; SET @flightCount = (SELECT COUNT(*) FROM Flights);
-INSERT INTO AvailabilityInventory (ItemType, ItemID, AvailableDate, TotalUnits, BookedUnits)
+INSERT INTO AvailabilityInventory (ItemType, ItemID, AvailableDate, TotalUnits, BookedUnits, LastUpdated)
 SELECT TOP 200000
     x.ItemType,
-    CASE WHEN x.ItemType = 'Hotel' THEN (ABS(CHECKSUM(NEWID())) % @hotelCount) + 1
-         ELSE (ABS(CHECKSUM(NEWID())) % @flightCount) + 1 END,
-    DATEADD(DAY, x.n % 365, GETDATE()),
-    10 + ABS(CHECKSUM(NEWID())) % 90,
-    ABS(CHECKSUM(NEWID())) % 50
+    CASE WHEN x.ItemType = 'Hotel' THEN ((CAST(HASHBYTES('MD5', CONCAT(N'aih', N':', x.n)) AS INT) & 2147483647) % @hotelCount) + 1
+         ELSE ((CAST(HASHBYTES('MD5', CONCAT(N'aif', N':', x.n)) AS INT) & 2147483647) % @flightCount) + 1 END,
+    DATEADD(DAY, x.n % 365, @anchor),
+    10 + (CAST(HASHBYTES('MD5', CONCAT(N'ait', N':', x.n)) AS INT) & 2147483647) % 90,
+    (CAST(HASHBYTES('MD5', CONCAT(N'aib', N':', x.n)) AS INT) & 2147483647) % 50,
+    @anchor
 FROM (
-    SELECT TOP 200000
-        ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n,
-        CASE ABS(CHECKSUM(NEWID())) % 2 WHEN 0 THEN 'Hotel' ELSE 'Flight' END AS ItemType
-    FROM sys.all_objects a CROSS JOIN sys.all_objects b
-) x;
+    SELECT n,
+        CASE (CAST(HASHBYTES('MD5', CONCAT(N'aik', N':', n)) AS INT) & 2147483647) % 2 WHEN 0 THEN 'Hotel' ELSE 'Flight' END AS ItemType
+    FROM (SELECT TOP 200000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
+          FROM sys.all_objects a CROSS JOIN sys.all_objects b) nums
+) x
+ORDER BY x.n;
 
 SET @cnt = (SELECT COUNT(*) FROM AvailabilityInventory); PRINT '  ✅ Created availability records: ' + CAST(@cnt AS VARCHAR);
 
@@ -444,27 +459,29 @@ SET @batch = 1;
 WHILE @batch <= 50
 BEGIN
     INSERT INTO Reviews (UserID, ItemType, ItemID, Rating, Title, ReviewText, ReviewDate, HelpfulVotes)
-    SELECT TOP 10000
-        (ABS(CHECKSUM(NEWID())) % 500000) + 1,
-        CASE ABS(CHECKSUM(NEWID())) % 3 WHEN 0 THEN 'Hotel' WHEN 1 THEN 'Activity' ELSE 'Destination' END,
-        ABS(CHECKSUM(NEWID())) % 5000 + 1,
-        1 + ABS(CHECKSUM(NEWID())) % 5,
-        CASE ABS(CHECKSUM(NEWID())) % 5
+    SELECT
+        ((CAST(HASHBYTES('MD5', CONCAT(N'ru', N':', r.k)) AS INT) & 2147483647) % 500000) + 1,
+        CASE (CAST(HASHBYTES('MD5', CONCAT(N'rt', N':', r.k)) AS INT) & 2147483647) % 3 WHEN 0 THEN 'Hotel' WHEN 1 THEN 'Activity' ELSE 'Destination' END,
+        (CAST(HASHBYTES('MD5', CONCAT(N'ri', N':', r.k)) AS INT) & 2147483647) % 5000 + 1,
+        1 + (CAST(HASHBYTES('MD5', CONCAT(N'rr', N':', r.k)) AS INT) & 2147483647) % 5,
+        CASE (CAST(HASHBYTES('MD5', CONCAT(N'rh', N':', r.k)) AS INT) & 2147483647) % 5
             WHEN 0 THEN 'Amazing experience!'
             WHEN 1 THEN 'Highly recommended'
             WHEN 2 THEN 'Good but could be better'
             WHEN 3 THEN 'Exceeded expectations'
             ELSE 'Worth every penny'
         END,
-        CASE ABS(CHECKSUM(NEWID())) % 4
+        CASE (CAST(HASHBYTES('MD5', CONCAT(N'rx', N':', r.k)) AS INT) & 2147483647) % 4
             WHEN 0 THEN 'We had an absolutely wonderful time. The destination was beautiful and the service was impeccable. Would definitely come back again. The snorkeling was the highlight of our trip.'
             WHEN 1 THEN 'Great location with stunning views. The activities were well organized and the staff was friendly. The coral reef diving experience was unforgettable. Perfect for families.'
             WHEN 2 THEN 'A truly magical experience. From the moment we arrived, everything was perfect. The eco-friendly approach and sustainable tourism practices really stood out. Highly recommended for nature lovers.'
             ELSE 'Exceptional value for money. The all-inclusive package covered everything we needed. Shopping areas were walkable and the local food scene was incredible. Will definitely return next year.'
         END,
-        DATEADD(DAY, -ABS(CHECKSUM(NEWID())) % 730, GETDATE()),
-        ABS(CHECKSUM(NEWID())) % 50
-    FROM sys.all_objects a CROSS JOIN sys.all_objects b;
+        DATEADD(DAY, -((CAST(HASHBYTES('MD5', CONCAT(N'rd', N':', r.k)) AS INT) & 2147483647) % 730), @anchor),
+        (CAST(HASHBYTES('MD5', CONCAT(N'rv', N':', r.k)) AS INT) & 2147483647) % 50
+    FROM (SELECT TOP 10000 (@batch - 1) * 10000 + ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS k
+          FROM sys.all_objects a CROSS JOIN sys.all_objects b) r
+    ORDER BY r.k;
 
     IF @batch % 10 = 0
         PRINT '    Reviews: ' + CAST(@batch * 10000 AS VARCHAR);
