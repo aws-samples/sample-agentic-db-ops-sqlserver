@@ -621,10 +621,10 @@ export default function Home() {
         <div className="flex flex-col sm:flex-row gap-3">
           <input type="text" value={flightFrom} onChange={e => setFlightFrom(e.target.value)}
             onKeyDown={e => e.key === "Enter" && runSearch("Flights")}
-            placeholder="From (e.g. Sydney)" className={plainInput} />
+            placeholder="From: city, country or airport (e.g. Sydney, SYD)" className={plainInput} />
           <input type="text" value={flightTo} onChange={e => setFlightTo(e.target.value)}
             onKeyDown={e => e.key === "Enter" && runSearch("Flights")}
-            placeholder="To (e.g. Tokyo)" className={plainInput} />
+            placeholder="To: city, country or airport (e.g. Japan, HND)" className={plainInput} />
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
           <label className="flex items-center gap-2 text-sm text-slate-500">
@@ -979,7 +979,7 @@ function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row;
           <h4 className="font-bold text-slate-900 mb-1.5 flex items-center gap-1.5"><Plane className="w-4 h-4 text-indigo-500" />{r.airline} {r.flightNumber}</h4>
           {r.price != null && <Price>${r.price}</Price>}
         </div>
-        <p className="text-base text-slate-700 font-medium mb-1">{r.origin} &rarr; {r.destination}</p>
+        <p className="text-base text-slate-700 font-medium mb-1">{r.origin}{r.originCode ? ` (${r.originCode})` : ""} &rarr; {r.destination}{r.destinationCode ? ` (${r.destinationCode})` : ""}</p>
         <div className="flex items-center gap-2 text-sm text-slate-500 mb-2">
           <Calendar className="w-3 h-3" />{r.departDate}
           {r.departTime && <><Clock className="w-3 h-3 ml-1" />{r.departTime}{r.arriveTime ? ` - ${r.arriveTime}` : ""}</>}

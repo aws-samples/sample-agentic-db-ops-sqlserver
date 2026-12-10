@@ -89,22 +89,33 @@ BEGIN
     DECLARE @o NVARCHAR(200) = LOWER(LTRIM(RTRIM(ISNULL(@Origin, N''))));
     DECLARE @d NVARCHAR(200) = LOWER(LTRIM(RTRIM(ISNULL(@Destination, N''))));
 
-    -- The places flights serve: one row per city with its country
-    DECLARE @places TABLE (City NVARCHAR(200) PRIMARY KEY, Country NVARCHAR(200));
+    -- The places flights serve: one row per city with its country and main airport
+    -- (IATA code; Kyoto uses Osaka Kansai, Machu Picchu uses Cusco)
+    DECLARE @airports TABLE (City NVARCHAR(200) PRIMARY KEY, Code CHAR(3));
+    INSERT INTO @airports VALUES
+    (N'Amsterdam','AMS'),(N'Bali','DPS'),(N'Bangkok','BKK'),(N'Barcelona','BCN'),(N'Cancun','CUN'),
+    (N'Cape Town','CPT'),(N'Costa Rica','SJO'),(N'Dubai','DXB'),(N'Fiji','NAN'),(N'Hawaii','HNL'),
+    (N'Istanbul','IST'),(N'Kyoto','KIX'),(N'Lisbon','LIS'),(N'London','LHR'),(N'Machu Picchu','CUZ'),
+    (N'Maldives','MLE'),(N'Marrakech','RAK'),(N'New York','JFK'),(N'Paris','CDG'),(N'Phuket','HKT'),
+    (N'Prague','PRG'),(N'Queenstown','ZQN'),(N'Reykjavik','KEF'),(N'Rio de Janeiro','GIG'),(N'Rome','FCO'),
+    (N'Santorini','JTR'),(N'Singapore','SIN'),(N'Sydney','SYD'),(N'Tokyo','HND'),(N'Zanzibar','ZNZ');
+    DECLARE @places TABLE (City NVARCHAR(200) PRIMARY KEY, Country NVARCHAR(200), Code CHAR(3));
     INSERT INTO @places
-    SELECT DisplayName, MAX(Country) FROM dbo.Destinations WHERE DisplayName IS NOT NULL GROUP BY DisplayName;
+    SELECT d.DisplayName, MAX(d.Country), MAX(a.Code)
+    FROM dbo.Destinations d LEFT JOIN @airports a ON a.City = d.DisplayName
+    WHERE d.DisplayName IS NOT NULL GROUP BY d.DisplayName;
 
-    -- Turn what the traveler typed into cities: the start of a city name ("new y",
+    -- Turn what the traveler typed into cities: an airport code ("lhr"), the start of a city name ("new y",
     -- not "uk" inside "Phuket"), the country ("japan" -> Tokyo, Kyoto), or a near-miss
     -- spelling ("sydny", Jaro-Winkler 90+). An empty side means any city.
-    DECLARE @from TABLE (City NVARCHAR(200) PRIMARY KEY);
-    DECLARE @to   TABLE (City NVARCHAR(200) PRIMARY KEY);
-    INSERT INTO @from SELECT City FROM @places
-    WHERE @o = N'' OR LOWER(City) LIKE @o + N'%' OR LOWER(City) LIKE N'% ' + @o + N'%' OR LOWER(Country) = @o
+    DECLARE @from TABLE (City NVARCHAR(200) PRIMARY KEY, Code CHAR(3));
+    DECLARE @to   TABLE (City NVARCHAR(200) PRIMARY KEY, Code CHAR(3));
+    INSERT INTO @from SELECT City, Code FROM @places
+    WHERE @o = N'' OR LOWER(Code) = @o OR LOWER(City) LIKE @o + N'%' OR LOWER(City) LIKE N'% ' + @o + N'%' OR LOWER(Country) = @o
           OR (LEN(@o) >= 4 AND (JARO_WINKLER_SIMILARITY(@o, LOWER(City)) >= 90
                                 OR JARO_WINKLER_SIMILARITY(@o, LOWER(Country)) >= 90));
-    INSERT INTO @to SELECT City FROM @places
-    WHERE @d = N'' OR LOWER(City) LIKE @d + N'%' OR LOWER(City) LIKE N'% ' + @d + N'%' OR LOWER(Country) = @d
+    INSERT INTO @to SELECT City, Code FROM @places
+    WHERE @d = N'' OR LOWER(Code) = @d OR LOWER(City) LIKE @d + N'%' OR LOWER(City) LIKE N'% ' + @d + N'%' OR LOWER(Country) = @d
           OR (LEN(@d) >= 4 AND (JARO_WINKLER_SIMILARITY(@d, LOWER(City)) >= 90
                                 OR JARO_WINKLER_SIMILARITY(@d, LOWER(Country)) >= 90));
 
@@ -113,7 +124,8 @@ BEGIN
         CONVERT(varchar(10), f.DepartDate, 23) AS DepartDate,
         CONVERT(varchar(5),  f.DepartTime, 108) AS DepartTime,
         CONVERT(varchar(5),  f.ArriveTime, 108) AS ArriveTime,
-        f.DurationMinutes, f.Price, f.SeatsAvailable, f.Aircraft, f.CabinClass
+        f.DurationMinutes, f.Price, f.SeatsAvailable, f.Aircraft, f.CabinClass,
+        fo.Code AS OriginAirport, tt.Code AS DestAirport
     -- One index seek (IX_Flights_Route) per city pair
     FROM @from fo
     CROSS JOIN @to tt

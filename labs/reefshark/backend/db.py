@@ -157,6 +157,7 @@ def _fmt_flight(r, leg):
         "leg": leg,
         "airline": r["Airline"], "flightNumber": r["FlightNumber"],
         "origin": r["OriginCity"] or r["Origin"], "destination": r["DestCity"] or r["Destination"],
+        "originCode": r.get("OriginAirport"), "destinationCode": r.get("DestAirport"),
         "departDate": r["DepartDate"], "departTime": r["DepartTime"], "arriveTime": r["ArriveTime"],
         "durationMinutes": r["DurationMinutes"], "price": _f(r["Price"]),
         "seats": r["SeatsAvailable"], "aircraft": r["Aircraft"],
