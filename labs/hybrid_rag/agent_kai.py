@@ -167,6 +167,22 @@ def get_record(record_id: str) -> str:
     return json.dumps(EVIDENCE[record_id], default=str)
 
 
+# Lab 3, 4.1 Step 4: this tool is ready, but Kai cannot call it until you add it to tools=[...]
+# in agent = Agent(...) below, then refresh the deployed Kai with agentcore/deploy_kai.sh.
+@tool
+def list_activities(destination: str) -> str:
+    """List every activity at one destination with its category, duration, price and tags,
+    for example to find a water activity that suits children."""
+    _note("list_activities", destination=destination)
+    rows = sql("""SELECT a.activity_id, a.name, a.category, a.duration_minutes, a.price_usd,
+                         CAST(a.tags AS NVARCHAR(400)) AS tags
+                  FROM dbo.Activities a JOIN dbo.Destinations d ON d.destination_id = a.destination_id
+                  WHERE d.name = %s ORDER BY a.activity_id""", (destination,))
+    for r in rows:
+        EVIDENCE[f"Activities#{r['activity_id']}"] = None
+    return json.dumps(rows, default=str)
+
+
 @tool
 def assess_flight_delay(flight_id: int, delay_minutes: int) -> str:
     """Assess a delayed flight with the operations graph: the new arrival time, every booking on
