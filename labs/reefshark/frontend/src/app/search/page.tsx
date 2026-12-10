@@ -13,7 +13,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
 // Requests that test what the graph knows. "tests" says which connection the graph has to follow.
 const EXAMPLES = [
-  { label: "Bob's request", q: "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+  { label: "Bob's request", q: "Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
     tests: "Bob's needs: water for the kids, July, a family stay (not adults-only), a direct London flight, an SUV" },
   { label: "Surf lessons", q: "Surf lessons for the kids in July, direct flights from London and an SUV for the boards",
     tests: "Surfing is a water activity; direct London flights in July; SUV rentals" },
@@ -40,8 +40,6 @@ type Fused = { destination: string; score: number; parts: Record<string, number>
 type Final = { destination: string; record: string; relevance: number; fused_rank: number; parts: Record<string, number>; card: string; facts: Fact[] };
 type GNode = { id: string; label: string; kind: string; source?: string | null; matched: boolean };
 type GEdge = { from: string; to: string; label: string; negative: boolean };
-type EvalRow = { setting: string; hit_at_1: number; mrr: number; per_query: { top: string | null; hit: boolean }[] };
-type EvalResult = { queries: { query: string; relevant: string[]; why: string }[]; settings: EvalRow[]; graph_ready: boolean };
 type Stage = { fused: Fused[]; final: Final[]; rerank_ms: number; rerank_error: string | null };
 type Resp = {
   query: string; rrf_k: number; retrievers: Record<string, Retriever>; graph_ready: boolean;
@@ -295,66 +293,6 @@ function GraphPicture({ destination, query }: { destination: string; query: stri
   );
 }
 
-function Evaluation() {
-  const [ev, setEv] = useState<{ state: string; result: EvalResult | null; error: string | null } | null>(null);
-  const call = useCallback(async (method: "GET" | "POST") => {
-    const r = await fetch(`${API_BASE}/api/eval`, { method, headers: consoleHeaders(), credentials: "same-origin" });
-    return r.ok ? r.json() : { state: "error", result: null, error: `HTTP ${r.status}` };
-  }, []);
-  useEffect(() => { call("GET").then(setEv).catch(() => {}); }, [call]);
-  useEffect(() => {
-    if (ev?.state !== "running") return;
-    const t = setTimeout(() => call("GET").then(setEv), 2000);
-    return () => clearTimeout(t);
-  }, [ev, call]);
-  const res = ev?.result;
-  return (
-    <section className="mt-6">
-      <StageTitle n={4} title="Score each setting">Nine judged requests, each with the destinations a travel expert would pick.</StageTitle>
-      <div className="bg-white rounded-lg border border-slate-300 shadow-sm p-4">
-        <div className="flex items-center gap-3">
-          <button onClick={() => call("POST").then(setEv)} disabled={ev?.state === "running"}
-            className="px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-2">
-            {ev?.state === "running" && <Loader2 className="w-4 h-4 animate-spin" />}{res ? "Score again" : "Score the settings"}
-          </button>
-          <span className="text-xs text-slate-500">hit@1: the first result is a right answer. MRR: 1 / the rank of the first right answer, averaged. About 15 seconds.</span>
-        </div>
-        {ev?.error && <div className="text-sm text-red-600 mt-2">{ev.error}</div>}
-        {res && (
-          <div className="overflow-x-auto mt-3">
-            <table className="text-xs w-full">
-              <thead className="text-slate-500">
-                <tr className="border-b border-slate-100">
-                  <th className="text-left font-medium py-1.5 pr-3">Setting</th>
-                  <th className="font-medium px-2">hit@1</th>
-                  <th className="font-medium px-2">MRR</th>
-                  {res.queries.map((q, i) => <th key={i} className="font-medium px-1 max-w-[90px] truncate" title={`${q.query}\nRight: ${q.relevant.join(", ")}\n${q.why}`}>Q{i + 1}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {res.settings.map(s => (
-                  <tr key={s.setting} className={`border-b border-slate-50 ${s.setting.includes("graph") ? "bg-emerald-50/40" : ""}`}>
-                    <td className="py-1.5 pr-3 font-medium text-slate-800 whitespace-nowrap">{s.setting}</td>
-                    <td className="px-2 text-center font-mono">{s.hit_at_1}/{res.queries.length}</td>
-                    <td className="px-2 text-center font-mono">{s.mrr.toFixed(2)}</td>
-                    {s.per_query.map((p, i) => (
-                      <td key={i} className={`px-1 text-center whitespace-nowrap ${p.hit ? "text-emerald-700" : "text-red-600"}`} title={`${res.queries[i].query}\nFirst result: ${p.top ?? "none"}`}>
-                        {p.hit ? "\u2713" : "\u2717"} <span className="text-slate-500">{p.top ?? "-"}</span>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!res.graph_ready && <p className="text-xs text-slate-500 mt-2">The graph rows appear after you build the graph in Lab 3, section 4.</p>}
-            <p className="text-xs text-slate-500 mt-2">Hover Q1&ndash;Q9 to read each request and its right answers.</p>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
 function Move({ from, to }: { from: number; to: number }) {
   if (from === to) return <span className="inline-flex items-center text-xs text-slate-400"><Minus className="w-3 h-3" /></span>;
   return from > to
@@ -378,7 +316,12 @@ export default function HybridSearchPage() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVED_KEY) || "null");
       // Saved examples take the current label and description, so renamed examples update
-      if (Array.isArray(s)) setSaved(s.map((x: Saved) => EXAMPLES.find(e => e.q === x.q) ?? x));
+      // Saved examples always take their current text: replace by label, and drop retired requests
+      if (Array.isArray(s)) {
+        const cur = s.map((x: Saved) => EXAMPLES.find(e => e.q === x.q || e.label === x.label) ?? x)
+          .filter((x: Saved) => !/eco-friendly/i.test(x.q));
+        setSaved(cur.filter((x: Saved, i: number) => cur.findIndex((y: Saved) => y.q === x.q) === i));
+      }
     } catch { /* none saved */ }
   }, []);
   const keep = (list: Saved[]) => { setSaved(list); try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch { /* private mode */ } };
@@ -426,7 +369,7 @@ export default function HybridSearchPage() {
           </p>
           <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
             <b>For Bob&apos;s trip:</b> start with <b>Bob&apos;s request</b>, then turn <b>Include the graph</b> off and on.
-            Santorini stays first, but the reranker&apos;s relevance goes from about 0.19 to 0.74, because the graph adds the facts behind it:
+            Santorini stays first, but the reranker&apos;s relevance goes from about 0.23 to 0.79, because the graph adds the facts behind it:
             July, a family stay, an SUV and direct London flights.
           </div>
         </div>
@@ -579,7 +522,6 @@ export default function HybridSearchPage() {
             )}
           </section>
         </div>}
-        <Evaluation />
       </div>
     </div>
   );

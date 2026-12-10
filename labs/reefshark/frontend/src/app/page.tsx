@@ -98,20 +98,213 @@ function KaiText({ text, onCite }: { text: string; onCite?: (id: string) => void
   );
 }
 
-function ToolChips({ steps }: { steps: KaiStep[] }) {
-  if (!steps.length) return null;
+// One chip per tool call. Repeated citation checks become one chip that says how often Kai revised.
+function mergeChecks(steps: KaiStep[]): KaiStep[] {
+  const checks = steps.filter(s => s.tool === "check_answer");
+  if (checks.length <= 1) return steps;
+  const revised = checks.filter(s => s.state === "refused").length;
+  const last = checks[checks.length - 1];
+  const merged: KaiStep = { ...last, id: "check-merged", args: { revised } };
+  return [...steps.filter(s => s.tool !== "check_answer"), merged];
+}
+
+// ---- Trip packages: Kai's answer as storefront cards, built from the records it cites ----
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Rec = Record<string, any>;
+const recCache = new Map<string, Promise<Rec | null>>();
+function fetchRecord(id: string): Promise<Rec | null> {
+  if (!recCache.has(id)) {
+    recCache.set(id, fetch(`/app/api/record/${encodeURIComponent(id)}`, { headers: consoleHeaders(), credentials: "same-origin" })
+      .then(r => (r.ok ? r.json() : null)).then(j => (j?.fields ?? null)).catch(() => null));
+  }
+  return recCache.get(id)!;
+}
+const CITE_ID = /(?:TravelHub\.)?[A-Za-z]+#\d+/g;
+type Section = { text: string; ids: string[]; dest?: string };
+function sections(text: string): { cards: Section[]; caveats: string[]; other: string[] } {
+  const cards: Section[] = [], caveats: string[] = [], other: string[] = [];
+  for (const raw of text.trim().split(/\n\s*\n/)) {
+    const t = raw.trim(); if (!t) continue;
+    const ids = Array.from(new Set(t.match(CITE_ID) ?? []));
+    const dest = ids.find(i => i.startsWith("Destinations#"));
+    if (/^\**\s*caveat/i.test(t)) caveats.push(t);
+    else if (dest && /^(\d+\.\s*|\*\*)/.test(t)) cards.push({ text: t, ids, dest });
+    else other.push(t);
+  }
+  return { cards, caveats, other };
+}
+const money = (v: unknown, suffix = "") => (v == null || v === "" ? "" : `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 })}${suffix}`);
+
+function Row({ icon, title, sub, price, ruled }: { icon: ReactNode; title: string; sub?: string; price?: string; ruled?: boolean }) {
   return (
+    <div className={`flex items-center gap-3 py-2 ${ruled ? "opacity-80" : ""}`}>
+      <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ruled ? "bg-red-50 text-red-500" : "bg-indigo-50 text-indigo-600"}`}>{icon}</span>
+      <div className="flex-1 min-w-0">
+        <div className={`text-sm font-medium truncate ${ruled ? "line-through text-slate-500" : "text-slate-900"}`}>{title}</div>
+        {sub && <div className={`text-xs truncate ${ruled ? "text-red-600" : "text-slate-500"}`}>{sub}</div>}
+      </div>
+      {price && <div className="text-sm font-semibold text-slate-900 whitespace-nowrap">{price}</div>}
+    </div>
+  );
+}
+
+type BookItem = { type: "Flights" | "Hotels" | "Activities" | "Cars"; data: Rec };
+function TripCard({ sec, rank, onCite, onBook }: { sec: Section; rank: number; onCite?: (id: string) => void; onBook?: (items: BookItem[]) => void }) {
+  const [recs, setRecs] = useState<Record<string, Rec | null>>({});
+  const [open, setOpen] = useState(false);
+  const [booked, setBooked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.all(sec.ids.map(id => fetchRecord(id).then(r => [id, r] as const))).then(pairs => { if (live) setRecs(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [sec.ids]);
+  const of = (t: string) => sec.ids.filter(i => i.split("#")[0].replace("TravelHub.", "") === t).map(i => [i, recs[i]] as const).filter(([, r]) => r);
+  const d = recs[sec.dest!];
+  const name = d?.name ?? sec.text.replace(/^\d+\.\s*|\*\*/g, "").split(/[\s—–:-]/)[0];
+  const flights = of("Flights"), stays = of("Properties"), cars = of("Cars"), acts = of("Activities");
+  const amen = (r: Rec | null) => { try { return Object.entries(JSON.parse(r?.amenities || "{}")).filter(([, v]) => v === true || v === 1).map(([k]) => k); } catch { return []; } };
+  const goodStays = stays.filter(([, r]) => !amen(r).includes("adults_only")), ruled = stays.filter(([, r]) => amen(r).includes("adults_only"));
+  const fromPrice = flights.map(([, r]) => Number(r!.Price)).filter(n => n > 0).sort((a, b) => a - b)[0];
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="px-4 pt-3 pb-2 flex items-start justify-between gap-3 border-b border-slate-100">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-400">{rank}</span>
+            <h4 className="text-base font-bold text-slate-900">{name}</h4>
+            {rank === 1 && <span className="text-[10px] font-semibold uppercase tracking-wide bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Best match</span>}
+          </div>
+          {d && <div className="text-xs text-slate-500 mt-0.5">Best season: {d.best_season}{d.climate ? ` \u00b7 ${d.climate}` : ""}</div>}
+        </div>
+        {fromPrice ? <div className="text-right"><div className="text-[10px] uppercase text-slate-400">Flights from</div><div className="text-lg font-bold text-indigo-700">{money(fromPrice)}</div></div> : null}
+      </div>
+      <div className="px-4 divide-y divide-slate-100">
+        {flights.map(([id, r]) => <Row key={id} icon={<Plane className="w-4 h-4" />} title={`${r!.Airline} ${r!.FlightNumber}`} sub={`${r!.OriginCity} \u2192 ${r!.DestCity} \u00b7 ${r!.CabinClass} \u00b7 ${r!.SeatsAvailable} seats left`} price={money(r!.Price)} />)}
+        {goodStays.map(([id, r]) => <Row key={id} icon={<Hotel className="w-4 h-4" />} title={r!.name} sub={`${r!.star_rating}\u2605 \u00b7 rated ${r!.avg_review_score}${amen(r).length ? ` \u00b7 ${amen(r).slice(0, 3).join(", ").replace(/_/g, " ")}` : ""}`} price={money(r!.nightly_price_usd, "/night")} />)}
+        {cars.map(([id, r]) => <Row key={id} icon={<Car className="w-4 h-4" />} title={`${r!.Company} ${r!.Model}`} sub={`${r!.CarType} \u00b7 ${r!.Seats} seats \u00b7 ${r!.Transmission}`} price={money(r!.PricePerDay, "/day")} />)}
+        {acts.map(([id, r]) => <Row key={id} icon={<Ticket className="w-4 h-4" />} title={r!.name} sub={`${r!.duration_minutes} min \u00b7 ${r!.difficulty}`} price={money(r!.price_usd)} />)}
+        {ruled.map(([id, r]) => <Row key={id} ruled icon={<Hotel className="w-4 h-4" />} title={r!.name} sub="Ruled out: adults-only" />)}
+      </div>
+      <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-slate-100">
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+          className="text-sm font-medium text-indigo-700 hover:text-indigo-900">
+          {open ? "\u25be Hide trip details" : "\u25b8 View trip details"}
+        </button>
+        {onBook && (flights.length + goodStays.length + cars.length + acts.length > 0) && (
+          <button type="button" disabled={booked}
+            onClick={() => {
+              onBook([
+                ...flights.map(([, r]) => ({ type: "Flights" as const, data: { airline: r!.Airline, flightNumber: r!.FlightNumber, origin: r!.OriginCity, destination: r!.DestCity, departDate: r!.DepartDate, price: Number(r!.Price) } })),
+                ...goodStays.map(([, r]) => ({ type: "Hotels" as const, data: { name: r!.name, city: name, price: Number(r!.nightly_price_usd) } })),
+                ...cars.map(([, r]) => ({ type: "Cars" as const, data: { type: r!.CarType, model: r!.Model, company: r!.Company, city: name, pricePerDay: Number(r!.PricePerDay) } })),
+                ...acts.map(([, r]) => ({ type: "Activities" as const, data: { name: r!.name, city: name, price: Number(r!.price_usd) } })),
+              ]);
+              setBooked(true);
+            }}
+            className="px-4 py-1.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 disabled:from-emerald-500 disabled:to-emerald-600">
+            {booked ? "\u2713 Added to Plan Trip" : "Book this trip"}
+          </button>
+        )}
+      </div>
+      {open && <div className="px-4 pb-3 text-sm text-slate-700"><KaiText text={sec.text} onCite={onCite} /></div>}
+    </div>
+  );
+}
+
+function KaiAnswer({ text, onCite, onBook }: { text: string; onCite?: (id: string) => void; onBook?: (items: BookItem[]) => void }) {
+  const { cards, caveats, other } = sections(text);
+  if (!cards.length) return <KaiText text={text} onCite={onCite} />;
+  return (
+    <div className="space-y-3">
+      {other.map((t, i) => <KaiText key={`o${i}`} text={t} onCite={onCite} />)}
+      {cards.map((c, i) => <TripCard key={(c.dest ?? "") + i} sec={c} rank={i + 1} onCite={onCite} onBook={onBook} />)}
+      {caveats.map((t, i) => (
+        <div key={`c${i}`} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><KaiText text={t} onCite={onCite} /></div>
+      ))}
+    </div>
+  );
+}
+
+// Under Kai's greeting: pick each part of the trip from a dropdown and Kai gets one message
+const TB_PLACES = ["Kyoto","Barcelona","Reykjavik","Queenstown","Santorini","Bali","Zermatt","Marrakech","Banff","Lisbon","Cape Town","Tokyo","Rome","Paris","Dubrovnik","Chiang Mai","Machu Picchu","Serengeti"];
+const TB_KINDS: Record<string, string> = { beach: "Beach trip", snow: "Snow holiday", city: "City break", safari: "Safari", any: "Holiday" };
+const TB_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const TB_WHO: Record<string, string> = { family: "for my family with two kids", couple: "for two adults", solo: "for me", friends: "for a group of friends" };
+const TB_FROM = ["London","New York","Paris","Amsterdam","Dubai","Istanbul","Bangkok"];
+const TB_NEED: Record<string, string> = { car: "We need a rental car.", hotel: "We need a hotel.", both: "We need a hotel and a rental car.", kids: "Kids love being in the water.", none: "" };
+
+function TripBuilder({ onAsk }: { onAsk: (q: string) => void }) {
+  const [kind, setKind] = useState("beach");
+  const [place, setPlace] = useState("Santorini");
+  const [month, setMonth] = useState("July");
+  const [who, setWho] = useState("family");
+  const [from, setFrom] = useState("London");
+  const [need, setNeed] = useState("car");
+  const q = `${TB_KINDS[kind]}${place ? ` in ${place}` : ""} ${TB_WHO[who]} in ${month}, flying from ${from}.${TB_NEED[need] ? " " + TB_NEED[need] : ""}`;
+  const sel = "w-full border border-slate-200 bg-white rounded-lg px-2 py-1.5 text-sm text-slate-800";
+  const field = (label: string, el: ReactNode) => (
+    <label className="flex flex-col gap-1 text-xs font-semibold text-slate-500">{label}{el}</label>
+  );
+  return (
+    <div className="border border-indigo-200 bg-white rounded-xl p-3 space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        {field("What kind of place", <select className={sel} value={kind} onChange={e => setKind(e.target.value)}>
+          <option value="beach">Beach</option><option value="snow">Snow</option><option value="city">City</option><option value="safari">Safari</option><option value="any">Any</option>
+        </select>)}
+        {field("Where", <select className={sel} value={place} onChange={e => setPlace(e.target.value)}>
+          <option value="">Anywhere</option>{TB_PLACES.map(d => <option key={d}>{d}</option>)}
+        </select>)}
+        {field("When", <select className={sel} value={month} onChange={e => setMonth(e.target.value)}>
+          {TB_MONTHS.map(m => <option key={m}>{m}</option>)}
+        </select>)}
+        {field("Who is travelling", <select className={sel} value={who} onChange={e => setWho(e.target.value)}>
+          <option value="family">Family with two kids</option><option value="couple">Two adults</option><option value="solo">Just me</option><option value="friends">Group of friends</option>
+        </select>)}
+        {field("Flying from", <select className={sel} value={from} onChange={e => setFrom(e.target.value)}>
+          {TB_FROM.map(c => <option key={c}>{c}</option>)}
+        </select>)}
+        {field("Also need", <select className={sel} value={need} onChange={e => setNeed(e.target.value)}>
+          <option value="car">Rental car</option><option value="hotel">Hotel</option><option value="both">Hotel and rental car</option><option value="kids">Water activities for kids</option><option value="none">Nothing else</option>
+        </select>)}
+      </div>
+      <p className="text-xs text-slate-500 italic">{q}</p>
+      <button type="button" onClick={() => onAsk(q)} className="w-full bg-indigo-600 text-white text-sm font-semibold rounded-lg px-3 py-2 hover:bg-indigo-700">Ask Kai</button>
+    </div>
+  );
+}
+
+function ToolChips({ steps, collapsible = false }: { steps: KaiStep[]; collapsible?: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!steps.length) return null;
+  const list = mergeChecks(steps);
+  const calls = list.filter(s => s.tool !== "check_answer").length;
+  const totalMs = list.reduce((t, s) => t + (s.ms ?? 0), 0);
+  const check = list.find(s => s.tool === "check_answer");
+  const revised = Number(check?.args?.revised ?? 0);
+  const checkText = !check ? "" : check.state === "running" ? "checking citations"
+    : check.state === "done" ? `citation check passed${revised ? ` after ${revised} revision${revised > 1 ? "s" : ""}` : ""}` : "citation check failed";
+  const chips = (
     <ul className="flex flex-wrap gap-1.5" aria-label="Tools Kai called">
-      {steps.map(s => (
-        <li key={s.id} title={`${s.tool}(${JSON.stringify(s.args)})${s.state === "refused" ? " - refused" : ""}`}
+      {list.map(s => (
+        <li key={s.id} title={`${s.tool}(${JSON.stringify(s.args)})`}
           className={`inline-flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 text-xs ${CHIP_CLS[s.state]}`}>
           <i className={`w-1.5 h-1.5 rounded-full ${DOT_CLS[s.state]}`} aria-hidden="true" />
-          <span>{stepLabel(s)}</span>
-          {s.state === "refused" && <span className="sr-only">, refused</span>}
+          <span>{s.tool === "check_answer" && revised ? `Citation check (revised ${revised}\u00d7)` : stepLabel(s)}</span>
           {s.ms != null && <small className="opacity-60">{s.ms.toLocaleString("en-US")} ms</small>}
         </li>
       ))}
     </ul>
+  );
+  if (!collapsible) return chips;
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="text-xs text-slate-500 hover:text-indigo-700 flex items-center gap-1">
+        <span aria-hidden="true">{open ? "\u25be" : "\u25b8"}</span>
+        {calls} tool call{calls === 1 ? "" : "s"} \u00b7 {(totalMs / 1000).toFixed(1)} s{checkText ? ` \u00b7 ${checkText}` : ""}
+      </button>
+      {open && <div className="mt-1.5">{chips}</div>}
+    </div>
   );
 }
 
@@ -244,12 +437,21 @@ export default function Home() {
     } catch { setRecord({ id, error: "Backend not connected" }); }
   }
 
-  // Lab 3 use case 2: once seed_itineraries.py has picked this environment's disrupted flight, offer it here.
-  const [disruption, setDisruption] = useState<{ available: boolean; label?: string; prompt?: string } | null>(null);
-  useEffect(() => {
-    fetch(`${API_BASE}/api/disruption`, { headers: consoleHeaders(), credentials: "same-origin" })
-      .then(r => r.ok ? r.json() : null).then(setDisruption).catch(() => {});
-  }, []);
+  // Chat width, adjustable by dragging the chat's left edge, remembered in this browser
+  const [chatW, setChatW] = useState(420);
+  useEffect(() => { const w = Number(localStorage.getItem("atlas-chat-width")); if (w >= 360) setChatW(w); }, []);
+  function saveChatW(w: number) { setChatW(w); try { localStorage.setItem("atlas-chat-width", String(w)); } catch { /* private mode */ } }
+  function startResize(e: React.MouseEvent) {
+    e.preventDefault();
+    const move = (ev: MouseEvent) => setChatW(Math.max(360, Math.min(window.innerWidth - 420, window.innerWidth - ev.clientX)));
+    const up = (ev: MouseEvent) => {
+      saveChatW(Math.max(360, Math.min(window.innerWidth - 420, window.innerWidth - ev.clientX)));
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      document.body.style.cursor = ""; document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize"; document.body.style.userSelect = "none";
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  }
 
   function newConversation() {
     conversation.current = { id: newConversationId(), fresh: true };
@@ -277,6 +479,11 @@ export default function Home() {
 
   function addToTrip(type: Component, data: Row) {
     setTrip(prev => [...prev, { id: Date.now() + Math.random(), type, data }]);
+  }
+  // "Book this trip" on a Kai package: add its flight, stay, car and activity to Plan Trip
+  function bookPackage(items: { type: Component; data: Row }[]) {
+    items.forEach(it => addToTrip(it.type, it.data));
+    switchTab("Plan Trip");
   }
   function removeFromTrip(id: number) {
     setTrip(prev => prev.filter(i => i.id !== id));
@@ -492,9 +699,9 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen flex flex-col">
+    <main className="min-h-screen flex flex-col" style={{ ["--chat-w" as string]: `${chatW}px` }}>
       <Header />
-      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[1fr_420px] min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[1fr_var(--chat-w)] min-h-0 overflow-hidden">
         {/* Left: Search */}
         <div className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
@@ -564,6 +771,10 @@ export default function Home() {
 
         {/* Right: Chat */}
         <div className="relative bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[300px] lg:h-auto">
+          {/* Drag this edge to make the chat wider or narrower; double-click to reset */}
+          <div onMouseDown={startResize} onDoubleClick={() => saveChatW(420)} title="Drag to resize the chat. Double-click to reset"
+            role="separator" aria-orientation="vertical" aria-label="Resize chat"
+            className="hidden lg:block absolute left-0 top-0 h-full w-2 -ml-1 cursor-col-resize z-20 hover:bg-indigo-200/60 active:bg-indigo-300/70" />
           {record && (
             <div className="absolute inset-x-3 bottom-20 z-10 bg-white border border-slate-300 shadow-xl rounded-xl p-4 max-h-[60%] overflow-y-auto" role="dialog" aria-label={`Record ${record.id}`}>
               <div className="flex items-center justify-between mb-2">
@@ -612,12 +823,6 @@ export default function Home() {
                   Show tool calls
                 </label>
                 <span className="flex items-center gap-4">
-                  {disruption?.available && (
-                    <button onClick={() => sendMessage(disruption.prompt)} disabled={isLoading} title={disruption.prompt}
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-700 hover:text-amber-900 disabled:opacity-40">
-                      <Plane className="w-3.5 h-3.5" /> Report a delay: {disruption.label}
-                    </button>
-                  )}
                   <button onClick={newConversation} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800">
                     <RotateCcw className="w-3.5 h-3.5" /> New conversation
                   </button>
@@ -638,17 +843,20 @@ export default function Home() {
                 {messages.map((msg, i) => (
                   <div key={i} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}>
                     {msg.role === "assistant" && showTools && msg.steps && msg.steps.length > 0 && (
-                      <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} /></div>
+                      <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} collapsible /></div>
                     )}
                     <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
                       {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
-                      {msg.role === "assistant" ? <KaiText text={msg.content} onCite={openRecord} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
+                      {msg.role === "assistant" ? <KaiAnswer text={msg.content} onCite={openRecord} onBook={bookPackage} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
                       {msg.check && (
                         <div title={msg.check} className={`mt-2 pt-2 border-t border-slate-200 text-xs font-medium ${msg.check === "passed" ? "text-emerald-700" : "text-amber-700"}`}>
                           {msg.check === "passed" ? "\u2713 Citation check passed: every fact cites a record" : `Citation check: ${msg.check}`}
                         </div>
                       )}
                     </div>
+                    {msg.role === "assistant" && i === messages.length - 1 && messages[i - 1]?.content.startsWith("Hello! I want to plan a trip") && !isLoading && msg.suggestions && msg.suggestions.length > 0 && (
+                      <div className="mt-2 max-w-[85%] w-full"><TripBuilder onAsk={sendMessage} /></div>
+                    )}
                     {msg.role === "assistant" && i === messages.length - 1 && !isLoading && msg.suggestions && msg.suggestions.length > 0 && (
                       <div className="flex flex-col gap-1.5 mt-2 max-w-[85%]">
                         {msg.suggestions.map(q => (

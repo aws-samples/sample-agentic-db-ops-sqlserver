@@ -69,7 +69,7 @@ def runtime_arn():
 
 CONVERSATION_ID = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 SUGGESTIONS = [  # each one needs the travel graph (Lab 3, section 4)
-    "Eco-friendly beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+    "Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
     "Snow and a kids club in February",
     "Warm beach holiday with the kids in December, snorkeling every day",
 ]

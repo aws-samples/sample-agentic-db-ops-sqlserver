@@ -12,7 +12,7 @@ import sys
 
 from common import GRAPH, local, sparql
 
-BOB = ("Eco-friendly beach trip in Santorni for my family in July, flying from London. "
+BOB = ("Beach trip in Santorni for my family in July, flying from London. "
         "Kids love being in the water, and we need a rental car for our gear.")
 
 _LABELS = None
