@@ -28,6 +28,19 @@ interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; 
 const newConversationId = () =>
   (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-atlas`;
 
+// Airports Atlas flies to, for the From and To dropdowns (Kyoto uses Osaka Kansai,
+// Machu Picchu uses Cusco). Picking "London (LHR)" searches for LHR.
+const AIRPORTS: [string, string][] = [
+  ["Amsterdam", "AMS"], ["Bali", "DPS"], ["Bangkok", "BKK"], ["Barcelona", "BCN"], ["Cancun", "CUN"],
+  ["Cape Town", "CPT"], ["Costa Rica", "SJO"], ["Dubai", "DXB"], ["Fiji", "NAN"], ["Hawaii", "HNL"],
+  ["Istanbul", "IST"], ["Kyoto", "KIX"], ["Lisbon", "LIS"], ["London", "LHR"], ["London", "LGW"],
+  ["Machu Picchu", "CUZ"], ["Maldives", "MLE"], ["Marrakech", "RAK"], ["New York", "JFK"], ["New York", "EWR"],
+  ["Paris", "CDG"], ["Phuket", "HKT"], ["Prague", "PRG"], ["Queenstown", "ZQN"], ["Reykjavik", "KEF"],
+  ["Rio de Janeiro", "GIG"], ["Rome", "FCO"], ["Santorini", "JTR"], ["Singapore", "SIN"], ["Sydney", "SYD"],
+  ["Tokyo", "HND"], ["Tokyo", "NRT"], ["Zanzibar", "ZNZ"],
+];
+const airportOrText = (v: string) => (v.match(/\(([A-Z]{3})\)\s*$/)?.[1] ?? v);
+
 // Destination searches to try: misspellings show fuzzy search, plain words full-text,
 // and "somewhere warm to learn to ride waves" shows meaning (vector) search alone
 const SAVED_SEARCHES = ["places where i can surf", "safary", "santorni", "hikng in the mountains", "temples and markets", "somewhere warm to learn to ride waves", "northern lights"];
@@ -389,7 +402,7 @@ export default function Home() {
         url = `${API_BASE}/api/search?q=${encodeURIComponent(q ?? destQ)}&topk=8`;
       } else if (kind === "Flights") {
         const ret = tripType === "round" ? flightReturn : "";
-        url = `${API_BASE}/api/flights?origin=${encodeURIComponent(flightFrom)}&destination=${encodeURIComponent(flightTo)}&date=${encodeURIComponent(flightDate)}&return_date=${encodeURIComponent(ret)}&cabin_class=${encodeURIComponent(cabinClass)}&passengers=${passengers}&topk=8`;
+        url = `${API_BASE}/api/flights?origin=${encodeURIComponent(airportOrText(flightFrom))}&destination=${encodeURIComponent(airportOrText(flightTo))}&date=${encodeURIComponent(flightDate)}&return_date=${encodeURIComponent(ret)}&cabin_class=${encodeURIComponent(cabinClass)}&passengers=${passengers}&topk=8`;
       } else if (kind === "Hotels") {
         url = `${API_BASE}/api/hotels?destination=${encodeURIComponent(hotelDest)}&checkin=${encodeURIComponent(hotelCheckin)}&checkout=${encodeURIComponent(hotelCheckout)}&rooms=${rooms}&guests=${guests}&topk=8`;
       } else if (kind === "Activities") {
@@ -619,10 +632,13 @@ export default function Home() {
           </label>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
-          <input type="text" value={flightFrom} onChange={e => setFlightFrom(e.target.value)}
+          <datalist id="atlas-airports">
+            {AIRPORTS.map(([city, code]) => <option key={code} value={`${city} (${code})`} />)}
+          </datalist>
+          <input type="text" list="atlas-airports" value={flightFrom} onChange={e => setFlightFrom(e.target.value)}
             onKeyDown={e => e.key === "Enter" && runSearch("Flights")}
             placeholder="From: city, country or airport (e.g. Sydney, SYD)" className={plainInput} />
-          <input type="text" value={flightTo} onChange={e => setFlightTo(e.target.value)}
+          <input type="text" list="atlas-airports" value={flightTo} onChange={e => setFlightTo(e.target.value)}
             onKeyDown={e => e.key === "Enter" && runSearch("Flights")}
             placeholder="To: city, country or airport (e.g. Japan, HND)" className={plainInput} />
         </div>
