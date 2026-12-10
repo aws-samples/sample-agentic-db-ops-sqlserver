@@ -386,7 +386,12 @@ export default function Home() {
       if (tripType === "round" && flightReturn < flightDate) return "The return date is before the departure date.";
       return null;
     }
-    if (kind === "Hotels") return hotelDest.trim() ? null : "Enter a city or an amenity.";
+    if (kind === "Hotels") {
+      if (!hotelDest.trim()) return "Enter a city or an amenity.";
+      if (!hotelCheckin || !hotelCheckout) return "Pick check-in and check-out dates.";
+      if (hotelCheckout <= hotelCheckin) return "Check-out must be after check-in.";
+      return null;
+    }
     if (kind === "Activities") return actQ.trim() ? null : "Enter an activity, for example: diving.";
     return carLoc.trim() ? null : "Enter a pick-up city.";
   }
