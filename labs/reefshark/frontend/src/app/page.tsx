@@ -41,6 +41,36 @@ const AIRPORTS: [string, string][] = [
 ];
 const airportOrText = (v: string) => (v.match(/\(([A-Z]{3})\)\s*$/)?.[1] ?? v);
 
+// Saved searches for the other tabs. Each fills every field the tab needs (dates included),
+// and each one returns results in the lab data.
+type SavedFill = { label: string; set: Record<string, string | number> };
+const SAVED_BY_TAB: Record<"Flights" | "Hotels" | "Activities" | "Cars", SavedFill[]> = {
+  Flights: [
+    { label: "London to Santorini, July", set: { from: "London (LHR)", to: "Santorini (JTR)", date: "2027-07-10", trip: "oneway" } },
+    { label: "Newark to Rome, March", set: { from: "New York (EWR)", to: "Rome (FCO)", date: "2027-03-01", trip: "oneway" } },
+    { label: "Sydney to Japan, round trip", set: { from: "Sydney (SYD)", to: "Japan", date: "2027-01-15", ret: "2027-01-25", trip: "round" } },
+    { label: "Bali to Tokyo, February", set: { from: "Bali (DPS)", to: "Tokyo (HND)", date: "2027-02-10", trip: "oneway" } },
+  ],
+  Hotels: [
+    { label: "Bali, 5 nights in July", set: { dest: "Bali", in: "2027-07-10", out: "2027-07-15" } },
+    { label: "Tokyo, 3 nights in April", set: { dest: "Tokyo", in: "2027-04-05", out: "2027-04-08" } },
+    { label: "Rome, a weekend in May", set: { dest: "Rome", in: "2027-05-14", out: "2027-05-16" } },
+    { label: "Beachfront, a week in June", set: { dest: "beachfront", in: "2027-06-01", out: "2027-06-08" } },
+  ],
+  Activities: [
+    { label: "Diving", set: { q: "diving" } },
+    { label: "Cooking class", set: { q: "cooking class" } },
+    { label: "Wine tasting", set: { q: "wine tasting" } },
+    { label: "Northern lights", set: { q: "northern lights" } },
+  ],
+  Cars: [
+    { label: "SUV for 5 in Bali", set: { loc: "Bali", type: "SUV", seats: 5 } },
+    { label: "Economy in London", set: { loc: "London", type: "Economy", seats: 1 } },
+    { label: "Van for 7 in Cape Town", set: { loc: "Cape Town", type: "Van", seats: 7 } },
+    { label: "Luxury in Rome", set: { loc: "Rome", type: "Luxury", seats: 1 } },
+  ],
+};
+
 // Destination searches to try: misspellings show fuzzy search, plain words full-text,
 // and "somewhere warm to learn to ride waves" shows meaning (vector) search alone
 const SAVED_SEARCHES = ["places where i can surf", "safary", "santorni", "hikng in the mountains", "temples and markets", "somewhere warm to learn to ride waves", "northern lights"];
@@ -508,6 +538,27 @@ export default function Home() {
     setWizardStarted(false);
   }
 
+  // A saved search fills the form, then searches once React has applied the new values
+  const [pendingSearch, setPendingSearch] = useState<Exclude<Tab, "Plan Trip"> | null>(null);
+  useEffect(() => {
+    if (pendingSearch) { runSearch(pendingSearch); setPendingSearch(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSearch]);
+  function applySaved(tab: keyof typeof SAVED_BY_TAB, f: SavedFill) {
+    const v = f.set;
+    if (tab === "Flights") {
+      setFlightFrom(String(v.from)); setFlightTo(String(v.to)); setFlightDate(String(v.date));
+      setTripType(v.trip === "round" ? "round" : "oneway"); setFlightReturn(v.ret ? String(v.ret) : "");
+    } else if (tab === "Hotels") {
+      setHotelDest(String(v.dest)); setHotelCheckin(String(v.in)); setHotelCheckout(String(v.out));
+    } else if (tab === "Activities") {
+      setActQ(String(v.q));
+    } else {
+      setCarLoc(String(v.loc)); setCarType(String(v.type)); setCarSeats(Number(v.seats));
+    }
+    setPendingSearch(tab);
+  }
+
   function switchTab(tab: Tab) {
     setActiveTab(tab);
     setResults([]);
@@ -787,6 +838,15 @@ export default function Home() {
                 {SAVED_SEARCHES.map(q => (
                   <button key={q} type="button" onClick={() => { setDestQ(q); runSearch("Destinations", q); }} disabled={searching}
                     className="text-sm text-indigo-700 border border-indigo-200 rounded-full px-3 py-1 hover:bg-indigo-50">{q}</button>
+                ))}
+              </div>
+            )}
+            {activeTab !== "Destinations" && activeTab !== "Plan Trip" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-slate-500">Saved searches:</span>
+                {SAVED_BY_TAB[activeTab as keyof typeof SAVED_BY_TAB].map(f => (
+                  <button key={f.label} type="button" onClick={() => applySaved(activeTab as keyof typeof SAVED_BY_TAB, f)} disabled={searching}
+                    className="text-sm text-indigo-700 border border-indigo-200 rounded-full px-3 py-1 hover:bg-indigo-50">{f.label}</button>
                 ))}
               </div>
             )}
