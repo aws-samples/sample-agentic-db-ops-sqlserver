@@ -27,6 +27,7 @@ from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
 from strands.models import BedrockModel
 
 from common import GRAPH, REGION, local, sparql, sql
+from stay_rules import amenity_set, stay_fit
 from rank import RETRIEVERS, SQL_RETRIEVERS, search
 from ops.disruption import assess
 
@@ -193,6 +194,61 @@ def find_flights(origin: str, destination: str, month: int = 0) -> str:
     return json.dumps({"origin": origin, "destination": destination, "flights": flights}, default=str)
 
 
+@tool
+def search_stays(destination: str, suitable_for: str = "", amenity: str = "", max_price: float = 0) -> str:
+    """Find stays in one destination. suitable_for is "Family" or "Couple" (the same rule the
+    graph uses: kids club or family rooms suit families, adults-only rules them out); amenity
+    filters by one amenity such as "kids_club" or "pool"; max_price is the nightly maximum in
+    USD. Returns each stay with its record ID, best rated first. An empty list means no stay
+    in the data matches."""
+    _note("search_stays", destination=destination, suitable_for=suitable_for, amenity=amenity, max_price=max_price)
+    rows = sql("""SELECT p.property_id, p.name, p.property_type, p.star_rating, p.nightly_price_usd,
+                         p.avg_review_score, CAST(p.amenities AS NVARCHAR(400)) AS amenities
+                  FROM dbo.Properties p JOIN dbo.Destinations d ON d.destination_id = p.destination_id
+                  WHERE p.is_active = 1 AND d.name = %s
+                  ORDER BY p.avg_review_score DESC, p.property_id""", (destination,))
+    want = suitable_for.strip().capitalize()
+    tag = amenity.strip().lower().replace(" ", "_")
+    stays = []
+    for r in rows:
+        amenities = amenity_set(r["amenities"])
+        suitable, not_suitable = stay_fit(amenities)
+        if want and (want not in suitable or want in not_suitable):
+            continue
+        if tag and tag not in amenities:
+            continue
+        if max_price and r["nightly_price_usd"] is not None and float(r["nightly_price_usd"]) > float(max_price):
+            continue
+        rid = f"Properties#{r['property_id']}"
+        EVIDENCE[rid] = None
+        stays.append({"record": rid, "name": r["name"], "type": r["property_type"], "stars": r["star_rating"],
+                      "nightly_price_usd": r["nightly_price_usd"], "review_score": r["avg_review_score"],
+                      "amenities": sorted(amenities), "suitable_for": sorted(suitable),
+                      "not_suitable_for": sorted(not_suitable)})
+    return json.dumps({"destination": destination, "known_destination": bool(rows), "stays": stays}, default=str)
+
+
+@tool
+def search_cars(place: str, car_type: str = "", min_seats: int = 1) -> str:
+    """Find rental cars in a city or a country. car_type is one of Economy, Compact, SUV,
+    Luxury or Van; min_seats is the fewest seats needed. Returns each car with its record ID,
+    cheapest first. An empty list means no car in the data matches."""
+    _note("search_cars", place=place, car_type=car_type, min_seats=min_seats)
+    rows = sql("""SELECT TOP 8 c.CarID, c.Company, c.CarType, c.Model, c.Seats, c.Transmission, c.PricePerDay, c.City
+                  FROM dbo.Cars c JOIN dbo.Destinations d ON d.DestinationID = c.DestinationID
+                  WHERE c.Available = 1 AND (c.City = %s OR d.Country = %s)
+                    AND (%s = '' OR c.CarType = %s) AND c.Seats >= %d
+                  ORDER BY c.PricePerDay, c.CarID""",
+               (place, place, car_type, car_type, int(min_seats or 1)), database="TravelHub")
+    cars = []
+    for r in rows:
+        rid = f"Cars#{r['CarID']}"
+        EVIDENCE[rid] = None
+        cars.append({"record": rid, "car": f"{r['Company']} {r['Model']}", "type": r["CarType"], "seats": r["Seats"],
+                     "transmission": r["Transmission"], "price_per_day_usd": r["PricePerDay"], "city": r["City"]})
+    return json.dumps({"place": place, "cars": cars}, default=str)
+
+
 # Lab 3, 4.1 Step 4: this tool is ready, but Kai cannot call it until you add it to tools=[...]
 # in agent = Agent(...) below, then refresh the deployed Kai with agentcore/deploy_kai.sh.
 @tool
@@ -246,7 +302,9 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
    ruled it out, for example an adults-only resort for a family.
 7. For flights between two places ("EWR to Rome"), call find_flights. If it returns no
    flights, say Atlas has no flights on that route; do not guess.
-8. When a flight delay is reported, call assess_flight_delay instead of searching. Report the
+8. For a stay or a rental car in a place, call search_stays or search_cars, with the
+   traveler's needs as filters (family, kids club, seats). Say so when none matches.
+9. When a flight delay is reported, call assess_flight_delay instead of searching. Report the
    new arrival, each booking that misses its connection with the hotel and tour at risk (by name),
    the earliest rebooking with seats for it, and any knock-on rotation. Cite computed values
    such as the new arrival or a buffer with [Disruption#<flight_id>].
@@ -262,7 +320,7 @@ For a delay, answer in at most 250 words, one line per affected booking."""
 agent = Agent(
     model=BedrockModel(model_id=MODEL_ID, region_name=REGION),
     system_prompt=SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT,
-    tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, find_flights, assess_flight_delay],
+    tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, find_flights, search_stays, search_cars, assess_flight_delay],
     callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
 )
 

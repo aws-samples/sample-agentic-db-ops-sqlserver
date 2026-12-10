@@ -50,7 +50,7 @@ echo "2. Package"
 STAGE="$BUILD/stage"; ZIP="$BUILD/agent_kai.zip"
 rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
 cp -r "$BUILD/deps/." "$STAGE/"
-cp "$SRC"/common.py "$SRC"/graph_search.py "$SRC"/rank.py "$SRC"/agent_kai.py "$STAGE/"
+cp "$SRC"/common.py "$SRC"/graph_search.py "$SRC"/rank.py "$SRC"/agent_kai.py "$SRC"/stay_rules.py "$STAGE/"
 cp -r "$SRC/ops" "$SRC/queries" "$STAGE/"
 cp "$AGENTCORE_DIR/main.py" "$STAGE/main.py"
 find "$STAGE" -name "__pycache__" -prune -exec rm -rf {} +

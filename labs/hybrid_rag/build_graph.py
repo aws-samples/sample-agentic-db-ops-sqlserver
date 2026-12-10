@@ -14,6 +14,7 @@ import re
 from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef
 
 from common import GRAPH, sparql, sparql_update, sql, local
+from stay_rules import amenity_set, stay_fit
 
 ATL = Namespace("http://atlas.example/ontology#")
 ID = Namespace("http://atlas.example/id/")
@@ -91,7 +92,7 @@ def build_instances(g):
 
     for s in sql("SELECT property_id, destination_id, name, property_type, CAST(amenities AS NVARCHAR(400)) AS amenities FROM Properties WHERE is_active = 1"):
         node = ID[f"stay-{s['property_id']}"]
-        amenities = {k for k, v in json.loads(s["amenities"] or "{}").items() if v in (True, 1)}
+        amenities = amenity_set(s["amenities"])
         dest = ID[f"dest-{s['destination_id']}"]
         g.add((node, RDF.type, ATL.Stay))
         g.add((node, RDFS.label, Literal(s["name"])))
@@ -100,11 +101,11 @@ def build_instances(g):
         g.add((dest, ATL.hasStay, node))
         for amenity in sorted(amenities):
             g.add((node, ATL.amenity, Literal(amenity)))
-        if amenities & {"kids_club", "family_suites", "family_rooms"}:
-            g.add((node, ATL.suitableFor, ATL.Family))
-        if "adults_only" in amenities:
-            g.add((node, ATL.notSuitableFor, ATL.Family))
-            g.add((node, ATL.suitableFor, ATL.Couple))
+        suitable, not_suitable = stay_fit(amenities)
+        for who in sorted(suitable):
+            g.add((node, ATL.suitableFor, ATL[who]))
+        for who in sorted(not_suitable):
+            g.add((node, ATL.notSuitableFor, ATL[who]))
         if "beachfront" in amenities:
             g.add((node, ATL.hasFeature, ATL.Coast))
         stats["stays"] += 1
