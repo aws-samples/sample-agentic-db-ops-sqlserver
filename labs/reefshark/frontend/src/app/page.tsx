@@ -28,6 +28,9 @@ interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; 
 const newConversationId = () =>
   (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-atlas`;
 
+// Destination searches to try; the misspellings show fuzzy matching
+const SAVED_SEARCHES = ["tropical beach", "desrt", "santorni", "snorkeling", "northern lights", "ancient ruins", "wine country"];
+
 function stepLabel(s: KaiStep): string {
   const a = s.args || {};
   switch (s.tool) {
@@ -357,13 +360,13 @@ export default function Home() {
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   useEffect(() => { scrollToBottom(); }, [messages]);
 
-  async function runSearch(kind: Exclude<Tab, "Plan Trip">) {
+  async function runSearch(kind: Exclude<Tab, "Plan Trip">, q?: string) {
     setSearching(true);
     setSearchErr(null);
     try {
       let url = "";
       if (kind === "Destinations") {
-        url = `${API_BASE}/api/search?q=${encodeURIComponent(destQ)}&topk=8`;
+        url = `${API_BASE}/api/search?q=${encodeURIComponent(q ?? destQ)}&topk=8`;
       } else if (kind === "Flights") {
         const ret = tripType === "round" ? flightReturn : "";
         url = `${API_BASE}/api/flights?origin=${encodeURIComponent(flightFrom)}&destination=${encodeURIComponent(flightTo)}&date=${encodeURIComponent(flightDate)}&return_date=${encodeURIComponent(ret)}&cabin_class=${encodeURIComponent(cabinClass)}&passengers=${passengers}&topk=8`;
@@ -730,6 +733,15 @@ export default function Home() {
                     placeholder="Try: beach, skiing, northern lights, temples, wine, safari..." className={inputCls} />
                 </div>
                 <button onClick={() => runSearch("Destinations")} disabled={searching} className={btnCls}>Search</button>
+              </div>
+            )}
+            {activeTab === "Destinations" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-slate-500">Saved searches:</span>
+                {SAVED_SEARCHES.map(q => (
+                  <button key={q} type="button" onClick={() => { setDestQ(q); runSearch("Destinations", q); }} disabled={searching}
+                    className="text-sm text-indigo-700 border border-indigo-200 rounded-full px-3 py-1 hover:bg-indigo-50">{q}</button>
+                ))}
               </div>
             )}
             {activeTab === "Flights" && FlightsForm()}
