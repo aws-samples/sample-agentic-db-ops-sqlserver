@@ -167,6 +167,32 @@ def get_record(record_id: str) -> str:
     return json.dumps(EVIDENCE[record_id], default=str)
 
 
+@tool
+def find_flights(origin: str, destination: str, month: int = 0) -> str:
+    """Find flights between two places. Each place can be a city, a country or an airport
+    code, for example "EWR" to "Rome" or "UK" to "Greece". month (1-12) limits the search to
+    that month; 0 means from today. Returns up to five flights, earliest first, each with its
+    record ID. An empty list means Atlas has no flights on that route."""
+    _note("find_flights", origin=origin, destination=destination, month=month)
+    start = None
+    if month and 1 <= int(month) <= 12:
+        # The flight data covers September 2026 to August 2027
+        start = f"{2026 if int(month) >= 9 else 2027}-{int(month):02d}-01"
+    rows = sql("EXEC dbo.usp_App_SearchFlights %s, %s, %s, N'', 1, 5",
+               (origin, destination, start), database="TravelHub")
+    if start:
+        rows = [r for r in rows if str(r["DepartDate"]).startswith(start[:7])]
+    flights = []
+    for r in rows:
+        rid = f"Flights#{r['FlightID']}"
+        EVIDENCE[rid] = None
+        flights.append({"record": rid, "flight": f"{r['Airline']} {r['FlightNumber']}",
+                        "from": f"{r['OriginCity']} ({r['OriginAirport']})", "to": f"{r['DestCity']} ({r['DestAirport']})",
+                        "date": r["DepartDate"], "departs": r["DepartTime"], "arrives": r["ArriveTime"],
+                        "price_usd": r["Price"], "seats": r["SeatsAvailable"]})
+    return json.dumps({"origin": origin, "destination": destination, "flights": flights}, default=str)
+
+
 # Lab 3, 4.1 Step 4: this tool is ready, but Kai cannot call it until you add it to tools=[...]
 # in agent = Agent(...) below, then refresh the deployed Kai with agentcore/deploy_kai.sh.
 @tool
@@ -218,7 +244,9 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
 5. Before you say an amenity or feature is missing, read the record with get_record.
 6. If a graph fact marks an option "not suitable" for the traveler, name it and say why you
    ruled it out, for example an adults-only resort for a family.
-7. When a flight delay is reported, call assess_flight_delay instead of searching. Report the
+7. For flights between two places ("EWR to Rome"), call find_flights. If it returns no
+   flights, say Atlas has no flights on that route; do not guess.
+8. When a flight delay is reported, call assess_flight_delay instead of searching. Report the
    new arrival, each booking that misses its connection with the hotel and tour at risk (by name),
    the earliest rebooking with seats for it, and any knock-on rotation. Cite computed values
    such as the new arrival or a buffer with [Disruption#<flight_id>].
@@ -234,7 +262,7 @@ For a delay, answer in at most 250 words, one line per affected booking."""
 agent = Agent(
     model=BedrockModel(model_id=MODEL_ID, region_name=REGION),
     system_prompt=SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT,
-    tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, assess_flight_delay],
+    tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, find_flights, assess_flight_delay],
     callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
 )
 

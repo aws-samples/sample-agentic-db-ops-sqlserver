@@ -99,6 +99,13 @@ BEGIN
     (N'Maldives','MLE'),(N'Marrakech','RAK'),(N'New York','JFK'),(N'Paris','CDG'),(N'Phuket','HKT'),
     (N'Prague','PRG'),(N'Queenstown','ZQN'),(N'Reykjavik','KEF'),(N'Rio de Janeiro','GIG'),(N'Rome','FCO'),
     (N'Santorini','JTR'),(N'Singapore','SIN'),(N'Sydney','SYD'),(N'Tokyo','HND'),(N'Zanzibar','ZNZ');
+    -- Other airports that serve the same city, so "EWR" or "LGW" finds it too
+    DECLARE @alsoServes TABLE (Code CHAR(3) PRIMARY KEY, City NVARCHAR(200));
+    INSERT INTO @alsoServes VALUES
+    ('EWR',N'New York'),('LGA',N'New York'),('LGW',N'London'),('STN',N'London'),('LTN',N'London'),
+    ('LCY',N'London'),('ORY',N'Paris'),('BVA',N'Paris'),('NRT',N'Tokyo'),('ITM',N'Kyoto'),
+    ('DMK',N'Bangkok'),('SAW',N'Istanbul'),('CIA',N'Rome'),('DWC',N'Dubai'),('SDU',N'Rio de Janeiro'),
+    ('EIN',N'Amsterdam'),('GRO',N'Barcelona'),('XSP',N'Singapore'),('OGG',N'Hawaii'),('KOA',N'Hawaii');
     DECLARE @places TABLE (City NVARCHAR(200) PRIMARY KEY, Country NVARCHAR(200), Code CHAR(3));
     INSERT INTO @places
     SELECT d.DisplayName, MAX(d.Country), MAX(a.Code)
@@ -111,16 +118,16 @@ BEGIN
     DECLARE @from TABLE (City NVARCHAR(200) PRIMARY KEY, Code CHAR(3));
     DECLARE @to   TABLE (City NVARCHAR(200) PRIMARY KEY, Code CHAR(3));
     INSERT INTO @from SELECT City, Code FROM @places
-    WHERE @o = N'' OR LOWER(Code) = @o OR LOWER(City) LIKE @o + N'%' OR LOWER(City) LIKE N'% ' + @o + N'%' OR LOWER(Country) = @o
+    WHERE @o = N'' OR LOWER(Code) = @o OR City IN (SELECT City FROM @alsoServes WHERE LOWER(Code) = @o) OR LOWER(City) LIKE @o + N'%' OR LOWER(City) LIKE N'% ' + @o + N'%' OR LOWER(Country) = @o
           OR (LEN(@o) >= 4 AND (JARO_WINKLER_SIMILARITY(@o, LOWER(City)) >= 90
                                 OR JARO_WINKLER_SIMILARITY(@o, LOWER(Country)) >= 90));
     INSERT INTO @to SELECT City, Code FROM @places
-    WHERE @d = N'' OR LOWER(Code) = @d OR LOWER(City) LIKE @d + N'%' OR LOWER(City) LIKE N'% ' + @d + N'%' OR LOWER(Country) = @d
+    WHERE @d = N'' OR LOWER(Code) = @d OR City IN (SELECT City FROM @alsoServes WHERE LOWER(Code) = @d) OR LOWER(City) LIKE @d + N'%' OR LOWER(City) LIKE N'% ' + @d + N'%' OR LOWER(Country) = @d
           OR (LEN(@d) >= 4 AND (JARO_WINKLER_SIMILARITY(@d, LOWER(City)) >= 90
                                 OR JARO_WINKLER_SIMILARITY(@d, LOWER(Country)) >= 90));
 
     SELECT TOP (@TopK)
-        f.Airline, f.FlightNumber, f.OriginCity, f.DestCity, f.Origin, f.Destination,
+        f.FlightID, f.Airline, f.FlightNumber, f.OriginCity, f.DestCity, f.Origin, f.Destination,
         CONVERT(varchar(10), f.DepartDate, 23) AS DepartDate,
         CONVERT(varchar(5),  f.DepartTime, 108) AS DepartTime,
         CONVERT(varchar(5),  f.ArriveTime, 108) AS ArriveTime,
