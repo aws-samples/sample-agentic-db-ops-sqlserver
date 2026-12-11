@@ -35,8 +35,8 @@ MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
 # Without the graph, Kai searches only the SQL Server retrievers and has no graph tools.
 NO_GRAPH = os.getenv("KAI_NO_GRAPH") == "1" or "--no-graph" in sys.argv[1:]
 RECORD_ID = re.compile(r"(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+")
-# A citation is a bracket holding one or more record IDs: [Activities#10] or [Properties#11; Properties#12]
-CITATION_GROUP = re.compile(r"\[((?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+(?:\s*[;,]\s*(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+)*)\]")
+# A citation is a bracket holding one or more record IDs: [Activities#10] or [Properties#11; Properties#12] or [Flights#1 + Flights#2]
+CITATION_GROUP = re.compile(r"\[((?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+(?:\s*[;,+]\s*(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+)*)\]")
 
 
 def citations(text):
@@ -384,10 +384,12 @@ def check_answer(text):
             # Whole-number match: "7" must appear as its own number, not inside "467"
             record_numbers = set(re.findall(r"\d+(?:\.\d+)?", records))
             record_numbers |= {x.split(".")[0] for x in record_numbers} | {x.rstrip("0").rstrip(".") for x in record_numbers if "." in x}
+            record_numbers |= {x.lstrip("0") or "0" for x in record_numbers if x.isdigit()}  # "07" in 2027-07-10 matches "7"
             for n in numbers:
                 if n in ASKED_NUMBERS:
                     continue
-                if n not in record_numbers and n.rstrip("0").rstrip(".") not in record_numbers:
+                if n not in record_numbers and n.rstrip("0").rstrip(".") not in record_numbers \
+                        and (n.lstrip("0") or "0") not in record_numbers:
                     problems.append(f"states {n}, which the cited record does not contain: \"{s[:80]}\"")
     return problems
 

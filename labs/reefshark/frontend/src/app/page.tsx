@@ -105,8 +105,8 @@ const DOT_CLS: Record<KaiStep["state"], string> = {
 };
 
 // Kai's answers are light markdown: **bold**, paragraphs, "- " bullets, and citations such as
-// [Activities#10] or [Properties#11; Properties#12]. Render them as React elements (no raw HTML).
-const CITE = /\[((?:TravelHub\.)?[A-Za-z]+#\d+(?:\s*[;,]\s*(?:TravelHub\.)?[A-Za-z]+#\d+)*)\]/g;
+// [Activities#10], [Properties#11; Properties#12] or [Flights#1 + Flights#2]. Render them as React elements (no raw HTML).
+const CITE = /\[((?:TravelHub\.)?[A-Za-z]+#\d+(?:\s*[;,+]\s*(?:TravelHub\.)?[A-Za-z]+#\d+)*)\]/g;
 
 function inline(text: string, key: string, onCite?: (id: string) => void): ReactNode[] {
   const out: ReactNode[] = [];
@@ -117,7 +117,7 @@ function inline(text: string, key: string, onCite?: (id: string) => void): React
     let last = 0;
     for (const m of body.matchAll(CITE)) {
       pieces.push(body.slice(last, m.index));
-      m[1].split(/\s*[;,]\s*/).forEach(id => pieces.push(
+      m[1].split(/\s*[;,+]\s*/).forEach(id => pieces.push(
         <button type="button" key={`${key}-${i}-${m.index}-${id}`} title={`Open ${id}`} onClick={() => onCite?.(id)}
           className="inline-block align-middle ml-1 px-1.5 py-px rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-500 whitespace-nowrap hover:border-indigo-400 hover:text-indigo-700">
           {id.replace("TravelHub.", "").replace("#", " ")}
@@ -348,7 +348,7 @@ function ToolChips({ steps, collapsible = false }: { steps: KaiStep[]; collapsib
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
         className="text-xs text-slate-500 hover:text-indigo-700 flex items-center gap-1">
         <span aria-hidden="true">{open ? "\u25be" : "\u25b8"}</span>
-        {calls} tool call{calls === 1 ? "" : "s"} \u00b7 {(totalMs / 1000).toFixed(1)} s{checkText ? ` \u00b7 ${checkText}` : ""}
+        {calls} tool call{calls === 1 ? "" : "s"} · {(totalMs / 1000).toFixed(1)} s{checkText ? ` \u00b7 ${checkText}` : ""}
       </button>
       {open && <div className="mt-1.5">{chips}</div>}
     </div>

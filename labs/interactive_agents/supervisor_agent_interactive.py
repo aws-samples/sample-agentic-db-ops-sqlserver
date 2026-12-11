@@ -642,6 +642,9 @@ PHASE 4 - ACTION: choose the cheapest fix that addresses the Phase 2 mechanism.
   (RESOURCE_SEMAPHORE + many identical queries) or session termination state it plainly
 
   RULES FOR ACTIONS:
+  - Only call invoke_actions_agent when the user asks to fix, apply or remediate. For
+    diagnosis questions (root cause, why is it slow, check the alarm), stop after Phase 3
+    and end with the root cause and the corrected T-SQL as a recommendation.
   - An index CANNOT fix a wrong join grain, an implicit conversion, or a scalar UDF. If
     Phase 2 shows one of those, recommending an index is wrong. Recommend the rewrite.
   - When you recommend a rewrite you MUST output the corrected T-SQL in full, plus one line
