@@ -174,18 +174,8 @@ if not flights:
     cur.execute(SAMPLE % "")
     flights = cur.fetchall()
 
-# Open a new connection for every call. SQL Server keeps running a connection's
-# requests on the scheduler it started on, so a few long-lived connections can
-# pile onto one or two of the four CPUs and leave the others idle (seen as about
-# 50% CPU with 6 workers). A new connection is placed on the least-loaded
-# scheduler, which spreads the work across all CPUs.
 while time.time() < end_time:
     try:
-        try:
-            conn.close()
-        except Exception:
-            pass
-        conn = connect(); cur = conn.cursor()
         fn, dep = random.choice(flights)
         if scenario == "seatmap":
             cur.execute("EXEC dbo.usp_GetSeatMap @FlightNumber=%s, @DepartureDate=%s", (fn.lower(), dep[:10]))

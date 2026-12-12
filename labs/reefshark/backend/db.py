@@ -288,6 +288,31 @@ def rds_cpu(minutes=10):
     return series, current
 
 
+@functools.lru_cache(maxsize=1)
+def _logs():
+    return boto3.client("logs", region_name=REGION)
+
+
+@functools.lru_cache(maxsize=1)
+def _resource_id():
+    return boto3.client("rds", region_name=REGION).describe_db_instances(
+        DBInstanceIdentifier=RDS_INSTANCE_ID)["DBInstances"][0]["DbiResourceId"]
+
+
+def os_cpu():
+    """Instance CPU from RDS Enhanced Monitoring (1-second samples), or None.
+
+    This is the CPU that CloudWatch CPUUtilization and the alarm report. The resource
+    pool counters in sql_activity() count only CPU charged to queries, so they read low
+    when SQL Server spends CPU outside a query."""
+    events = _logs().get_log_events(logGroupName="RDSOSMetrics", logStreamName=_resource_id(),
+                                    limit=1, startFromHead=False)["events"]
+    if not events or time.time() - events[-1]["timestamp"] / 1000.0 > 120:
+        return None
+    used = 100.0 - json.loads(events[-1]["message"])["cpuUtilization"].get("idle", 100.0)
+    return round(min(100.0, max(0.0, used)), 1)
+
+
 def sql_activity():
     """Blocking sessions, active user sessions, and batch requests/sec (1s sample)."""
     conn = get_conn_named(TRAVELHUB_DB)
@@ -315,7 +340,8 @@ def sql_activity():
         conn.close()
 
 
-# Live CPU samples (SQL Server CPU from the resource pools, 2-second window),
+# Live CPU samples (instance CPU from Enhanced Monitoring, or SQL Server CPU from the
+# resource pools when Enhanced Monitoring is unavailable),
 # kept for the last 10 minutes. CloudWatch CPUUtilization is 1-minute data that
 # arrives 1 to 2 minutes late, so it is shown separately as the alarm's view.
 LIVE_WINDOW_SEC = 600
@@ -338,6 +364,12 @@ def metrics():
         act = sql_activity()
     except Exception as e:
         act["error"] = str(e)
+    try:
+        cpu = os_cpu()
+        if cpu is not None:
+            act["cpu"] = cpu
+    except Exception:
+        pass  # Enhanced Monitoring unavailable: keep the resource pool estimate
     now = time.time()
     if act.get("cpu") is not None and (not _live or now - _live[-1][0] >= 4):
         _live.append((now, act["cpu"]))

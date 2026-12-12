@@ -4,6 +4,7 @@ from strands.models import BedrockModel
 import boto3
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any
 
@@ -446,6 +447,14 @@ def invoke_custom_agent_query(agent_name: str, question: str) -> Dict[str, Any]:
     """Invoke a specific agent with a custom question"""
     return invoke_agent_runtime(agent_name, question)
 
+# The Supervisor may change the database only when the user's current prompt asks for a
+# change. A diagnosis question ("find the root cause") never reaches the Actions Agent,
+# whatever the model decides. This check is in code, so a prompt cannot talk it away.
+ACTION_WORDS = re.compile(r"\b(fix|apply|remediate|resolve|repair|create|update|rebuild|reorgani[sz]e|"
+                          r"recompile|force|unforce|run|drop|delete|alter|execute)\b", re.IGNORECASE)
+CURRENT_PROMPT = {"text": ""}
+
+
 @tool
 def invoke_actions_agent(action_request: str) -> Dict[str, Any]:
     """Invoke the Actions Agent to execute ONE specific database optimization action.
@@ -475,6 +484,10 @@ def invoke_actions_agent(action_request: str) -> Dict[str, Any]:
     """
     if actions_agent is None:
         return {'error': 'Actions Agent not available. Ensure actions_agent_interactive.py is in the same directory.'}
+    if not ACTION_WORDS.search(CURRENT_PROMPT["text"]):
+        return {'refused': 'The user asked for a diagnosis, not a change. Do not change the database. '
+                           'End with the root cause and the corrected T-SQL as a recommendation, '
+                           'and tell the user to ask you to fix it if they want it applied.'}
     return invoke_agent_runtime('actions_agent', action_request)
 
 # ===== SNS NOTIFICATION TOOL =====
@@ -728,29 +741,32 @@ DATA INTEGRITY RULES
 =====================================================================
 OUTPUT FORMAT
 =====================================================================
-After investigation, ALWAYS present your response in this structure:
+Keep the answer short and put what matters first. The user reads the top and may stop there.
+At most 250 words, not counting the T-SQL. Say each number once. Do not narrate what you will do next.
 
-## Findings
-[Numbered facts from diagnostic tools - data only, no opinions]
+## Summary
+[One or two sentences: severity (CRITICAL / WARNING / INFO), the object at fault, and the two
+numbers that prove it, for example CPU percent and rows read versus rows returned.]
 
 ## Root Cause
-[YOUR analysis connecting the dots - how findings relate to each other]
-[State severity: CRITICAL / WARNING / INFO]
-[Note any DATA GAPS: tools that failed or returned nothing]
+[Two to four bullets: the mechanism from the plan, the evidence, and in one line why an index or
+a statistics update would not fix it, if that applies.]
 
-## Remediation Plan
-| Step | Action | Fixes | Risk | Downtime |
-|------|--------|-------|------|----------|
-| 1    | ...    | ...   | ...  | ...      |
-| 2    | ...    | ...   | ...  | ...      |
+## Fix
+[The corrected T-SQL in full, then one line on what changed and why it removes the mechanism.
+Give one version only. Do not offer alternatives unless a tool result shows the choice matters.]
 
-Mark steps that require human action (e.g., "HUMAN: terminate application" or "HUMAN: rewrite SP").
-Mark steps the agent can execute (e.g., "AGENT: create index").
+## Next Step
+[One line. After a diagnosis: say "Ask me to fix it and I will submit it for approval."
+After a fix: the verification result, baseline versus current CPU and AAS.]
 
-## Expected Outcome
-[What metrics improve after the plan executes]
+## Evidence
+[At most six numbered facts, one line each, each with a number from a tool result.]
+[DATA GAPS: one line, only if a tool failed or returned nothing.]
 
-Shall I proceed with the executable steps?
+Do NOT add an Expected Outcome section, a remediation table, or advice on code reviews or
+throttling. If remediation needs more than one change, list the changes as one line each under
+Next Step and ask before executing.
 
 FOLLOW-UP QUERIES:
 If the phased tools (invoke_wait_analysis, invoke_plan_analysis, invoke_schema_analysis) do
@@ -826,6 +842,7 @@ if __name__ == "__main__":
         if prompt.strip():
             # The Supervisor's own callback handler already streams the answer to stdout.
             # Printing response text again would duplicate the entire response.
+            CURRENT_PROMPT["text"] = prompt
             try:
                 agent(prompt)
             except Exception as e:

@@ -77,6 +77,42 @@ VERBOSE = os.getenv("KAI_VERBOSE") == "1"
 # Why each draft of the last answer failed the citation check, for the report.
 REVISIONS = []
 
+# One row per answer in TravelHub dbo.AgentAnswerAudit: the question, the answer, the records it
+# cited and a snapshot of those records as Kai saw them, so a person can check any answer later.
+SESSION_ID = str(__import__("uuid").uuid4())
+_AUDIT_READY = False
+AUDIT_DDL = """IF OBJECT_ID('dbo.AgentAnswerAudit', 'U') IS NULL
+CREATE TABLE dbo.AgentAnswerAudit (
+    AnswerID         BIGINT IDENTITY(1,1) PRIMARY KEY,
+    SessionID        VARCHAR(36)    NOT NULL,
+    AskedAt          DATETIME2(0)   NOT NULL DEFAULT SYSUTCDATETIME(),
+    Question         NVARCHAR(MAX)  NOT NULL,
+    Answer           NVARCHAR(MAX)  NOT NULL,
+    CitedRecords     NVARCHAR(MAX)  NOT NULL,  -- JSON list, for example ["Bookings#800001", "Flights#93661"]
+    EvidenceSnapshot NVARCHAR(MAX)  NOT NULL,  -- JSON: each cited record as Kai saw it
+    CheckPassed      BIT            NOT NULL,
+    CheckResult      NVARCHAR(2000) NOT NULL
+)"""
+
+
+def audit_answer(question, reply, status):
+    """Store one answer in TravelHub. A failure here is printed and never blocks the answer."""
+    global _AUDIT_READY
+    try:
+        if not _AUDIT_READY:
+            sql(AUDIT_DDL, database="TravelHub")
+            _AUDIT_READY = True
+        # Bracketed citations, plus record IDs the answer names in plain text (Kai often writes
+        # "Bookings#800001" as a line heading), when a tool returned them.
+        cited = list(dict.fromkeys(citations(reply) + [r for r in RECORD_ID.findall(reply) if r in EVIDENCE]))
+        snapshot = {c: (EVIDENCE.get(c) if EVIDENCE.get(c) is not None else _fetch(c)) for c in cited if c in EVIDENCE}
+        sql("INSERT INTO dbo.AgentAnswerAudit (SessionID, Question, Answer, CitedRecords, EvidenceSnapshot, CheckPassed, CheckResult) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (SESSION_ID, question[:20000], reply, json.dumps(cited), json.dumps(snapshot, default=str),
+             1 if status == "passed" else 0, status[:2000]), database="TravelHub")
+    except Exception as e:
+        print(f"answer audit skipped: {type(e).__name__}: {e}", flush=True)
+
 
 def _note(name, **args):
     if VERBOSE:
@@ -354,6 +390,8 @@ agent.hooks.add_callback(AfterToolCallEvent, _after_tool)
 
 def reset():
     """Start a new conversation: forget the messages, the evidence and the trace."""
+    global SESSION_ID
+    SESSION_ID = str(__import__("uuid").uuid4())
     EVIDENCE.clear()
     TRACE.clear()
     ASKED_NUMBERS.clear()
@@ -421,6 +459,7 @@ def answer(request, asked=None):
                           "Copy numbers exactly from the records; do not add any that are not there.")).strip()
         problems = _checked(reply)
     status = "passed" if not problems else "FAILED: " + "; ".join(problems)
+    audit_answer(asked if asked is not None else request, reply, status)
     return reply, status
 
 

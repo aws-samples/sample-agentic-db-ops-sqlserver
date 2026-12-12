@@ -11,6 +11,7 @@ from query_performance_tools import (
     get_recent_code_changes, get_procedure_definition,
     send_email_notification,
 )
+from remediation_tools import apply_procedure_fix
 
 TOOL_MAP = {
     "check_query_store_enabled": check_query_store_enabled,
@@ -28,6 +29,7 @@ TOOL_MAP = {
     "get_recent_code_changes": get_recent_code_changes,
     "get_procedure_definition": get_procedure_definition,
     "send_email_notification": send_email_notification,
+    "apply_procedure_fix": apply_procedure_fix,
 }
 
 import inspect
