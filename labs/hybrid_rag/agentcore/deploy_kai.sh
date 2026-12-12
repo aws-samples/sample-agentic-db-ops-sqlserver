@@ -73,7 +73,10 @@ aws s3 cp --only-show-errors --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
 echo "4. Deploy"
 ARTIFACT=$(printf '{"codeConfiguration":{"code":{"s3":{"bucket":"%s","prefix":"%s"}},"runtime":"PYTHON_3_12","entryPoint":["opentelemetry-instrument","main.py"]}}' "$BUCKET" "$KEY")
 NETWORK=$(printf '{"networkMode":"VPC","networkModeConfig":{"subnets":["%s","%s"],"securityGroups":["%s"]}}' "$SUBNET1" "$SUBNET2" "$SECURITY_GROUP_ID")
-ENVVARS=$(printf '{"AWS_REGION":"%s","DB_SECRET_ID":"%s","NEPTUNE_ENDPOINT":"%s","BEDROCK_MODEL_ID":"%s","AGENT_OBSERVABILITY_ENABLED":"true"}' "$AWS_REGION" "$DB_SECRET_ID" "$NEPTUNE_ENDPOINT" "$MODEL_ID")
+# Kai's safety guardrail, created at setup. It applies only when USE_SAFETY_GUARDRAIL is True in agent_kai.py.
+GUARDRAIL_ID=$(aws bedrock list-guardrails --region "$AWS_REGION" --query "guardrails[?name=='kai-safety-guardrail'].id | [0]" --output text 2>/dev/null || true)
+[ "$GUARDRAIL_ID" = "None" ] && GUARDRAIL_ID=""
+ENVVARS=$(printf '{"AWS_REGION":"%s","DB_SECRET_ID":"%s","NEPTUNE_ENDPOINT":"%s","BEDROCK_MODEL_ID":"%s","KAI_SAFETY_GUARDRAIL_ID":"%s","AGENT_OBSERVABILITY_ENABLED":"true"}' "$AWS_REGION" "$DB_SECRET_ID" "$NEPTUNE_ENDPOINT" "$MODEL_ID" "$GUARDRAIL_ID")
 ID=$(aws bedrock-agentcore-control list-agent-runtimes --region "$AWS_REGION" \
   --query "agentRuntimes[?agentRuntimeName=='$NAME'].agentRuntimeId | [0]" --output text)
 if [ "$ID" = "None" ] || [ -z "$ID" ]; then

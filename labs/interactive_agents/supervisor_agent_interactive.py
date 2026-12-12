@@ -99,8 +99,23 @@ def _resolve_agent_name(name: str) -> str:
     return _AGENT_ALIASES.get(stem, key)
 
 
+_AGENT_LABELS = {
+    'database_health_agent': 'Database Health Agent',
+    'query_performance_agent': 'Query Performance Agent',
+    'security_audit_agent': 'Security Audit Agent',
+    'data_lifecycle_agent': 'Data Lifecycle Agent',
+    'actions_agent': 'Action Agent',
+}
+
+
+def _callout(text: str) -> None:
+    """One line in the terminal per delegation, so you can see which specialist does what."""
+    print(f"\n\033[36m{text}\033[0m", flush=True)
+
+
 def invoke_agent_runtime(agent_name: str, prompt: str) -> Dict[str, Any]:
     """Invoke local agent directly for testing"""
+    import inspect, time as _time
     agents = _sub_agents()
     try:
         resolved = _resolve_agent_name(agent_name)
@@ -117,7 +132,13 @@ def invoke_agent_runtime(agent_name: str, prompt: str) -> Dict[str, Any]:
         except Exception:
             pass
 
+        label = _AGENT_LABELS.get(resolved, resolved)
+        caller = next((f.function for f in inspect.stack()[1:3] if f.function.startswith('invoke_')
+                       and f.function != 'invoke_agent_runtime'), '')
+        _callout(f"→ Supervisor delegates to the {label}" + (f"  ({caller})" if caller else ""))
+        started = _time.perf_counter()
         response = agent(prompt)
+        _callout(f"← {label} reported back ({_time.perf_counter() - started:.0f} s)")
         return {'response': _extract_text(response)}
     except Exception as e:
         return {'error': f'{type(e).__name__}: {e}'}
@@ -485,6 +506,7 @@ def invoke_actions_agent(action_request: str) -> Dict[str, Any]:
     if actions_agent is None:
         return {'error': 'Actions Agent not available. Ensure actions_agent_interactive.py is in the same directory.'}
     if not ACTION_WORDS.search(CURRENT_PROMPT["text"]):
+        _callout("✋ Supervisor keeps it a diagnosis: you didn't ask for a fix, so the Action Agent is not called")
         return {'refused': 'The user asked for a diagnosis, not a change. Do not change the database. '
                            'End with the root cause and the corrected T-SQL as a recommendation, '
                            'and tell the user to ask you to fix it if they want it applied.'}
@@ -829,8 +851,15 @@ agent = Agent(
 )
 
 if __name__ == "__main__":
-    print("Supervisor Agent - Coordinate all database operations and generate reports.")
-    print("Type 'exit' or 'quit' to end.\n")
+    print("\n✈️  Welcome aboard! I'm the Supervisor Agent for Atlas Adventures.")
+    print("   I look after TravelHub, the database behind every seat map, flight search and booking.")
+    print("   Ask me about its health, slow queries, security or storage, and I'll bring in the right specialist.")
+    print("   Try one of these:")
+    print("     • Which alarms are firing, and what is causing them?")
+    print("     • Which stored procedure uses the most CPU right now?")
+    print("     • Which tables take the most space?")
+    print("     • Are any sessions blocked?")
+    print("   Type 'exit' to end.\n")
     
     while True:
         prompt = input("Your prompt: ")

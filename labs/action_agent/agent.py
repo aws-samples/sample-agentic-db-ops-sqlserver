@@ -9,6 +9,8 @@ one minute without data and nobody approves an email that fast:
 
   1. request_sql_approval  checks the SQL, stores it with a new approval request and emails you
                            the approve and reject links. It returns at once: "approval pending".
+     approve_request       approves it in the chat instead, with an approval ID from the SRE
+                           dashboard, in case the email never arrives.
   2. execute_sql           runs the stored SQL of an approved request, exactly as approved.
 
 execute_sql is written below but not in TOOLS: in Lab 1 you add it and push the change with
@@ -50,7 +52,7 @@ _STATS = re.compile(r"^UPDATE\s+STATISTICS\s+((?:\[?\w+\]?\.)?\[?\w+\]?)", re.I)
 _FORBIDDEN = [
     (kw, re.compile(r"(?<![A-Z0-9_@#$])" + kw.replace(" ", r"\s+") + r"(?![A-Z0-9_@#$])"))
     for kw in ["DROP", "TRUNCATE", "GRANT", "REVOKE", "DENY", "ALTER LOGIN", "CREATE LOGIN",
-               "ALTER DATABASE", "XP_CMDSHELL", "SP_CONFIGURE", "SHUTDOWN", "RECONFIGURE",
+               "ALTER DATABASE", "XP_CMDSHELL", "SP_CONFIGURE", "SHUTDOWN", "RECONFIGURE", "KILL",
                "OPENROWSET", "OPENDATASOURCE"]
 ]
 
@@ -153,22 +155,96 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
         "requested_by": "AWS Ops Agent via dbops_action_agent",
         "created_at": datetime.now(timezone.utc).isoformat(), "expires_at": int(time.time()) + APPROVAL_TIMEOUT_SECONDS,
     })
-    boto3.client("sns", region_name=AWS_REGION).publish(
-        TopicArn=topic_arn,
-        Subject=f"[{risk}] Approve: {check['kind']} change on {check['target']}"[:100],
-        Message=(
-            "Database change requested by AWS Ops Agent through the Action Agent\n\n"
-            f"Request ID:  {request_id}\nRisk level:  {risk}\nTarget:      {check['target']}\n\n"
-            f"Reason:\n{reason}\n\nSQL:\n{sql_statement}\n\n"
-            f"APPROVE this change:\n{api_url}/approve?id={request_id}&token={token}\n\n"
-            f"REJECT this change:\n{api_url}/reject?id={request_id}&token={token}\n\n"
-            f"The request expires in {APPROVAL_TIMEOUT_SECONDS // 60} minutes."
-        ),
-    )
+    # The email is a notification with approve and reject links. If it never arrives, the
+    # operator can approve in the chat with an approval ID instead (approve_request).
+    email_sent = True
+    try:
+        boto3.client("sns", region_name=AWS_REGION).publish(
+            TopicArn=topic_arn,
+            Subject=f"[{risk}] Approve: {check['kind']} change on {check['target']}"[:100],
+            Message=(
+                "Database change requested by AWS Ops Agent through the Action Agent\n\n"
+                f"Request ID:  {request_id}\nRisk level:  {risk}\nTarget:      {check['target']}\n\n"
+                f"Reason:\n{reason}\n\nSQL:\n{sql_statement}\n\n"
+                f"APPROVE this change:\n{api_url}/approve?id={request_id}&token={token}\n\n"
+                f"REJECT this change:\n{api_url}/reject?id={request_id}&token={token}\n\n"
+                "Or approve it in the chat: generate an approval ID on the SRE dashboard and reply\n"
+                f"approve {request_id} <approval ID>\n\n"
+                f"The request expires in {APPROVAL_TIMEOUT_SECONDS // 60} minutes."
+            ),
+        )
+    except Exception as e:
+        email_sent = False
+        _audit("email_failed", request_id=request_id, error=str(e)[:300])
     _audit("approval_requested", request_id=request_id, kind=check["kind"], target=check["target"],
            risk_level=risk, reason=reason, sql_statement=sql_statement)
     return {"status": "pending", "request_id": request_id, "risk_level": risk, "target": check["target"],
-            "message": f"Approval email sent. After you approve it, ask me to run request {request_id}."}
+            "email_sent": email_sent,
+            "message": (f"Approve request {request_id} in one of two ways: click Approve in the email, or "
+                        f"generate an approval ID on the SRE dashboard and reply 'approve {request_id} <approval ID>'.")}
+
+
+@tool
+def approve_request(request_id: str, approval_id: str) -> Dict[str, Any]:
+    """Approve a pending request in the chat, with an approval ID the operator generated on the
+    SRE dashboard (APR-...). Use it only when the operator sends that approval ID. It does the
+    same checks as the email approval page: the ID must exist, be unused and not expired, and
+    it is used up by this approval.
+
+    Args:
+        request_id: The ID request_sql_approval returned (REQ-...)
+        approval_id: The approval ID the operator sent (APR-...)
+    """
+    config = _approvals()
+    if not config:
+        return {"status": "error", "error": "The approval workflow is not set up yet."}
+    _, table, _ = config
+    approval_id = (approval_id or "").strip().upper()
+    now = int(time.time())
+
+    def refuse(why):
+        _audit("approval_refused", request_id=request_id, approval_id=approval_id, reason=why, via="chat")
+        return {"status": "refused", "error": f"{why} Nothing was approved."}
+
+    if not approval_id.startswith("APR-"):
+        return refuse("That is not an approval ID.")
+    rec = table.get_item(Key={"request_id": approval_id}).get("Item")
+    if not rec or rec.get("kind") != "approval_id":
+        return refuse("That approval ID does not exist.")
+    if rec.get("status") != "unused":
+        return refuse("That approval ID was already used.")
+    if int(rec.get("expires_at", 0)) <= now:
+        return refuse("That approval ID has expired.")
+    # Use it up first, so the same approval ID can never approve two requests
+    try:
+        table.update_item(Key={"request_id": approval_id},
+                          UpdateExpression="SET #s = :used, used_for = :r, used_at = :t",
+                          ConditionExpression="#s = :unused", ExpressionAttributeNames={"#s": "status"},
+                          ExpressionAttributeValues={":used": "used", ":unused": "unused", ":r": request_id,
+                                                     ":t": datetime.now(timezone.utc).isoformat()})
+    except Exception:
+        return refuse("That approval ID was already used.")
+    decided_at = datetime.now(timezone.utc).isoformat()
+    try:
+        table.update_item(
+            Key={"request_id": request_id},
+            UpdateExpression="SET #s = :approved, decided_at = :ts, approval_id = :aid, approved_via = :via",
+            ConditionExpression="attribute_exists(request_id) AND #s = :pending AND (attribute_not_exists(expires_at) OR expires_at > :now)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":approved": "approved", ":ts": decided_at, ":aid": approval_id,
+                                       ":via": "chat", ":pending": "pending", ":now": now})
+    except Exception:
+        # Give the approval ID back
+        table.update_item(Key={"request_id": approval_id}, UpdateExpression="SET #s = :unused REMOVE used_for, used_at",
+                          ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":unused": "unused"})
+        req = table.get_item(Key={"request_id": request_id}).get("Item") or {}
+        if not req:
+            return refuse(f"There is no request {request_id}.")
+        return refuse(f"Request {request_id} is {req.get('status')}, or it expired.")
+    _audit("approval_decision", request_id=request_id, decision="approved", decided_at=decided_at,
+           approval_id=approval_id, via="chat")
+    return {"status": "approved", "request_id": request_id, "approval_id": approval_id, "decided_at": decided_at,
+            "message": f"Request {request_id} is approved. Run it with execute_sql."}
 
 
 @tool
@@ -207,6 +283,10 @@ def execute_sql(request_id: str) -> Dict[str, Any]:
             cur.execute("EXEC sp_recompile %s", (check["target"],))
         conn.commit()
     except Exception as e:
+        try:
+            conn.rollback()  # the change runs in one transaction: a failure leaves the procedure as it was
+        except Exception:
+            pass
         table.update_item(Key={"request_id": request_id}, UpdateExpression="SET #r = :r",
                           ExpressionAttributeNames={"#r": "result"}, ExpressionAttributeValues={":r": f"error: {e}"[:500]})
         _audit("sql_executed", request_id=request_id, result="error", error=str(e)[:500],
@@ -226,20 +306,25 @@ SYSTEM_PROMPT = """You are the Action Agent for Amazon RDS for SQL Server (datab
 AWS Ops Agent sends you fixes it found during an investigation. You change the database only
 through an approval:
 1. For each change, call request_sql_approval with the complete SQL statement and the root cause.
-   Reply with the request ID and tell the user to approve the email. Do not wait for it.
-2. When the user says they approved a request, call execute_sql with its request ID and report
-   the result. If execute_sql is not one of your tools, say that this agent cannot run changes yet.
+   Reply with the request ID and tell the user to approve it: click Approve in the email, or
+   send an approval ID (APR-...) from the SRE dashboard. The email is also a notification; if
+   it does not arrive, the approval ID works. Do not wait for it.
+2. When the user sends an approval ID for a request, call approve_request with both IDs. Never
+   make up or reuse an approval ID; use only the one the user sent.
+3. When the request is approved (by approve_request or the email), call execute_sql with its
+   request ID and report the result. If execute_sql is not one of your tools, say that this
+   agent cannot run changes yet.
 Never rewrite a statement after it was sent for approval. For questions, use your read-only tools.
 Answer briefly."""
 
 # Lab 1: add execute_sql to the end of this list, then run deploy_action_agent.sh
 TOOLS = [classify_action_risk, check_stale_statistics, check_index_fragmentation, get_alarm_status,
-         get_alarm_history, request_sql_approval]
+         get_alarm_history, request_sql_approval, approve_request]
 
 agent = Agent(
     name="dbops_action_agent",
     description=("Applies approved fixes to the TravelHub database on Amazon RDS for SQL Server: a corrected "
-                 "stored procedure, a new index or a statistics update, each only after a person approves it by email."),
+                 "stored procedure, a new index or a statistics update, each only after a person approves it, by email or in the chat with an approval ID."),
     model=model, system_prompt=SYSTEM_PROMPT, tools=TOOLS, callback_handler=None,
 )
 

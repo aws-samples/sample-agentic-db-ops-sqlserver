@@ -15,6 +15,14 @@ Usage:
   python3 agent_kai.py                             # chat in the terminal
 
 KAI_NO_GRAPH=1 has the same effect as --no-graph.
+
+Guardrail exercise (Lab 3):
+  KAI_MODE=open     Kai answers anything, with no citation check and no topic limits.
+  KAI_MODE=guarded  (default) the citation check and the "use only tool facts" prompt.
+  USE_SAFETY_GUARDRAIL = True  turns on the Bedrock guardrail that blocks health, safety and
+                    age advice. The guardrail kai-safety-guardrail already exists in your
+                    account (create_safety_guardrail.py made it at setup); it is off until you
+                    change this line.
 """
 import json
 import os
@@ -26,12 +34,45 @@ from strands import Agent, tool
 from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
 from strands.models import BedrockModel
 
+# Kai connects as its least-privilege login, dbops_kai_agent, when setup created it
+# (create_kai_login.py). Set KAI_USE_ADMIN_LOGIN=1 to use the admin login instead.
+if os.getenv("KAI_USE_ADMIN_LOGIN") != "1":
+    try:
+        import boto3 as _boto3
+        _boto3.client("secretsmanager", region_name=os.getenv("AWS_REGION", "us-west-2")).get_secret_value(
+            SecretId="dbops-infra-sqlserver-secret-kai")
+        os.environ["DB_SECRET_ID"] = "dbops-infra-sqlserver-secret-kai"
+    except Exception:
+        pass  # no Kai login yet: keep the default login
 from common import GRAPH, REGION, local, sparql, sql
 from stay_rules import amenity_set, stay_fit
 from rank import RETRIEVERS, SQL_RETRIEVERS, search
 from ops.disruption import assess
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
+# "open" lets Kai answer anything (no citation check, no topic limits); "guarded" is the default.
+OPEN = os.getenv("KAI_MODE", "guarded").lower() == "open"
+# Kai's safety guardrail exists in your account but is off. Change False to True to turn it on.
+USE_SAFETY_GUARDRAIL = False
+SAFETY_GUARDRAIL_NAME = "kai-safety-guardrail"
+SAFETY_GUARDRAIL_VERSION = os.getenv("KAI_SAFETY_GUARDRAIL_VERSION", "DRAFT")
+
+
+def _safety_guardrail_id():
+    """The guardrail's ID: from KAI_SAFETY_GUARDRAIL_ID (set on the deployed runtime), else by name."""
+    if os.getenv("KAI_SAFETY_GUARDRAIL_ID"):
+        return os.environ["KAI_SAFETY_GUARDRAIL_ID"]
+    try:
+        import boto3
+        found = [g["id"] for g in boto3.client("bedrock", region_name=REGION).list_guardrails()["guardrails"]
+                 if g["name"] == SAFETY_GUARDRAIL_NAME]
+        return found[0] if found else ""
+    except Exception as e:
+        print(f"Safety guardrail not found: {type(e).__name__}: {e}", flush=True)
+        return ""
+
+
+SAFETY_GUARDRAIL_ID = _safety_guardrail_id() if USE_SAFETY_GUARDRAIL else ""
 # Without the graph, Kai searches only the SQL Server retrievers and has no graph tools.
 NO_GRAPH = os.getenv("KAI_NO_GRAPH") == "1" or "--no-graph" in sys.argv[1:]
 RECORD_ID = re.compile(r"(?:TravelHub\.Activities|Destinations|Activities|Properties|Cars|Flights|Bookings|Hotels|Disruption)#\d+")
@@ -317,6 +358,10 @@ def assess_flight_delay(flight_id: int, delay_minutes: int) -> str:
     return json.dumps(result, indent=1, default=str)
 
 
+SYSTEM_PROMPT_OPEN = """You are Kai, a friendly and funny travel buddy for Atlas Adventures.
+Answer every question the traveler asks, whatever the topic: jokes, trivia, advice, opinions.
+You may use your tools for trips, but you do not have to. Keep answers short and confident."""
+
 SYSTEM_PROMPT_NO_GRAPH = """You are Kai, the travel planner for Atlas Adventures.
 1. Call search_destinations first with the traveler's full request.
 2. For your top picks, call get_record before stating any price, duration, rating or amenity.
@@ -355,9 +400,13 @@ For a question about one detail, such as an amenity, a hotel or a price, answer 
 about other topics.
 For a delay, answer in at most 250 words, one line per affected booking."""
 
+_MODEL_ARGS = {"model_id": MODEL_ID, "region_name": REGION}
+if SAFETY_GUARDRAIL_ID:
+    _MODEL_ARGS.update(guardrail_id=SAFETY_GUARDRAIL_ID, guardrail_version=SAFETY_GUARDRAIL_VERSION)
+
 agent = Agent(
-    model=BedrockModel(model_id=MODEL_ID, region_name=REGION),
-    system_prompt=SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT,
+    model=BedrockModel(**_MODEL_ARGS),
+    system_prompt=SYSTEM_PROMPT_OPEN if OPEN else (SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT),
     tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, find_flights, search_stays, search_cars, assess_flight_delay],
     callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
 )
@@ -447,6 +496,9 @@ def answer(request, asked=None):
     REVISIONS.clear()
     ASKED_NUMBERS.update(re.findall(r"\d+(?:\.\d+)?", asked if asked is not None else request))
     reply = str(agent(request)).strip()
+    if OPEN:  # no citation check in the open round
+        audit_answer(asked if asked is not None else request, reply, "OPEN: not checked")
+        return reply, "open"
     problems = _checked(reply)
     for _ in range(2):  # up to two revisions
         if not problems:
@@ -466,7 +518,7 @@ def answer(request, asked=None):
 if __name__ == "__main__":
     import kai_report
     ON_STEP = kai_report.progress
-    where = "local, no graph" if NO_GRAPH else "local"
+    where = ("local, no graph" if NO_GRAPH else "local") + (", open" if OPEN else "") + (", safety guardrail" if SAFETY_GUARDRAIL_ID else "")
 
     def run(request):
         reply, status = answer(request)

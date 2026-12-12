@@ -76,11 +76,16 @@ aws s3 cp --no-progress --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
 echo "4. Deploy"
 ARTIFACT=$(printf '{"codeConfiguration":{"code":{"s3":{"bucket":"%s","prefix":"%s"}},"runtime":"PYTHON_3_12","entryPoint":["opentelemetry-instrument","main.py"]}}' "$BUCKET" "$KEY")
 NETWORK=$(printf '{"networkMode":"VPC","networkModeConfig":{"subnets":["%s","%s"],"securityGroups":["%s"]}}' "$SUBNET1" "$SUBNET2" "$SECURITY_GROUP_ID")
+# The agent runs as the least-privilege login dbops_action_agent when create_agent_login.py has made it
+AGENT_DB_SECRET=$(aws secretsmanager describe-secret --region "$AWS_REGION" --secret-id dbops-infra-sqlserver-secret-action-agent --query Name --output text 2>/dev/null || true)
+[ -n "$AGENT_DB_SECRET" ] && [ "$AGENT_DB_SECRET" != "None" ] && export AGENT_DB_SECRET_ID="$AGENT_DB_SECRET"
 ENVVARS=$("$PY" - <<'PY'
 import json, os
 keys = ["AWS_REGION", "DB_SECRET_ID", "DB_INSTANCE_ID", "BEDROCK_GUARDRAIL_ID", "BEDROCK_GUARDRAIL_VERSION",
         "APPROVAL_API_URL", "APPROVAL_TABLE_NAME", "APPROVAL_SNS_TOPIC_ARN"]
 env = {k: os.environ[k] for k in keys if os.environ.get(k)}
+if os.environ.get("AGENT_DB_SECRET_ID"):
+    env["DB_SECRET_ID"] = os.environ["AGENT_DB_SECRET_ID"]
 env.update({"DB_NAME": "TravelHub", "BEDROCK_MODEL_ID": os.environ.get("ACTION_AGENT_MODEL_ID", "us.anthropic.claude-opus-5"),
             "AGENT_OBSERVABILITY_ENABLED": "true"})
 print(json.dumps(env))

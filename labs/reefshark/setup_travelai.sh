@@ -118,6 +118,14 @@ aws logs put-resource-policy --region "$AWS_REGION" --policy-name XRaySpansLogGr
   >/dev/null && aws xray update-trace-segment-destination --region "$AWS_REGION" --destination CloudWatchLogs >/dev/null \
   && echo "   Transaction Search enabled (X-Ray -> CloudWatch Logs)" \
   || echo "   Transaction Search not enabled; Lab 2 Deploy agents enables it."
+# Kai's least-privilege SQL login (schema-level read access), created before Kai is deployed
+python3.11 "$HYBRID_DIR/create_kai_login.py" || echo "   Kai login not created; Kai will use the admin login. Rerun hybrid_rag/create_kai_login.py."
+# Kai's safety guardrail: created now, off until the participant turns it on in agent_kai.py
+if id participant >/dev/null 2>&1; then
+  sudo -u participant -H python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
+else
+  python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
+fi
 chmod 755 "$HYBRID_DIR/agentcore/deploy_kai.sh"
 if id participant >/dev/null 2>&1; then
   sudo -u participant -H bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."

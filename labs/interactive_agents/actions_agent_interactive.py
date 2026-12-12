@@ -101,6 +101,26 @@ def classify_action_risk(action_name: str, details: str = "") -> Dict[str, Any]:
     }
 
 
+# The newest approved request per action, so the action can record when it ran
+# (the "Ran" column of the SRE dashboard's Approval audit).
+_APPROVED = {}
+
+
+def _mark_ran(action_name: str, result: str) -> None:
+    request_id = _APPROVED.pop(action_name, None)
+    table_name = os.getenv('APPROVAL_TABLE_NAME', '')
+    if not (request_id and table_name):
+        return
+    try:
+        boto3.resource('dynamodb', region_name=AWS_REGION).Table(table_name).update_item(
+            Key={'request_id': request_id},
+            UpdateExpression='SET executed_at = :t, #r = :r',
+            ExpressionAttributeNames={'#r': 'result'},
+            ExpressionAttributeValues={':t': datetime.now(timezone.utc).isoformat(), ':r': result[:500]})
+    except Exception as e:
+        logger.warning("Could not record that %s ran: %s", request_id, e)
+
+
 @tool
 def request_human_approval(action_name: str, risk_level: str, description: str, sql_statement: str = "") -> Dict[str, Any]:
     """Request human approval for a medium or high risk action.
@@ -182,6 +202,8 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
             status = item.get('status', 'pending')
             if status != 'pending':
                 print(f"  {'✅' if status == 'approved' else '❌'} Response received: {status}")
+                if status == 'approved':
+                    _APPROVED[action_name] = request_id
                 return {
                     'status': status,
                     'action': action_name,
@@ -211,6 +233,8 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
                 item = table.get_item(Key={'request_id': request_id}).get('Item', {})
                 status = item.get('status', 'pending')
                 if status in ('approved', 'rejected'):
+                    if status == 'approved':
+                        _APPROVED[action_name] = request_id
                     return {
                         'status': status,
                         'action': action_name,
@@ -772,6 +796,7 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
         conn.commit()
         cursor.close()
         conn.close()
+        _mark_ran('apply_procedure_fix', 'success')
 
         return {
             'status': 'success',
@@ -789,84 +814,87 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
 
 # ===== CLOUDWATCH ALARM TOOLS =====
 
+# One alarm per FareSearch procedure: each fires when that procedure averages over 1,000 reads per call.
+SCENARIO_ALARMS = ["dbops-seatmap-alarm", "dbops-flightlookup-alarm", "dbops-seathold-alarm"]
+
+
 @tool
-def get_alarm_status() -> Dict[str, Any]:
-    """Check current state of the database CPU alarm.
-    Returns: OK, ALARM, or INSUFFICIENT_DATA with last state change time.
+def get_alarm_status(alarm_name: str = "") -> Dict[str, Any]:
+    """Check the current state of the scenario alarms: dbops-seatmap-alarm (usp_GetSeatMap),
+    dbops-flightlookup-alarm (usp_FindSeatsByFlight) and dbops-seathold-alarm (usp_HoldSeat).
+    Each fires when its procedure averages over 1,000 logical reads per call.
+    Returns OK, ALARM, or INSUFFICIENT_DATA with the last state change time.
+
+    Args:
+        alarm_name: One alarm to check. Leave empty to check all three.
     """
     try:
         cw_client = boto3.client('cloudwatch', region_name=AWS_REGION)
-        response = cw_client.describe_alarms(
-            AlarmNames=[f'{DB_INSTANCE_ID}-cpu-alarm']
-        )
+        response = cw_client.describe_alarms(AlarmNames=[alarm_name] if alarm_name else SCENARIO_ALARMS)
 
         if not response['MetricAlarms']:
-            return {'status': 'error', 'error': 'No CPU alarm found'}
+            return {'status': 'error', 'error': f'No alarm found: {alarm_name or ", ".join(SCENARIO_ALARMS)}'}
 
-        alarm = response['MetricAlarms'][0]
-        return {
+        return {'alarms': [{
             'alarm_name': alarm['AlarmName'],
             'state': alarm['StateValue'],
             'reason': alarm['StateReason'],
             'threshold': alarm['Threshold'],
             'metric': alarm['MetricName'],
             'last_updated': alarm['StateUpdatedTimestamp'].isoformat()
-        }
+        } for alarm in response['MetricAlarms']]}
     except Exception as e:
         return {'status': 'error', 'error': str(e)}
 
 
 @tool
-def get_alarm_history(hours_back: int = 24) -> Dict[str, Any]:
-    """Get alarm state change history. Shows when alarm triggered and cleared.
-    
+def get_alarm_history(alarm_name: str = "", hours_back: int = 24) -> Dict[str, Any]:
+    """Get alarm state change history. Shows when an alarm triggered and cleared.
+
     Args:
+        alarm_name: One scenario alarm. Leave empty to read all three.
         hours_back: How many hours of history to retrieve (default 24)
     """
     try:
         cw_client = boto3.client('cloudwatch', region_name=AWS_REGION)
-        
         start_time = datetime.now(timezone.utc) - timedelta(hours=hours_back)
-        
-        response = cw_client.describe_alarm_history(
-            AlarmName=f'{DB_INSTANCE_ID}-cpu-alarm',
-            HistoryItemType='StateUpdate',
-            StartDate=start_time,
-            EndDate=datetime.now(timezone.utc),
-            MaxRecords=20
-        )
-
         history = []
-        for item in response.get('AlarmHistoryItems', []):
-            history.append({
-                'timestamp': item['Timestamp'].isoformat(),
-                'summary': item['HistorySummary'],
-                'type': item['HistoryItemType']
-            })
-
-        return {
-            'alarm_name': f'{DB_INSTANCE_ID}-cpu-alarm',
-            'history': history,
-            'count': len(history)
-        }
+        for name in ([alarm_name] if alarm_name else SCENARIO_ALARMS):
+            response = cw_client.describe_alarm_history(
+                AlarmName=name,
+                HistoryItemType='StateUpdate',
+                StartDate=start_time,
+                EndDate=datetime.now(timezone.utc),
+                MaxRecords=20
+            )
+            for item in response.get('AlarmHistoryItems', []):
+                history.append({
+                    'alarm_name': name,
+                    'timestamp': item['Timestamp'].isoformat(),
+                    'summary': item['HistorySummary'],
+                    'type': item['HistoryItemType']
+                })
+        history.sort(key=lambda h: h['timestamp'], reverse=True)
+        return {'history': history, 'count': len(history)}
     except Exception as e:
         return {'status': 'error', 'error': str(e)}
 
 
 @tool
-def acknowledge_alarm(notes: str = "") -> Dict[str, Any]:
+def acknowledge_alarm(notes: str = "", alarm_name: str = "") -> Dict[str, Any]:
     """Acknowledge that the alarm is being investigated.
     Logs the acknowledgment with a timestamp (application log) and returns what was recorded.
     Does NOT change the alarm state or silence the alarm. It only records that an operator/agent is working on it.
     
     Args:
         notes: Optional notes about what actions are being taken
+        alarm_name: The scenario alarm being investigated, if known
     """
     timestamp = datetime.now(timezone.utc).isoformat()
     
     acknowledgment = {
         'status': 'acknowledged',
-        'alarm_name': f'{DB_INSTANCE_ID}-cpu-alarm',
+        'alarm_name': alarm_name or 'scenario alarms',
         'acknowledged_at': timestamp,
         'acknowledged_by': 'actions_agent',
         'notes': notes or 'Alarm acknowledged. Investigation in progress.'

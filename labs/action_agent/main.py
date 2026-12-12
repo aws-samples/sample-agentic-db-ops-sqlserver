@@ -20,14 +20,16 @@ SKILLS = [
         description=(
             "Applies a fix that an investigation found in the TravelHub database on Amazon RDS for "
             "SQL Server: a corrected stored procedure (CREATE OR ALTER PROCEDURE), a new index, or a "
-            "statistics update. Every change needs a person's approval by email first: send the "
-            "complete SQL statement and the root cause, and the agent returns an approval request "
-            "ID at once. After the person approves, ask the agent to run that request ID."
+            "statistics update. Every change needs a person's approval first: send the complete SQL "
+            "statement and the root cause, and the agent returns a request ID at once and emails it. "
+            "The person approves in the email, or sends an approval ID (APR-...) from the SRE "
+            "dashboard, which you pass on with the request ID. Then ask the agent to run the request."
         ),
         tags=["sql-server", "rds", "remediation", "approval"],
         examples=[
             "Apply this corrected procedure, which fixes the CONVERT_IMPLICIT scan: CREATE OR ALTER PROCEDURE dbo.usp_HoldSeat ...",
-            "The approval for request 1a2b3c4d is done. Run it.",
+            "The approval for request REQ-1A2B3C4D is done. Run it.",
+            "Approve request REQ-1A2B3C4D with approval ID APR-5E6F7A8B, then run it.",
         ],
     ),
     AgentSkill(
@@ -35,10 +37,10 @@ SKILLS = [
         name="Check SQL Server maintenance state",
         description=(
             "Read-only checks in TravelHub: stale statistics, index fragmentation, and the state "
-            "and history of the database CPU alarm."
+            "and history of the three scenario alarms."
         ),
         tags=["sql-server", "rds", "statistics", "fragmentation", "alarm"],
-        examples=["Which TravelHub tables have stale statistics?", "Is the CPU alarm still in ALARM?"],
+        examples=["Which TravelHub tables have stale statistics?", "Is dbops-seatmap-alarm still in ALARM?"],
     ),
 ]
 
