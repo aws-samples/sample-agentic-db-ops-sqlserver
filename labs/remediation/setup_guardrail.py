@@ -64,7 +64,7 @@ def create_guardrail():
             },
 
             # Blocked input/output messaging
-            blockedInputMessaging='This request has been blocked. Only index creation, statistics updates, and plan management are permitted.',
+            blockedInputMessaging='This request has been blocked. Only procedure fixes, index creation, statistics updates and plan management are permitted.',
             blockedOutputsMessaging='This response was blocked. It contains dangerous SQL operations.'
         )
 
