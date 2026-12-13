@@ -569,16 +569,12 @@ function TravelerSignIn({ onSignedIn }: { onSignedIn: (username: string) => void
   return (
     <div className="max-w-sm mx-auto w-full bg-white rounded-2xl border border-slate-200 p-5 text-left">
       <h4 className="font-bold text-slate-900">Sign in to chat with Kai</h4>
-      <p className="text-sm text-slate-500 mt-1">Kai keeps each traveler&apos;s conversations separately, and you can delete yours at any time.</p>
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        {[["bob", "Bob"], ["alice", "Alice"]].map(([id, name]) => (
-          <button key={id} type="button" disabled={busy} onClick={() => signIn({ demo: id })}
-            className="px-3 py-2 rounded-xl border border-indigo-200 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
-            Sign in as {name}
-          </button>
-        ))}
-      </div>
-      <div className="mt-1 text-[11px] text-slate-400 text-center">Demo travelers that setup created</div>
+      <p className="text-sm text-slate-500 mt-1">Kai remembers your conversation, and you can delete it at any time.</p>
+      <button type="button" disabled={busy} onClick={() => signIn({ demo: "bob" })}
+        className="mt-4 w-full px-3 py-2 rounded-xl border border-indigo-200 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
+        Sign in as Bob
+      </button>
+      <div className="mt-1 text-[11px] text-slate-400 text-center">The demo traveler that setup created</div>
       <form className="mt-4 space-y-2" onSubmit={e => { e.preventDefault(); signIn({ username, password }); }}>
         <input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" placeholder="Username" maxLength={128}
           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-indigo-400" />

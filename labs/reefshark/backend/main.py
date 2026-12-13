@@ -391,7 +391,7 @@ def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
 class TravelerSignIn(BaseModel):
     username: str = ""
     password: str = ""
-    demo: Optional[str] = None  # "bob" or "alice": a demo traveler that setup created
+    demo: Optional[str] = None  # "bob": the demo traveler that setup created
 
 
 @app.post("/app/api/traveler/sign-in", dependencies=[Depends(require_console_token)])

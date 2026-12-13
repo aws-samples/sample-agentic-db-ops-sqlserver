@@ -1,10 +1,10 @@
-"""Create the Atlas site's demo travelers, bob and alice, in the Atlas traveler pool (Amazon Cognito).
+"""Create the Atlas site's demo traveler, bob, in the Atlas traveler pool (Amazon Cognito).
 
   python3 create_demo_travelers.py
 
 Run by setup. Safe to run again: existing travelers keep their passwords. Each password is
 generated here and kept in Secrets Manager (atlas-demo-travelers), where the Atlas backend reads
-it for the "Sign in as Bob / Alice" buttons. Self sign-up is off in the pool: only an
+it for the "Sign in as Bob" button. Self sign-up is off in the pool: only an
 administrator creates travelers.
 """
 import json
@@ -18,7 +18,7 @@ import boto3
 REGION = os.getenv("AWS_REGION", "us-west-2")
 POOL_ID = os.getenv("ATLAS_USER_POOL_ID", "")
 SECRET = os.getenv("ATLAS_DEMO_TRAVELERS_SECRET", "atlas-demo-travelers")
-TRAVELERS = {"bob": "Bob, planning a family beach trip", "alice": "Alice, planning a city break"}
+TRAVELERS = {"bob": "Bob, planning a family beach trip"}
 
 if not POOL_ID:
     sys.exit("ATLAS_USER_POOL_ID is not set: the Code Editor stack creates the Atlas traveler pool.")

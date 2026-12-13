@@ -6,7 +6,7 @@ memory, answer audit rows and "Delete my data".
 
 - Sign-in: Cognito USER_PASSWORD_AUTH against the Atlas traveler pool (ATLAS_USER_POOL_ID,
   ATLAS_USER_POOL_CLIENT_ID, set by the Code Editor stack). Setup creates two demo travelers,
-  bob and alice, with generated passwords kept in the atlas-demo-travelers secret.
+  bob, with a generated password kept in the atlas-demo-travelers secret.
 - Session: the access and refresh tokens live in HttpOnly, Secure, SameSite=Strict cookies on
   /app. The page never sees them.
 - Verification: every request sends the access token to Cognito GetUser, so Cognito checks it
@@ -80,7 +80,7 @@ def sign_in(resp: Response, username: str, password: str) -> dict:
 
 def demo_sign_in(resp: Response, who: str) -> dict:
     """Sign in as one of the demo travelers that setup created, with its password from Secrets Manager."""
-    if who not in ("bob", "alice"):
+    if who != "bob":
         raise HTTPException(status_code=404, detail="No such demo traveler")
     _client()
     try:
