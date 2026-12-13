@@ -213,6 +213,8 @@ RECORDS = {
 def record(record_id):
     """Read one cited record, for example Properties#15. Only the tables above, by integer key."""
     table, _, key = record_id.partition("#")
+    if table == "Quote":
+        return {"record": record_id, "note": "Computed by price_trip from the flight, stay and car in the trip plan: each price times the travelers, nights or days."}
     if table == "Disruption":
         return {"record": record_id, "note": "Computed by assess_flight_delay from the operations graph (new arrival, buffers, knock-on delay)."}
     if table not in RECORDS or not key.isdigit():

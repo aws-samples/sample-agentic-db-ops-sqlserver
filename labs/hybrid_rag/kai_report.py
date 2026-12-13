@@ -49,14 +49,16 @@ def report(prompt, answer, steps, check, where="local", revisions=()):
         by_table.setdefault(table, []).append(int(key))
     for table in sorted(by_table):
         keys = sorted(by_table[table])
-        source = "computed" if table == "Disruption" else SOURCES.get(table, "")
+        source = "computed" if table in ("Disruption", "Quote") else SOURCES.get(table, "")
         # TravelHub.Activities shows as Activities; the source column says TravelHub
         prefix = f"  {table.split('.')[-1] + ' (' + str(len(keys)) + ')':<25}{source:<11}"
         print(textwrap.fill(", ".join(f"#{k}" for k in keys), WIDTH, initial_indent=prefix,
                             subsequent_indent=" " * len(prefix)))
 
-    failed = sum(1 for s in steps if s.get("tool") == "check_answer" and s.get("state") == "refused")
-    _rule(f"CITATION CHECK: {check}" + (f"  (revised {failed}x)" if failed else ""))
+    # agent_kai.py on its own runs the citation check; kai_layers.py (Layers 3 and 4) the claim check
+    kind = "CLAIM CHECK" if any(s.get("tool") == "check_claims" for s in steps) else "CITATION CHECK"
+    failed = sum(1 for s in steps if s.get("tool") in ("check_answer", "check_claims") and s.get("state") == "refused")
+    _rule(f"{kind}: {check}" + (f"  (revised {failed}x)" if failed else ""))
     for i, problems in enumerate(revisions, 1):
         print(f"  Draft {i} failed:")
         for p in problems:

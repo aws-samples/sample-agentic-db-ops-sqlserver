@@ -512,7 +512,7 @@ def check_answer(text):
                 problems.append(f"cites {c}, which no tool returned: \"{s[:80]}\"")
         if any(n in s for n in names) and not cited:
             problems.append(f"names a destination without a citation: \"{s[:80]}\"")
-        numbers = re.findall(r"\d+(?:\.\d+)?", CITATION_GROUP.sub("", s))
+        numbers = re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d{3}\b)", "", CITATION_GROUP.sub("", s)))
         if numbers and cited:
             # A record the delay assessment returned brings that assessment with it, so a line
             # citing Bookings#800001 can state its buffer without citing Disruption# again.

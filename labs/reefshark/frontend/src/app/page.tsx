@@ -105,6 +105,7 @@ function stepLabel(s: KaiStep): string {
     case "search_cars": return `Search cars${a.place ? ` \u00b7 ${a.place}` : ""}`;
     case "list_activities": return `List activities${a.destination ? ` \u00b7 ${a.destination}` : ""}`;
     case "update_trip_plan": return "Update trip plan";
+    case "price_trip": return `Price the trip${a.nights ? ` \u00b7 ${a.nights} nights` : ""}`;
     case "check_answer": return "Citation check";
     case "check_claims": return "Claim check";
     default: return s.tool.replace(/_/g, " ");
@@ -117,7 +118,7 @@ function stepWorking(s?: KaiStep): string {
   return ({ search_destinations: "Searching destinations", graph_facts: "Reading the travel graph",
     get_record: "Checking a record", assess_flight_delay: "Assessing the delay", find_flights: "Finding flights",
     search_stays: "Searching stays", search_cars: "Searching cars", list_activities: "Listing activities",
-    update_trip_plan: "Updating your trip plan" } as Record<string, string>)[s.tool] ?? "Working";
+    update_trip_plan: "Updating your trip plan", price_trip: "Pricing your trip" } as Record<string, string>)[s.tool] ?? "Working";
 }
 
 
@@ -302,9 +303,10 @@ const CLAIM_GROUPS: Record<string, { title: string; icon: ReactNode }> = {
   Activities: { title: "Things to do", icon: <Ticket className="w-3.5 h-3.5" /> },
   Bookings: { title: "Your bookings", icon: <Briefcase className="w-3.5 h-3.5" /> },
   Disruption: { title: "The delay", icon: <Clock className="w-3.5 h-3.5" /> },
+  Quote: { title: "Trip cost", icon: <Briefcase className="w-3.5 h-3.5" /> },
 };
 const CAVEAT = /^\s*(one\s+)?(caveat|note|heads[- ]up)\b|^\s*atlas (lists|has|holds) (no|only)/i;
-const claimTable = (c: Claim) => (c.sources[0] ?? "").split("#")[0].replace("TravelHub.", "");
+const claimTable = (c: Claim) => (c.sources.find(x => x.startsWith("Quote#")) ?? c.sources[0] ?? "").split("#")[0].replace("TravelHub.", "");
 
 function claimSummary(claims: Claim[]): string {
   const cited = claims.filter(c => c.sources.length);
@@ -605,6 +607,7 @@ const PHASE: Record<string, { name: string; icon: ReactNode }> = {
   assess_flight_delay: { name: "Look up", icon: <Clock className="w-3.5 h-3.5" /> },
   get_record: { name: "Read", icon: <Info className="w-3.5 h-3.5" /> },
   update_trip_plan: { name: "Plan", icon: <ClipboardList className="w-3.5 h-3.5" /> },
+  price_trip: { name: "Plan", icon: <Briefcase className="w-3.5 h-3.5" /> },
   check_answer: { name: "Check", icon: <ShieldAlert className="w-3.5 h-3.5" /> },
   check_claims: { name: "Check", icon: <ShieldAlert className="w-3.5 h-3.5" /> },
 };

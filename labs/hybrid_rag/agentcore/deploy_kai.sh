@@ -2,14 +2,14 @@
 # Deploy Agent Kai to Amazon Bedrock AgentCore Runtime as "agent_kai", or refresh it.
 #
 # The workshop runs this once when your environment starts, so Kai is already deployed.
-# Run it again after you change Kai's code (agent_kai.py, its tools, or main.py):
+# Run it again after you change Kai's code (kai_layers.py, agent_kai.py or their tools):
 #
 #   bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh
 #
-# KAI_LAYER=0..4 deploys Kai built from kai_layers.py (Pattern 3) with agentcore/main_layers.py
-# instead: KAI_LAYER=4 adds the guardrails and the conversation, kept in AgentCore Memory
-# (create_kai_memory.py). KAI_LAYER_GRAPH=1 (the default) adds the travel graph. Unset, Kai is
-# agent_kai.py on its own with main.py, as Pattern 4, Phase 4 redeploys it.
+# Kai is built from kai_layers.py (Pattern 3) with agentcore/main_layers.py. KAI_LAYER=4, the
+# default, is the Kai the workshop deploys: the guardrails and the conversation, kept in AgentCore
+# Memory (create_kai_memory.py). KAI_LAYER=0..3 deploys an earlier layer. KAI_LAYER_GRAPH=1 (the
+# default) adds the travel graph. KAI_LAYER=none deploys agent_kai.py on its own with main.py.
 #
 # What it does:
 #   1. Installs Kai's Python dependencies for the runtime (Python 3.12, arm64), once.
@@ -37,9 +37,10 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="${KAI_CODE_BUCKET:-cdk-hnb659fds-assets-$ACCOUNT-$AWS_REGION}"
 BUILD="${KAI_BUILD_DIR:-$HOME/.agent_kai_build}"
 PY=$(command -v python3.11 || command -v python3)
-KAI_LAYER="${KAI_LAYER:-}"
+KAI_LAYER="${KAI_LAYER:-4}"
+[ "$KAI_LAYER" = "none" ] && KAI_LAYER=""
 KAI_LAYER_GRAPH="${KAI_LAYER_GRAPH:-1}"
-case "$KAI_LAYER" in ""|0|1|2|3|4) ;; *) echo "KAI_LAYER must be 0-4, or unset for agent_kai.py on its own"; exit 1 ;; esac
+case "$KAI_LAYER" in ""|0|1|2|3|4) ;; *) echo "KAI_LAYER must be 0-4, or none for agent_kai.py on its own"; exit 1 ;; esac
 mkdir -p "$BUILD"
 
 echo "1. Dependencies"

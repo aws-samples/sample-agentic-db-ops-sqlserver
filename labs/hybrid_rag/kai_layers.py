@@ -69,13 +69,15 @@ number of travelers carry over until they change them, so do not ask for them ag
 When you recommend a flight, stay or car, save the one you recommend with update_trip_plan, and
 update it when the traveler chooses or changes one, or changes the dates or the number of travelers. The trip plan holds record IDs only. Before you state a detail of
 a record in the plan, read it again with get_record. When the travelers change, check that the stay
-and car in the plan still fit, and replace them if they don't."""
+and car in the plan still fit, and replace them if they don't.
+Never add up prices yourself. When the traveler asks what the trip costs, price the plan with
+price_trip if you have it, and cite its quote; otherwise give each price on its own."""
 
 kai = None        # agent_kai, imported by configure()
 LAYER = None
 SUBMITTED = []    # the claims from the last submit_answer call
 PLAN = {}         # Layer 4: the trip plan, record IDs and the traveler's choices
-TOOL_FACTS = {}   # what the tools said about each record, for the grounding check
+TOOL_FACTS = {}   # record ID -> what each tool said about it, for the grounding check
 _guardrail_ids = {}
 _runtime = None
 
@@ -148,6 +150,34 @@ def configure(layer, graph=False):
             PLAN.pop(remove.strip().lower(), None)
         return json.dumps({"trip_plan": PLAN})
 
+    # Pattern 4, Phase 4, Step 4: this tool is ready, but Kai cannot call it until you add it to
+    # the Layer 4 tools below. Code does the arithmetic, and the quote becomes a record Kai can cite.
+    @tool
+    def price_trip(nights: int, travelers: int = 0, car_days: int = 0) -> str:
+        """Price the trip plan: the flight for each traveler, the stay for each night and the car
+        for each day. Call it when the traveler asks what the trip costs, once the plan holds a
+        flight, stay or car. Returns a quote record such as Quote#1 with each line and the total.
+        Cite the quote, with the flight, stay and car it prices, for any total or line price."""
+        travelers = travelers or int(PLAN.get("travelers") or 1)
+        car_days = car_days or int(PLAN.get("car_days") or nights)
+        lines, total = [], 0.0
+        for part, field, qty, unit in (("flight", "Price", travelers, "travelers"),
+                                       ("stay", "nightly_price_usd", nights, "nights"),
+                                       ("car", "PricePerDay", car_days, "days")):
+            rid = PLAN.get(part)
+            price = (kai._fetch(rid) or {}).get(field) if rid else None
+            if price is None or qty <= 0:
+                continue
+            line = round(float(price) * qty, 2)
+            total += line
+            lines.append({"part": part, "priced": rid, "unit_price": price, "quantity": qty, "unit": unit, "line_total": line})
+        if not lines:
+            return json.dumps({"error": "The trip plan has no flight, stay or car to price yet."})
+        rid = f"Quote#{sum(1 for k in kai.EVIDENCE if k.startswith('Quote#')) + 1}"
+        quote = {"record": rid, "lines": lines, "total": round(total, 2), "currency": "USD"}
+        kai.EVIDENCE[rid] = quote
+        return json.dumps(quote)
+
     tools = [] if layer == 0 else [kai.search_destinations, kai.get_record, kai.find_flights,
                                    kai.search_stays, kai.search_cars, kai.list_activities]
     base = kai.SYSTEM_PROMPT if GRAPH else kai.SYSTEM_PROMPT_NO_GRAPH
@@ -159,7 +189,7 @@ def configure(layer, graph=False):
         tools.append(submit_answer)
     if layer == 4:
         prompt += MEMORY_RULES
-        tools.append(update_trip_plan)
+        tools += [update_trip_plan]
 
     _BUILD.update(prompt=prompt, tools=tools)
     _build_agent()
@@ -202,10 +232,13 @@ def _facts_from(result):
             if isinstance(item, list):
                 stack.extend(item)
             elif isinstance(item, dict):
+                # search_stays names its record "record"; graph_facts gives {"fact", "source"};
+                # list_activities gives activity_id. A record keeps what every tool said about it.
                 rid = item.get("record") if isinstance(item.get("record"), str) else (
-                    f"Activities#{item['activity_id']}" if "activity_id" in item else None)
-                if rid:
-                    TOOL_FACTS[rid] = item
+                    item["source"] if isinstance(item.get("source"), str) and "fact" in item else (
+                        f"Activities#{item['activity_id']}" if "activity_id" in item else None))
+                if rid and item not in TOOL_FACTS.setdefault(rid, []):
+                    TOOL_FACTS[rid].append(item)
                 stack.extend(v for v in item.values() if isinstance(v, (list, dict)))
 
 
@@ -255,6 +288,7 @@ def grounding_score(question, claim, records):
 # ---------------------------------------------------------------- Layer 3 claim checks
 
 def _numbers(text):
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
     return [n for n in re.findall(r"\d+(?:\.\d+)?", text) if n not in kai.ASKED_NUMBERS]
 
 
@@ -436,6 +470,8 @@ def _rebuild_from_messages():
                 if isinstance(data, dict) and isinstance(data.get("trip_plan"), dict):
                     PLAN.clear()
                     PLAN.update(data["trip_plan"])
+                if isinstance(data, dict) and str(data.get("record", "")).startswith("Quote#"):
+                    kai.EVIDENCE[data["record"]] = data
     return turns
 
 
