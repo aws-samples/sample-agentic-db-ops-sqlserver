@@ -344,7 +344,7 @@ def check_rds_security_settings() -> Dict[str, Any]:
 
 @tool
 def check_rds_audit_settings() -> Dict[str, Any]:
-    """Check RDS audit settings (SQL Server Audit/DAS, backup restore options)"""
+    """Check RDS audit settings (SQL Server Audit option SQLSERVER_AUDIT, backup and restore parameters)"""
     try:
         rds_client = boto3.client('rds', region_name=AWS_REGION)
         
