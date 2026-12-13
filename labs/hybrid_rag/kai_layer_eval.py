@@ -5,6 +5,8 @@
   python3 kai_layer_eval.py --layers 3 --repeat 3     run each question three times
   python3 kai_layer_eval.py --layers 4 --only mine    only the questions whose id starts with "mine"
   python3 kai_layer_eval.py --save-baseline     run layers 0 to 2 and save them as the saved results
+  python3 kai_layer_eval.py --set extended      optional: about 300 more questions built from your data,
+                                                on layer 4 (about 10 minutes; add --layers 3,4 to compare)
 
 The questions are in kai_layer_eval.yaml. Every check is code, so the same answer always gets
 the same score. Layer 3 and up also run the grounding check on each claim as part of the answer.
@@ -19,7 +21,17 @@ from concurrent.futures import ThreadPoolExecutor
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SPEC = yaml.safe_load(open(os.path.join(HERE, "kai_layer_eval.yaml")))
+# The question set: "main" (kai_layer_eval.yaml) or "extended" (kai_layer_eval_extended.yaml, built by
+# make_extended_eval.py). The child processes inherit the choice through KAI_EVAL_SET.
+SET = sys.argv[sys.argv.index("--set") + 1] if "--set" in sys.argv else os.getenv("KAI_EVAL_SET", "main")
+if SET not in ("main", "extended"):
+    raise SystemExit(f"--set must be main or extended, not {SET}")
+os.environ["KAI_EVAL_SET"] = SET
+SPEC_FILE = os.path.join(HERE, "kai_layer_eval.yaml" if SET == "main" else "kai_layer_eval_extended.yaml")
+if not os.path.exists(SPEC_FILE):
+    print("Building the extended questions from your data ...", flush=True)
+    subprocess.run([sys.executable, os.path.join(HERE, "make_extended_eval.py")], check=True, cwd=HERE)
+SPEC = yaml.safe_load(open(SPEC_FILE))
 BASELINE = os.path.join(HERE, "kai_layer_eval_baseline.json")
 RESULTS = os.path.join(HERE, "eval_results")
 WORKERS = int(os.getenv("KAI_EVAL_WORKERS", "4"))
@@ -236,20 +248,27 @@ def main():
     if args[:1] == ["--child-conversation"]:
         return run_conversation_child(int(args[1]), args[2])
     if "--save-baseline" in args:
+        if SET != "main":
+            raise SystemExit("The saved results are for the main set only.")
         rows = run([0, 1, 2])
         json.dump(rows, open(BASELINE, "w"), indent=1)
         scoreboard(rows, [0, 1, 2])
         print(f"\nSaved {len(rows)} results to {os.path.basename(BASELINE)}")
         return
-    live = parse_layers(args[args.index("--layers") + 1]) if "--layers" in args else [3, 4]
+    live = parse_layers(args[args.index("--layers") + 1]) if "--layers" in args else ([3, 4] if SET == "main" else [4])
     only = args[args.index("--only") + 1] if "--only" in args else None
     repeat = int(args[args.index("--repeat") + 1]) if "--repeat" in args else 1
     rows = run(live, only, repeat)
     saved = []
-    if "--layers" not in args and os.path.exists(BASELINE) and not only:
-        saved = [r for r in json.load(open(BASELINE)) if r["layer"] not in live]
+    if "--layers" not in args and os.path.exists(BASELINE) and not only and SET == "main":
+        ids = {q["id"] for q in SPEC["questions"]} | {c["id"] for c in SPEC.get("conversations", [])}
+        saved = [r for r in json.load(open(BASELINE)) if r["layer"] not in live and r["id"] in ids]
+        covered = {r["id"] for r in saved}
+        if saved and len(covered) < len(ids):
+            print(f"\nThe saved results cover {len(covered)} of {len(ids)} items. "
+                  "Run --save-baseline to save layers 0 to 2 for all of them.")
     os.makedirs(RESULTS, exist_ok=True)
-    path = os.path.join(RESULTS, time.strftime("run_%Y-%m-%dT%H-%M-%S.json"))
+    path = os.path.join(RESULTS, time.strftime(f"run_{SET}_%Y-%m-%dT%H-%M-%S.json"))
     json.dump(rows, open(path, "w"), indent=1)
     scoreboard(saved + rows, live)
     flaky_and_failures(rows, live)

@@ -18,10 +18,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import List, Optional
 
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Cookie, Depends, Header, HTTPException, Request, Response
 
 from agent import TravelAgent
 from console_auth import require_console_token
+import traveler_auth
+from traveler_auth import require_traveler
 
 app = FastAPI(title="Atlas Adventures", version="3.0.0")
 
@@ -384,20 +386,55 @@ def api_agentic_search(q: str = Query(..., min_length=1), topk: int = 6):
             "ragChunks": rag_chunks, "total_latency_ms": total_ms, "errors": errors}
 
 
+# Traveler sign-in (Amazon Cognito, traveler_auth.py): who is chatting, so each traveler has
+# their own Kai memory and can delete it. Behind the console token like the rest of the chat.
+class TravelerSignIn(BaseModel):
+    username: str = ""
+    password: str = ""
+    demo: Optional[str] = None  # "bob" or "alice": a demo traveler that setup created
+
+
+@app.post("/app/api/traveler/sign-in", dependencies=[Depends(require_console_token)])
+def traveler_sign_in(body: TravelerSignIn, response: Response):
+    if body.demo:
+        return traveler_auth.demo_sign_in(response, body.demo)
+    return traveler_auth.sign_in(response, body.username.strip(), body.password)
+
+
+@app.get("/app/api/traveler/me", dependencies=[Depends(require_console_token)])
+def traveler_me(traveler: dict = Depends(require_traveler)):
+    return {"username": traveler["username"]}
+
+
+@app.post("/app/api/traveler/sign-out", dependencies=[Depends(require_console_token)])
+def traveler_sign_out(response: Response, access: str = Cookie(default="", alias=traveler_auth.ACCESS_COOKIE)):
+    traveler_auth.sign_out(response, access)
+    return {"ok": True}
+
+
+@app.delete("/app/api/traveler/data", dependencies=[Depends(require_console_token)])
+def traveler_delete_data(traveler: dict = Depends(require_traveler)):
+    """Delete my data: this traveler's Kai conversations (AgentCore Memory), answer audit rows and saved answers."""
+    import kai_client
+    return {"deleted": kai_client.delete_traveler_data(traveler["traveler_id"])}
+
+
 # The chat invokes Kai (and so Amazon Bedrock) in the participant's account, so it takes the
-# same Code Editor token as the console controls (AtlasAdventuresURL carries it as ?tkn=).
+# same Code Editor token as the console controls (AtlasAdventuresURL carries it as ?tkn=),
+# and a signed-in traveler.
 @app.post("/app/api/chat", dependencies=[Depends(require_console_token)])
-def chat(msg: ChatMessage):
-    """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (agent_kai, deployed when the environment starts; Lab 3, page 4.1 Agent Kai).
+def chat(msg: ChatMessage, traveler: dict = Depends(require_traveler)):
+    """Meet Your Travel Planner: Agent Kai on AgentCore Runtime (agent_kai, deployed when the environment starts).
     Returns the greeting at once, or a job ID that the page polls."""
     import kai_client
-    return kai_client.chat(msg.message, msg.conversation_id, [t.model_dump() for t in msg.history], msg.new)
+    return kai_client.chat(traveler["traveler_id"], msg.message, msg.conversation_id,
+                           [t.model_dump() for t in msg.history], msg.new)
 
 
 @app.get("/app/api/chat/{job_id}", dependencies=[Depends(require_console_token)])
-def chat_result(job_id: str):
+def chat_result(job_id: str, traveler: dict = Depends(require_traveler)):
     import kai_client
-    return kai_client.result(job_id)
+    return kai_client.result(traveler["traveler_id"], job_id)
 
 
 # InvestigationURL (Event dashboard): redirect to the newest CPU alarm investigation in the

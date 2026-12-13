@@ -6,7 +6,9 @@ and the citation check.
 Usage:  python3 agentcore/ask_kai.py "Beach trip in Santorni for my family in July, ..."
         python3 agentcore/ask_kai.py --json "..."     # the raw response instead
 """
+import getpass
 import json
+import re
 import os
 import sys
 import time
@@ -19,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import kai_report  # noqa: E402
 
 REGION = os.getenv("AWS_REGION", "us-west-2")
+TRAVELER = "cli-" + re.sub(r"[^A-Za-z0-9-]", "-", getpass.getuser())[:56]
 NAME = os.getenv("KAI_RUNTIME_NAME", "agent_kai")
 
 
@@ -38,7 +41,9 @@ def invoke(prompt):
     client = boto3.client("bedrock-agentcore", region_name=REGION, config=Config(read_timeout=300))
     response = client.invoke_agent_runtime(agentRuntimeArn=runtime["agentRuntimeArn"], qualifier="DEFAULT",
                                            runtimeSessionId=f"ask-kai-{uuid.uuid4()}",
-                                           payload=json.dumps({"prompt": prompt}))
+                                           # Kai keeps each conversation under a traveler ID: from
+                                           # Code Editor, that is cli- and your Linux user name
+                                           payload=json.dumps({"prompt": prompt, "traveler": TRAVELER}))
     return json.loads(response["response"].read())
 
 

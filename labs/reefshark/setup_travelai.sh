@@ -120,7 +120,12 @@ aws logs put-resource-policy --region "$AWS_REGION" --policy-name XRaySpansLogGr
   && echo "   Transaction Search enabled (X-Ray -> CloudWatch Logs)" \
   || echo "   Transaction Search not enabled; Lab 2 Deploy agents enables it."
 # Kai's least-privilege SQL login (schema-level read access), created before Kai is deployed
-python3.11 "$HYBRID_DIR/create_kai_login.py" || echo "   Kai login not created; Kai will use the admin login. Rerun hybrid_rag/create_kai_login.py."
+# Fails closed: without this login, Kai is not deployed (it never falls back to the admin login).
+if python3.11 "$HYBRID_DIR/create_kai_login.py"; then KAI_LOGIN_OK=1; else
+  KAI_LOGIN_OK=0
+  echo "   ERROR: Kai login not created, so Kai is not deployed. Fix the cause above, then run"
+  echo "   hybrid_rag/create_kai_login.py and agentcore/deploy_kai.sh."
+fi
 # Kai's safety guardrail: created now, off until the participant turns it on in agent_kai.py
 if id participant >/dev/null 2>&1; then
   sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
@@ -140,10 +145,24 @@ done
 # agent_kai.py on its own (with main.py) instead.
 KAI_LAYER="${KAI_LAYER-4}"
 chmod 755 "$HYBRID_DIR/agentcore/deploy_kai.sh"
-if id participant >/dev/null 2>&1; then
+if [ "$KAI_LOGIN_OK" != "1" ]; then
+  echo "   Kai not deployed: its least-privilege login is missing (see the error above)."
+elif id participant >/dev/null 2>&1; then
   sudo -u participant -H env AWS_REGION="$AWS_REGION" KAI_LAYER="$KAI_LAYER" bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
 else
   KAI_LAYER="$KAI_LAYER" bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+fi
+
+echo "10. Atlas demo travelers (Amazon Cognito sign-in for the chat)"
+# The Code Editor stack creates the Atlas traveler pool and puts its ID in /etc/environment
+if [ -z "${ATLAS_USER_POOL_ID:-}" ] && [ -f /etc/environment ]; then
+  ATLAS_USER_POOL_ID=$(grep -E "^(export )?ATLAS_USER_POOL_ID=" /etc/environment | tail -1 | sed -E "s/^(export )?ATLAS_USER_POOL_ID=//")
+fi
+if [ -n "${ATLAS_USER_POOL_ID:-}" ]; then
+  ATLAS_USER_POOL_ID="$ATLAS_USER_POOL_ID" python3.11 "$SCRIPT_DIR/create_demo_travelers.py" \
+    || echo "   Demo travelers not created; rerun reefshark/create_demo_travelers.py."
+else
+  echo "   No Atlas traveler pool on this stack: the chat stays closed until one exists."
 fi
 
 echo "TravelAI setup complete."

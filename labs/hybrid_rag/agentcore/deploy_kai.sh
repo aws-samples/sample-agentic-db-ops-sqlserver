@@ -43,6 +43,16 @@ KAI_LAYER_GRAPH="${KAI_LAYER_GRAPH:-1}"
 case "$KAI_LAYER" in ""|0|1|2|3|4) ;; *) echo "KAI_LAYER must be 0-4, or none for agent_kai.py on its own"; exit 1 ;; esac
 mkdir -p "$BUILD"
 
+# Fails closed: Kai connects as its least-privilege login, so deploy only when that login's
+# secret exists. KAI_USE_ADMIN_LOGIN=1 deploys Kai on the admin login, as a deliberate choice.
+KAI_USE_ADMIN_LOGIN="${KAI_USE_ADMIN_LOGIN:-0}"
+if [ "$KAI_USE_ADMIN_LOGIN" != "1" ] && ! aws secretsmanager describe-secret --region "$AWS_REGION" \
+     --secret-id dbops-infra-sqlserver-secret-kai >/dev/null 2>&1; then
+  echo "Kai's login secret dbops-infra-sqlserver-secret-kai is missing, so Kai is not deployed."
+  echo "Run: python3 /workshop/labs/hybrid_rag/create_kai_login.py"
+  exit 1
+fi
+
 echo "1. Dependencies"
 DEPS_KEY=$(sha256sum "$AGENTCORE_DIR/pyproject.toml" | cut -c1-16)
 if [ ! -f "$BUILD/deps/.built-$DEPS_KEY" ]; then
@@ -91,7 +101,7 @@ NETWORK=$(printf '{"networkMode":"VPC","networkModeConfig":{"subnets":["%s","%s"
 # Kai's safety guardrail, created at setup. It applies only when USE_SAFETY_GUARDRAIL is True in agent_kai.py.
 GUARDRAIL_ID=$(aws bedrock list-guardrails --region "$AWS_REGION" --query "guardrails[?name=='kai-safety-guardrail'].id | [0]" --output text 2>/dev/null || true)
 [ "$GUARDRAIL_ID" = "None" ] && GUARDRAIL_ID=""
-ENVVARS=$(printf '{"AWS_REGION":"%s","DB_SECRET_ID":"%s","NEPTUNE_ENDPOINT":"%s","BEDROCK_MODEL_ID":"%s","KAI_SAFETY_GUARDRAIL_ID":"%s","AGENT_OBSERVABILITY_ENABLED":"true"}' "$AWS_REGION" "$DB_SECRET_ID" "$NEPTUNE_ENDPOINT" "$MODEL_ID" "$GUARDRAIL_ID")
+ENVVARS=$(printf '{"AWS_REGION":"%s","DB_SECRET_ID":"%s","NEPTUNE_ENDPOINT":"%s","BEDROCK_MODEL_ID":"%s","KAI_SAFETY_GUARDRAIL_ID":"%s","AGENT_OBSERVABILITY_ENABLED":"true","KAI_USE_ADMIN_LOGIN":"%s"}' "$AWS_REGION" "$DB_SECRET_ID" "$NEPTUNE_ENDPOINT" "$MODEL_ID" "$GUARDRAIL_ID" "$KAI_USE_ADMIN_LOGIN")
 if [ -n "$KAI_LAYER" ]; then
   # Layer 4 keeps each conversation in AgentCore Memory, created at setup by create_kai_memory.py
   MEMORY_ID=$(aws bedrock-agentcore-control list-memories --region "$AWS_REGION" \

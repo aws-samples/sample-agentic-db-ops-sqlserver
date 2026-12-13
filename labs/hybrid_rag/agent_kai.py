@@ -34,16 +34,19 @@ from strands import Agent, tool
 from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
 from strands.models import BedrockModel
 
-# Kai connects as its least-privilege login, dbops_kai_agent, when setup created it
-# (create_kai_login.py). Set KAI_USE_ADMIN_LOGIN=1 to use the admin login instead.
+# Kai connects as its least-privilege login, dbops_kai_agent (create_kai_login.py). Fails closed:
+# if that login's secret cannot be read, Kai does not start. It never falls back to the admin
+# login on its own. KAI_USE_ADMIN_LOGIN=1 uses the admin login, as a deliberate choice.
+KAI_SECRET_ID = "dbops-infra-sqlserver-secret-kai"
 if os.getenv("KAI_USE_ADMIN_LOGIN") != "1":
+    import boto3 as _boto3
     try:
-        import boto3 as _boto3
         _boto3.client("secretsmanager", region_name=os.getenv("AWS_REGION", "us-west-2")).get_secret_value(
-            SecretId="dbops-infra-sqlserver-secret-kai")
-        os.environ["DB_SECRET_ID"] = "dbops-infra-sqlserver-secret-kai"
-    except Exception:
-        pass  # no Kai login yet: keep the default login
+            SecretId=KAI_SECRET_ID)
+    except Exception as e:
+        raise SystemExit(f"Kai's login secret {KAI_SECRET_ID} cannot be read ({type(e).__name__}), so Kai will not "
+                         "start. Run: python3 /workshop/labs/hybrid_rag/create_kai_login.py") from e
+    os.environ["DB_SECRET_ID"] = KAI_SECRET_ID
 from common import GRAPH, REGION, local, sparql, sql
 from stay_rules import amenity_set, stay_fit
 from rank import RETRIEVERS, SQL_RETRIEVERS, search
@@ -142,8 +145,12 @@ CREATE TABLE dbo.AgentAnswerAudit (
     CitedRecords     NVARCHAR(MAX)  NOT NULL,  -- JSON list, for example ["Bookings#800001", "Flights#93661"]
     EvidenceSnapshot NVARCHAR(MAX)  NOT NULL,  -- JSON: each cited record as Kai saw it
     CheckPassed      BIT            NOT NULL,
-    CheckResult      NVARCHAR(2000) NOT NULL
-)"""
+    CheckResult      NVARCHAR(2000) NOT NULL,
+    TravelerID       VARCHAR(64)    NULL      -- who asked (Atlas sign-in), so their rows can be deleted
+)
+IF COL_LENGTH('dbo.AgentAnswerAudit', 'TravelerID') IS NULL
+    ALTER TABLE dbo.AgentAnswerAudit ADD TravelerID VARCHAR(64) NULL"""
+TRAVELER = None  # the traveler being answered, set by the runtime entrypoint
 
 
 def audit_answer(question, reply, status):
@@ -157,10 +164,10 @@ def audit_answer(question, reply, status):
         # "Bookings#800001" as a line heading), when a tool returned them.
         cited = list(dict.fromkeys(citations(reply) + [r for r in RECORD_ID.findall(reply) if r in EVIDENCE]))
         snapshot = {c: (EVIDENCE.get(c) if EVIDENCE.get(c) is not None else _fetch(c)) for c in cited if c in EVIDENCE}
-        sql("INSERT INTO dbo.AgentAnswerAudit (SessionID, Question, Answer, CitedRecords, EvidenceSnapshot, CheckPassed, CheckResult) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        sql("INSERT INTO dbo.AgentAnswerAudit (SessionID, Question, Answer, CitedRecords, EvidenceSnapshot, CheckPassed, CheckResult, TravelerID) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (SESSION_ID, question[:20000], reply, json.dumps(cited), json.dumps(snapshot, default=str),
-             1 if status == "passed" else 0, status[:2000]), database="TravelHub")
+             1 if status == "passed" else 0, status[:2000], TRAVELER), database="TravelHub")
     except Exception as e:
         print(f"answer audit skipped: {type(e).__name__}: {e}", flush=True)
 

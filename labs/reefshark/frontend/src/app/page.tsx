@@ -548,6 +548,51 @@ function TripPlan({ plan, onCite, onBook }: { plan: TripPlanData; onCite?: (id: 
   );
 }
 
+// Traveler sign-in (Amazon Cognito, traveler_auth.py): who is chatting, so Kai keeps each
+// traveler's conversations apart and "Delete my data" knows whose to delete.
+function TravelerSignIn({ onSignedIn }: { onSignedIn: (username: string) => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function signIn(body: Record<string, string>) {
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/traveler/sign-in`, {
+        method: "POST", headers: consoleHeaders(), credentials: "same-origin", body: JSON.stringify(body) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(d.detail || "Sign-in failed"); return; }
+      setPassword("");
+      onSignedIn(d.username);
+    } catch { setError("Backend not connected"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="max-w-sm mx-auto w-full bg-white rounded-2xl border border-slate-200 p-5 text-left">
+      <h4 className="font-bold text-slate-900">Sign in to chat with Kai</h4>
+      <p className="text-sm text-slate-500 mt-1">Kai keeps each traveler&apos;s conversations separately, and you can delete yours at any time.</p>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        {[["bob", "Bob"], ["alice", "Alice"]].map(([id, name]) => (
+          <button key={id} type="button" disabled={busy} onClick={() => signIn({ demo: id })}
+            className="px-3 py-2 rounded-xl border border-indigo-200 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
+            Sign in as {name}
+          </button>
+        ))}
+      </div>
+      <div className="mt-1 text-[11px] text-slate-400 text-center">Demo travelers that setup created</div>
+      <form className="mt-4 space-y-2" onSubmit={e => { e.preventDefault(); signIn({ username, password }); }}>
+        <input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" placeholder="Username" maxLength={128}
+          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-indigo-400" />
+        <input value={password} onChange={e => setPassword(e.target.value)} type="password" autoComplete="current-password" placeholder="Password" maxLength={256}
+          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-indigo-400" />
+        <button disabled={busy || !username.trim() || !password} className="w-full py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Sign in
+        </button>
+      </form>
+      {error && <p className="mt-2 text-sm text-red-600" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 // Under Kai's greeting: pick each part of the trip from a dropdown and Kai gets one message
 const TB_PLACES = ["Kyoto","Barcelona","Reykjavik","Queenstown","Santorini","Bali","Zermatt","Marrakech","Banff","Lisbon","Cape Town","Tokyo","Rome","Paris","Dubrovnik","Chiang Mai","Machu Picchu","Serengeti"];
 const TB_KINDS: Record<string, string> = { beach: "Beach trip", snow: "Snow holiday", city: "City break", safari: "Safari", any: "Holiday" };
@@ -803,6 +848,14 @@ export default function Home() {
   // Keep the Kai conversation when you leave this page (SRE Dashboard, Hybrid Search) and come back.
   // Each conversation has an ID; follow-up questions reuse it, so Kai keeps the context.
   const CHAT_KEY = "atlas-kai-chat";
+  // The signed-in traveler: undefined while checking, null when signed out
+  const [traveler, setTraveler] = useState<string | null | undefined>(undefined);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(`${API_BASE}/api/traveler/me`, { headers: consoleHeaders(), credentials: "same-origin" })
+      .then(r => (r.ok ? r.json() : null)).then(d => setTraveler(d?.username ?? null)).catch(() => setTraveler(null));
+  }, []);
   const [chatRestored, setChatRestored] = useState(false);
   const [liveSteps, setLiveSteps] = useState<KaiStep[]>([]);
   const [liveStart, setLiveStart] = useState(0);
@@ -861,6 +914,27 @@ export default function Home() {
     };
     document.body.style.cursor = "col-resize"; document.body.style.userSelect = "none";
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  }
+
+  async function signOut() {
+    await fetch(`${API_BASE}/api/traveler/sign-out`, { method: "POST", headers: consoleHeaders(), credentials: "same-origin" }).catch(() => null);
+    newConversation();
+    setTraveler(null);
+    setDeleted(null);
+  }
+
+  async function deleteMyData() {
+    if (!window.confirm("Delete your Kai conversations, the stored answers and their audit rows? This cannot be undone.")) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/traveler/data`, { method: "DELETE", headers: consoleHeaders(), credentials: "same-origin" });
+      const d = await res.json().catch(() => ({}));
+      if (res.status === 401) { setTraveler(null); return; }
+      if (!res.ok) { setDeleted(d.detail || "Could not delete your data"); return; }
+      const n = d.deleted || {};
+      newConversation();
+      setDeleted(`Deleted ${n.memory_sessions ?? 0} conversation${n.memory_sessions === 1 ? "" : "s"} (${n.memory_events ?? 0} memory events), ${n.audit_rows ?? 0} audit row${n.audit_rows === 1 ? "" : "s"} and ${n.jobs ?? 0} stored answer${n.jobs === 1 ? "" : "s"}.`);
+    } catch { setDeleted("Backend not connected"); } finally { setDeleting(false); }
   }
 
   function newConversation() {
@@ -945,6 +1019,7 @@ export default function Home() {
       for (let i = 0; i < 120; i++) {
         if (i > 0 || !resumed) await new Promise(r => setTimeout(r, 1500));
         const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`, { headers: consoleHeaders(), credentials: "same-origin" });
+        if (res.status === 401) { setTraveler(null); return { message: "Your sign-in has ended. Sign in again to keep chatting." }; }
         const d = await res.json();
         if (d.steps) {
           const sig = JSON.stringify(d.steps);
@@ -978,6 +1053,7 @@ export default function Home() {
         method: "POST", headers: consoleHeaders(), credentials: "same-origin",
         body: JSON.stringify({ message: msg, conversation_id: id, history: history(prior), new: conversation.current.fresh }),
       });
+      if (res.status === 401) { setTraveler(null); setMessages(prior); return; }
       const data = await res.json();
       if (data.type === "pending") conversation.current.fresh = false;
       const reply = await kaiReply(data);
@@ -1280,7 +1356,19 @@ export default function Home() {
               Whether you are chasing hidden beaches, luxury resorts, or last-minute flight deals, Kai navigates the
               details so you can simply show up and explore.
             </p>
-            {wizardStarted && (
+            {traveler && (
+              <div className="flex flex-wrap items-center justify-between gap-2 mt-3 text-sm">
+                <span className="text-slate-600">Signed in as <b className="text-slate-900">{traveler}</b></span>
+                <span className="flex items-center gap-3">
+                  <button type="button" onClick={deleteMyData} disabled={deleting} className="inline-flex items-center gap-1 text-red-600 hover:text-red-800 disabled:opacity-50">
+                    {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} Delete my data
+                  </button>
+                  <button type="button" onClick={signOut} className="text-slate-500 hover:text-indigo-700">Sign out</button>
+                </span>
+              </div>
+            )}
+            {deleted && <p className="mt-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" role="status">{deleted}</p>}
+            {traveler && wizardStarted && (
               <div className="flex items-center justify-between mt-3">
                 <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
                   <input type="checkbox" role="switch" checked={showTools} onChange={e => setShowTools(e.target.checked)} className="accent-indigo-500" />
@@ -1295,7 +1383,11 @@ export default function Home() {
             )}
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {!wizardStarted ? (
+            {traveler === undefined ? (
+              <div className="flex items-center justify-center gap-2 text-sm text-slate-400 pt-6"><Loader2 className="w-4 h-4 animate-spin" /> Checking your sign-in&hellip;</div>
+            ) : traveler === null ? (
+              <div className="pt-2"><TravelerSignIn onSignedIn={u => { newConversation(); setDeleted(null); setTraveler(u); }} /></div>
+            ) : !wizardStarted ? (
               <div className="flex flex-col items-center text-center px-4 pt-4">
                 <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>
                 <h3 className="text-xl font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
