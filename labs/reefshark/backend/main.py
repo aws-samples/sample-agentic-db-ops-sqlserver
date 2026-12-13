@@ -437,12 +437,12 @@ def chat_result(job_id: str, traveler: dict = Depends(require_traveler)):
     return kai_client.result(traveler["traveler_id"], job_id)
 
 
-# InvestigationURL (Event dashboard): redirect to the newest CPU alarm investigation in the
-# Ops Agent web app. The investigation id only exists once the alarm fires, so a stack
+# InvestigationURL (Event dashboard): redirect to the newest Flight lookup investigation
+# (dbops-flightlookup-alarm, the first one Pattern 2 opens) in the Ops Agent web app. The investigation id only exists once the alarm fires, so a stack
 # output can't hold it; this looks it up on each click. Read-only Ops Agent calls.
 # Gated by the Code Editor token: ?tkn= from the output, or the console/Code Editor cookie.
 INVESTIGATION_SPACE = "sql-server-dbops"
-INVESTIGATION_TITLE = "CloudWatch alarm: dbops-infra-sqlserver-cpu-alarm"
+INVESTIGATION_ALARM = "dbops-flightlookup-alarm"  # titles are "Alarm HH:MM UTC: <alarm>"
 
 
 @app.get("/app/investigation")
@@ -462,7 +462,7 @@ def open_investigation(request: Request, tkn: str = ""):
         tasks = []
         if space:
             tasks = [t for t in c.list_backlog_tasks(agentSpaceId=space).get("tasks", [])
-                     if t.get("taskType") == "INVESTIGATION" and t.get("title") == INVESTIGATION_TITLE]
+                     if t.get("taskType") == "INVESTIGATION" and str(t.get("title", "")).endswith(": " + INVESTIGATION_ALARM)]
         if tasks:
             task = max(tasks, key=lambda t: str(t.get("createdAt", "")))["taskId"]
             return RedirectResponse(f"https://{space}.aidevops.global.app.aws/investigation/{task}",
@@ -475,7 +475,7 @@ def open_investigation(request: Request, tkn: str = ""):
         msg = f"The {INVESTIGATION_SPACE} Agent Space isn't created yet. Refresh this page in a minute."
     else:
         msg = ("The investigation isn't created yet. It starts a few minutes after the "
-               "dbops-infra-sqlserver-cpu-alarm alarm fires. Refresh this page in a minute.")
+               f"{INVESTIGATION_ALARM} alarm fires. Refresh this page in a minute.")
     link = (f'<p><a href="https://{space}.aidevops.global.app.aws/dashboard">Open the {INVESTIGATION_SPACE} '
             f'web app</a></p>') if space else ""
     body = (f"<!doctype html><meta charset=utf-8><title>Investigation</title>"

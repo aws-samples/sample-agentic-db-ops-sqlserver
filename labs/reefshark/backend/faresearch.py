@@ -269,33 +269,37 @@ log = logging.getLogger("faresearch")
 # participants arrive. It starts once per boot: the marker lives in /tmp, which
 # is tmpfs and is cleared on reboot, so restarting the console service does not
 # bring the load back after a participant clicked Stop.
-DEFAULT_SCENARIO = os.getenv("FARESEARCH_DEFAULT_SCENARIO", "seatmap")
+# Scenarios whose traffic starts once setup has shipped their buggy release: all three by
+# default, so each procedure's alarm fires and Ops Agent investigates each one.
+DEFAULT_SCENARIOS = [k.strip() for k in os.getenv("FARESEARCH_DEFAULT_SCENARIO", "seatmap,lookup,hold").split(",")
+                     if k.strip() and k.strip() != "none"]
 DEFAULT_WORKERS = int(os.getenv("FARESEARCH_DEFAULT_WORKERS", "7"))
 DEFAULT_DURATION_MIN = int(os.getenv("FARESEARCH_DEFAULT_DURATION_MIN", str(72 * 60)))
-DEFAULT_MARKER = "/tmp/faresearch-default-load-started"
+DEFAULT_MARKER = "/tmp/faresearch-default-load-started-{}"
 
 
 def start_default_load_on_boot(wait_sec=30, give_up_sec=4 * 3600):
-    """Background thread body: wait until setup shipped the buggy release, then start load once."""
-    if not DEFAULT_SCENARIO or DEFAULT_SCENARIO == "none" or os.path.exists(DEFAULT_MARKER):
-        return
-    sc = _scenario(DEFAULT_SCENARIO)
+    """Background thread body: start each default scenario's load once, after setup shipped its buggy release."""
+    pending = [k for k in DEFAULT_SCENARIOS if not os.path.exists(DEFAULT_MARKER.format(k))]
     deadline = time.time() + give_up_sec
-    while time.time() < deadline:
-        try:
-            rows, _ = db._run_db(
-                "SELECT TOP 1 Kind FROM dbo.FareSearchReleaseLog WHERE ProcName = %s ORDER BY LogID DESC",
-                (sc["proc"],))
-            if rows and rows[0]["Kind"] == "regression":
-                with open(DEFAULT_MARKER, "w") as f:
-                    f.write(str(int(time.time())))
-                if _count(DEFAULT_SCENARIO) == 0:
-                    start(DEFAULT_SCENARIO, workers=DEFAULT_WORKERS, duration_min=DEFAULT_DURATION_MIN)
-                    log.info("default load: started %s with %d workers", DEFAULT_SCENARIO, DEFAULT_WORKERS)
-                return
-        except Exception as e:
-            log.info("default load: waiting for TravelHub setup (%s)", e)
-        time.sleep(wait_sec)
+    while pending and time.time() < deadline:
+        for key in list(pending):
+            sc = _scenario(key)
+            try:
+                rows, _ = db._run_db(
+                    "SELECT TOP 1 Kind FROM dbo.FareSearchReleaseLog WHERE ProcName = %s ORDER BY LogID DESC",
+                    (sc["proc"],))
+                if rows and rows[0]["Kind"] == "regression":
+                    with open(DEFAULT_MARKER.format(key), "w") as f:
+                        f.write(str(int(time.time())))
+                    if _count(key) == 0:
+                        start(key, workers=DEFAULT_WORKERS, duration_min=DEFAULT_DURATION_MIN)
+                        log.info("default load: started %s with %d workers", key, DEFAULT_WORKERS)
+                    pending.remove(key)
+            except Exception as e:
+                log.info("default load: waiting for TravelHub setup (%s)", e)
+        if pending:
+            time.sleep(wait_sec)
 
 
 def ship(key, kind):
