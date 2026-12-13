@@ -6,6 +6,11 @@
 #
 #   bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh
 #
+# KAI_LAYER=0..4 deploys Kai built from kai_layers.py (Pattern 3) with agentcore/main_layers.py
+# instead: KAI_LAYER=4 adds the guardrails and the conversation, kept in AgentCore Memory
+# (create_kai_memory.py). KAI_LAYER_GRAPH=1 (the default) adds the travel graph. Unset, Kai is
+# agent_kai.py on its own with main.py, as Pattern 4, Phase 4 redeploys it.
+#
 # What it does:
 #   1. Installs Kai's Python dependencies for the runtime (Python 3.12, arm64), once.
 #      They are cached and reinstalled only when pyproject.toml changes.
@@ -32,6 +37,9 @@ ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="${KAI_CODE_BUCKET:-cdk-hnb659fds-assets-$ACCOUNT-$AWS_REGION}"
 BUILD="${KAI_BUILD_DIR:-$HOME/.agent_kai_build}"
 PY=$(command -v python3.11 || command -v python3)
+KAI_LAYER="${KAI_LAYER:-}"
+KAI_LAYER_GRAPH="${KAI_LAYER_GRAPH:-1}"
+case "$KAI_LAYER" in ""|0|1|2|3|4) ;; *) echo "KAI_LAYER must be 0-4, or unset for agent_kai.py on its own"; exit 1 ;; esac
 mkdir -p "$BUILD"
 
 echo "1. Dependencies"
@@ -52,7 +60,13 @@ rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
 cp -r "$BUILD/deps/." "$STAGE/"
 cp "$SRC"/common.py "$SRC"/graph_search.py "$SRC"/rank.py "$SRC"/agent_kai.py "$SRC"/stay_rules.py "$STAGE/"
 cp -r "$SRC/ops" "$SRC/queries" "$STAGE/"
-cp "$AGENTCORE_DIR/main.py" "$STAGE/main.py"
+if [ -n "$KAI_LAYER" ]; then
+  cp "$SRC/kai_layers.py" "$STAGE/"
+  cp "$AGENTCORE_DIR/main_layers.py" "$STAGE/main.py"
+  echo "   Kai layer $KAI_LAYER (kai_layers.py)"
+else
+  cp "$AGENTCORE_DIR/main.py" "$STAGE/main.py"
+fi
 find "$STAGE" -name "__pycache__" -prune -exec rm -rf {} +
 "$PY" - "$STAGE" "$ZIP" <<'PY'
 import os, sys, zipfile
@@ -77,6 +91,14 @@ NETWORK=$(printf '{"networkMode":"VPC","networkModeConfig":{"subnets":["%s","%s"
 GUARDRAIL_ID=$(aws bedrock list-guardrails --region "$AWS_REGION" --query "guardrails[?name=='kai-safety-guardrail'].id | [0]" --output text 2>/dev/null || true)
 [ "$GUARDRAIL_ID" = "None" ] && GUARDRAIL_ID=""
 ENVVARS=$(printf '{"AWS_REGION":"%s","DB_SECRET_ID":"%s","NEPTUNE_ENDPOINT":"%s","BEDROCK_MODEL_ID":"%s","KAI_SAFETY_GUARDRAIL_ID":"%s","AGENT_OBSERVABILITY_ENABLED":"true"}' "$AWS_REGION" "$DB_SECRET_ID" "$NEPTUNE_ENDPOINT" "$MODEL_ID" "$GUARDRAIL_ID")
+if [ -n "$KAI_LAYER" ]; then
+  # Layer 4 keeps each conversation in AgentCore Memory, created at setup by create_kai_memory.py
+  MEMORY_ID=$(aws bedrock-agentcore-control list-memories --region "$AWS_REGION" \
+    --query "memories[?starts_with(id, 'kai_conversation_memory-') && status=='ACTIVE'].id | [0]" --output text 2>/dev/null || true)
+  [ "$MEMORY_ID" = "None" ] && MEMORY_ID=""
+  [ "$KAI_LAYER" = "4" ] && [ -z "$MEMORY_ID" ] && echo "   No kai_conversation_memory: run create_kai_memory.py. Kai keeps the conversation only while the runtime session lives."
+  ENVVARS=$(printf '%s' "$ENVVARS" | "$PY" -c 'import json, sys; e = json.load(sys.stdin); e.update(KAI_LAYER=sys.argv[1], KAI_LAYER_GRAPH=sys.argv[2], KAI_MEMORY_ID=sys.argv[3]); print(json.dumps(e))' "$KAI_LAYER" "$KAI_LAYER_GRAPH" "$MEMORY_ID")
+fi
 ID=$(aws bedrock-agentcore-control list-agent-runtimes --region "$AWS_REGION" \
   --query "agentRuntimes[?agentRuntimeName=='$NAME'].agentRuntimeId | [0]" --output text)
 if [ "$ID" = "None" ] || [ -z "$ID" ]; then

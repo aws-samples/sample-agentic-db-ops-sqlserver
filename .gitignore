@@ -38,3 +38,6 @@ _test_stage/
 *.swo
 *.zip
 !labs/layers/*.zip
+
+# Lab 3 eval runs
+labs/hybrid_rag/eval_results/

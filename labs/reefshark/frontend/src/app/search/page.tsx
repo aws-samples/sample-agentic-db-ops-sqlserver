@@ -1,6 +1,6 @@
 "use client";
 
-// Hybrid Search: the Lab 3 retrieval pipeline, one stage at a time.
+// Hybrid Search: the Lab 2, Pattern 4 retrieval pipeline, one stage at a time.
 // 1 Retrieve (fuzzy, full-text, vector in SQL Server; graph in Neptune), 2 Fuse (RRF), 3 Rerank (Cohere).
 // Every value on the page comes from the run; nothing is scripted.
 
@@ -12,26 +12,31 @@ import { consoleHeaders, ensureConsoleSession } from "../components/consoleToken
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
 // Requests that test what the graph knows. "tests" says which connection the graph has to follow.
-const EXAMPLES = [
-  { label: "Bob's request", q: "Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+const EXAMPLES: { group: string; label: string; q: string; tests: string }[] = [
+  { group: "Bob's trip", label: "Santorini (Bob's request)", q: "Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
     tests: "Bob's needs: water for the kids, July, a family stay (not adults-only), a direct London flight, an SUV" },
-  { label: "Surf lessons", q: "Surf lessons for the kids in July, direct flights from London and an SUV for the boards",
-    tests: "Surfing is a water activity; direct London flights in July; SUV rentals" },
-  { label: "Penguins in December", q: "See penguins with the kids in December",
+  { group: "Bob's trip", label: "Anywhere in Europe", q: "Beach trip in Europe, maybe Santorni, for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+    tests: "A region, not a place: the European coasts compete; the typo still finds Santorini" },
+  { group: "Bob's trip", label: "Open-ended: beach in Europe", q: "I want a beach trip in Europe",
+    tests: "No month, no origin: meaning (vector) and the graph's region facts do the work" },
+  { group: "Seasons", label: "Penguins in December", q: "See penguins with the kids in December",
     tests: "Seasons by hemisphere: December is summer in Cape Town" },
-  { label: "Warm beach in December", q: "Warm beach holiday with the kids in December, snorkeling every day",
+  { group: "Seasons", label: "Warm beach in December", q: "Warm beach holiday with the kids in December, snorkeling every day",
     tests: "Seasons by hemisphere: the graph moves the top pick to the southern summer" },
-  { label: "Snow + kids club", q: "Snow and a kids club in February",
+  { group: "Seasons", label: "Snow and a kids club", q: "Snow and a kids club in February",
     tests: "Who a stay suits: a kids club makes a resort right for families; northern winter" },
-  { label: "Beach from London in January", q: "Beach holiday in January, flying from London",
+  { group: "Connections", label: "Beach from London in January", q: "Beach holiday in January, flying from London",
     tests: "Facts in another database: which coast has direct London flights in January" },
-  { label: "Canoe on a mountain lake", q: "Paddle a canoe on a mountain lake in July",
+  { group: "Connections", label: "Surf lessons, SUV", q: "Surf lessons for the kids in July, direct flights from London and an SUV for the boards",
+    tests: "Surfing is a water activity; direct London flights in July; SUV rentals" },
+  { group: "Connections", label: "Canoe on a mountain lake", q: "Paddle a canoe on a mountain lake in July",
     tests: "Kinds of things: canoeing is paddling, a water activity; mountains; July" },
-  { label: "Two kids, two interests", q: "Our 11-year-old loves ancient history and our 8-year-old only wants to be in the water. A family trip in July from London",
+  { group: "Connections", label: "Two kids, two interests", q: "Our 11-year-old loves ancient history and our 8-year-old only wants to be in the water. A family trip in July from London",
     tests: "Kinds of things: one place with both a culture and a water activity. Without the graph, Rome comes first" },
-  { label: "Control: Reykjavk", q: "Northern lights in Reykjavk",
+  { group: "Control", label: "Typo: Reykjavk", q: "Northern lights in Reykjavk",
     tests: "Control: fuzzy search fixes the typo and the graph adds nothing" },
 ];
+const GROUPS = ["Bob's trip", "Seasons", "Connections", "Control"];
 
 type Fact = { fact: string; source: string };
 type Hit = { destination: string; record?: string | null; rank: number; score: number | string | null; facts?: Fact[] };
@@ -102,7 +107,7 @@ function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?:
       )}
       <ol className="mt-1 text-sm flex-1">
         {!data && <li className="text-slate-400 text-xs">&hellip;</li>}
-        {data?.state === "not_built" && <li className="text-xs text-slate-500">The graph isn&apos;t built yet. You build it in Lab 3, section 4 Graphs.</li>}
+        {data?.state === "not_built" && <li className="text-xs text-slate-500">The graph isn&apos;t built yet. You build it in Lab 2, Pattern 4, step 1.3 Graph search.</li>}
         {(data?.state === "error" || data?.state === "unavailable") && <li className="text-xs text-red-600" title={data.error}>Not available: {data.error}</li>}
         {data?.state === "ok" && data.hits.length === 0 && (
           <li className="text-xs text-slate-500">{meta.key === "fuzzy" ? "No destination name in the request" : "No match"}</li>
@@ -308,27 +313,34 @@ export default function HybridSearchPage() {
   const [useGraph, setUseGraph] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
 
-  // Saved queries: the examples plus your own searches, kept in this browser. x removes one.
-  type Saved = { label: string; q: string; tests?: string };
-  const SAVED_KEY = "atlas-saved-queries";
-  const [saved, setSaved] = useState<Saved[]>(EXAMPLES);
+  // Saved queries: the examples (always the current ones) plus your own searches, kept in this browser.
+  // x hides an example or deletes one of yours; Reset brings the hidden examples back.
+  type Saved = { label: string; q: string; tests?: string; group?: string };
+  const SAVED_KEY = "atlas-saved-searches";
+  const [mine, setMine] = useState<Saved[]>([]);
+  const [hidden, setHidden] = useState<string[]>([]);
   useEffect(() => {
     try {
       const s = JSON.parse(localStorage.getItem(SAVED_KEY) || "null");
-      // Saved examples take the current label and description, so renamed examples update
-      // Saved examples always take their current text: replace by label, and drop retired requests
-      if (Array.isArray(s)) {
-        const cur = s.map((x: Saved) => EXAMPLES.find(e => e.q === x.q || e.label === x.label) ?? x)
-          .filter((x: Saved) => !/eco-friendly/i.test(x.q));
-        setSaved(cur.filter((x: Saved, i: number) => cur.findIndex((y: Saved) => y.q === x.q) === i));
+      if (s && Array.isArray(s.mine)) { setMine(s.mine); setHidden(Array.isArray(s.hidden) ? s.hidden : []); return; }
+      // The older list held examples and your searches together: keep only your searches
+      const old = JSON.parse(localStorage.getItem("atlas-saved-queries") || "null");
+      if (Array.isArray(old)) {
+        const isExample = (q: string) => EXAMPLES.some(e => e.q === q) || /^Beach trip in (Santorni|Europe)/.test(q);
+        setMine(old.filter((x: Saved) => x?.q && !isExample(x.q) && !/eco-friendly/i.test(x.q)).map((x: Saved) => ({ label: x.label, q: x.q })));
       }
     } catch { /* none saved */ }
   }, []);
-  const keep = (list: Saved[]) => { setSaved(list); try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch { /* private mode */ } };
+  const store = (m: Saved[], h: string[]) => {
+    setMine(m); setHidden(h);
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify({ mine: m, hidden: h })); } catch { /* private mode */ }
+  };
+  const examples = EXAMPLES.filter(e => !hidden.includes(e.q));
+  const saved: Saved[] = [...examples, ...mine];
   const remember = (q: string) => {
     const t = q.trim();
     if (!t || saved.some(x => x.q === t)) return;
-    keep([...saved, { label: t.length > 40 ? t.slice(0, 38) + "\u2026" : t, q: t }]);
+    store([...mine, { label: t.length > 40 ? t.slice(0, 38) + "\u2026" : t, q: t }], hidden);
   };
   const selected = saved.find(x => x.q === query.trim());
 
@@ -364,7 +376,7 @@ export default function HybridSearchPage() {
         <div>
           <h1 className="text-2xl font-bold">Hybrid Search</h1>
           <p className="text-slate-600 mt-1">
-            The retrieval pipeline from Lab 3, run on your request: four retrievers, reciprocal rank fusion (RRF), then Cohere Rerank 3.5.
+            The Pattern 4 retrieval pipeline, run on your request: four retrievers, reciprocal rank fusion (RRF), then Cohere Rerank 3.5.
             Agent Kai calls this same pipeline as its <code className="text-sm bg-slate-100 px-1 rounded">search_destinations</code> tool.
           </p>
           <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
@@ -386,28 +398,36 @@ export default function HybridSearchPage() {
               {loading && <Loader2 className="w-4 h-4 animate-spin" />} Search
             </button>
           </form>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-500 mr-1">Saved:</span>
-            {saved.map(e => {
-              const on = query.trim() === e.q;
-              return (
-                <span key={e.q} title={e.tests ? `${e.q}\n\nTests: ${e.tests}` : e.q}
-                  className={`inline-flex items-center rounded-full border text-sm transition-colors ${on ? "bg-purple-600 border-purple-600 text-white" : "bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"}`}>
-                  <button type="button" onClick={() => { setQuery(e.q); run(e.q); }} className="pl-3 pr-1.5 py-1">{e.label}</button>
-                  <button type="button" onClick={() => keep(saved.filter(x => x.q !== e.q))} aria-label={`Remove ${e.label}`}
-                    className={`mr-1 rounded-full p-0.5 ${on ? "hover:bg-purple-700" : "hover:bg-purple-200"}`}><X className="w-3.5 h-3.5" /></button>
-                </span>
-              );
-            })}
-            {saved.length < EXAMPLES.length || EXAMPLES.some(x => !saved.some(y => y.q === x.q)) ? (
-              <button type="button" onClick={() => keep([...EXAMPLES, ...saved.filter(x => !EXAMPLES.some(y => y.q === x.q))])}
-                className="text-xs text-slate-500 hover:text-purple-700 underline">Reset examples</button>
-            ) : null}
+          <div className="mt-3 space-y-1.5">
+            {[...GROUPS.map(g => ({ g, list: examples.filter(e => e.group === g) as Saved[] })), { g: "Your searches", list: mine }]
+              .filter(r => r.list.length).map(r => (
+              <div key={r.g} className="flex flex-wrap items-center gap-1.5">
+                <span className="w-28 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{r.g}</span>
+                {r.list.map(e => {
+                  const on = query.trim() === e.q;
+                  const own = !e.group;
+                  return (
+                    <span key={e.q} title={e.tests ? `${e.q}\n\nTests: ${e.tests}` : e.q}
+                      className={`group inline-flex items-center rounded-full border text-sm transition-colors ${on ? "bg-purple-600 border-purple-600 text-white" : own ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50" : "bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"}`}>
+                      <button type="button" disabled={loading} onClick={() => { setQuery(e.q); run(e.q); }} className="pl-3 pr-1 py-1">{e.label}</button>
+                      <button type="button" aria-label={own ? `Delete ${e.label}` : `Hide ${e.label}`} title={own ? "Delete" : "Hide this example"}
+                        onClick={() => own ? store(mine.filter(x => x.q !== e.q), hidden) : store(mine, [...hidden, e.q])}
+                        className={`mr-1 rounded-full p-0.5 opacity-40 group-hover:opacity-100 ${on ? "hover:bg-purple-700" : "hover:bg-purple-200"}`}><X className="w-3 h-3" /></button>
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+            {hidden.length > 0 && (
+              <button type="button" onClick={() => store(mine, [])} className="ml-[7.5rem] text-xs text-slate-500 hover:text-purple-700 underline">
+                Show {hidden.length} hidden example{hidden.length > 1 ? "s" : ""}
+              </button>
+            )}
           </div>
-          {selected?.tests && <div className="text-xs text-slate-500 mt-2"><span className="font-medium text-slate-600">Tests:</span> {selected.tests}</div>}
+          {selected?.tests && <div className="mt-2.5 rounded-md bg-purple-50/60 border border-purple-100 px-3 py-1.5 text-xs text-slate-600"><span className="font-semibold text-purple-800">What it tests:</span> {selected.tests}</div>}
           <div className="flex items-center mt-3">
             <label className={`ml-auto flex items-center gap-2 text-sm ${data && !data.graph_ready ? "text-slate-400" : "text-slate-700"}`}
-              title={data && !data.graph_ready ? "Build the graph in Lab 3, section 4" : "Compare the pipeline with and without the graph retriever"}>
+              title={data && !data.graph_ready ? "Build the graph in Lab 2, Pattern 4, step 1.3 Graph search" : "Compare the pipeline with and without the graph retriever"}>
               <input type="checkbox" role="switch" checked={graphOn} disabled={!!data && !data.graph_ready} onChange={e => setUseGraph(e.target.checked)} className="accent-emerald-600" />
               Include the graph
             </label>
@@ -415,6 +435,27 @@ export default function HybridSearchPage() {
           {data && <div className="text-xs text-slate-400 mt-2">Whole run {data.total_ms.toLocaleString("en-US")} ms</div>}
           {error && <div className="text-sm text-red-600 mt-2">{error}</div>}
         </div>
+
+        {data && stage && (
+          <nav aria-label="Pipeline" className="grid grid-cols-1 md:grid-cols-3 gap-2 text-sm">
+            {[
+              { n: 1, href: "#retrieve", title: "Retrieve", line: `${used.length} retrievers · ${Math.max(...used.map(u => data.retrievers[u]?.ms ?? 0)).toLocaleString("en-US")} ms slowest`,
+                sub: used.map(u => `${u} ${data.retrievers[u]?.hits.length ?? 0}`).join(" · ") },
+              { n: 2, href: "#fuse", title: "Fuse with RRF", line: `${stage.fused.length} candidates · k = ${k}`, sub: stage.fused[0] ? `fused first: ${stage.fused[0].destination}` : "no candidates" },
+              { n: 3, href: "#rerank", title: "Rerank", line: `Cohere Rerank 3.5 · ${stage.rerank_ms.toLocaleString("en-US")} ms`,
+                sub: stage.final[0] ? `top pick: ${stage.final[0].destination} (${stage.final[0].relevance.toFixed(2)})` : (stage.rerank_error ?? "no result") },
+            ].map((c, i) => (
+              <a key={c.n} href={c.href} className="relative bg-white rounded-lg border border-slate-200 px-4 py-2.5 hover:border-indigo-300">
+                <div className="flex items-center gap-2 font-semibold text-slate-900">
+                  <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[11px] flex items-center justify-center">{c.n}</span>{c.title}
+                  {i < 2 && <span className="hidden md:block absolute -right-2 top-1/2 -translate-y-1/2 text-slate-300 z-10" aria-hidden="true">&#9654;</span>}
+                </div>
+                <div className="text-xs text-slate-600 mt-1">{c.line}</div>
+                <div className="text-xs text-slate-400 truncate">{c.sub}</div>
+              </a>
+            ))}
+          </nav>
+        )}
 
         {!data && !loading && (
           <div className="bg-white rounded-lg border border-dashed border-slate-300 p-6 text-center text-slate-600">
@@ -426,7 +467,7 @@ export default function HybridSearchPage() {
         )}
         {data && <div className={loading ? "opacity-50 transition-opacity" : ""}>
           {/* 1 Retrieve */}
-          <section className="mb-6">
+          <section id="retrieve" className="mb-6 scroll-mt-4">
             <StageTitle n={1} title="Retrieve">Each retriever ranks destinations its own way. Each one misses something the others catch.</StageTitle>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {RETRIEVERS.map(r => <RetrieverCard key={r.key} meta={r} data={data?.retrievers[r.key]} />)}
@@ -434,7 +475,7 @@ export default function HybridSearchPage() {
           </section>
 
           {/* 2 Fuse */}
-          <section className="mb-6">
+          <section id="fuse" className="mb-6 scroll-mt-4">
             <StageTitle n={2} title="Fuse with RRF">
               score = &Sigma; 1 / ({k} + rank) over the lists that returned it{graphOn ? "" : " (graph left out)"}. Ranks count; raw scores don&apos;t.
             </StageTitle>
@@ -466,7 +507,7 @@ export default function HybridSearchPage() {
           </section>
 
           {/* 3 Rerank */}
-          <section>
+          <section id="rerank" className="scroll-mt-4">
             <StageTitle n={3} title="Rerank with Cohere Rerank 3.5">
               The reranker reads the request beside each candidate&apos;s card{graphOn ? " (description + graph facts)" : " (description)"} and reorders the top 20. It can&apos;t add a destination.
               {stage && <span className="text-slate-400"> {stage.rerank_ms.toLocaleString("en-US")} ms</span>}

@@ -8,6 +8,7 @@ Kai only reads, so its permissions are schema-level:
              plus the embedding endpoint, model and credential the vector search calls
   TravelHub  SELECT on the dbo schema, DENY on dbo.Users (personal data)
   TravelHub  INSERT and SELECT on dbo.AgentAnswerAudit, which setup creates for it
+  TravelHub  EXECUTE on dbo.usp_App_SearchFlights, the one procedure find_flights runs
 It has no other write access, no database role and no server role. Safe to run again.
 """
 import json
@@ -105,4 +106,6 @@ cur.execute(re.search(r'AUDIT_DDL = """(.*?)"""', src, re.S).group(1))
 cur.execute(f"GRANT SELECT ON SCHEMA::dbo TO [{LOGIN}]")
 cur.execute(f"DENY SELECT ON OBJECT::dbo.Users TO [{LOGIN}]")
 cur.execute(f"GRANT INSERT, SELECT ON OBJECT::dbo.AgentAnswerAudit TO [{LOGIN}]")
+# find_flights runs this procedure, so it needs EXECUTE on it and nothing else
+cur.execute(f"GRANT EXECUTE ON OBJECT::dbo.usp_App_SearchFlights TO [{LOGIN}]")
 print(f"{LOGIN} ready. Credentials in secret {KAI_SECRET_NAME}")

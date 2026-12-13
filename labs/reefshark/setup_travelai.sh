@@ -11,7 +11,8 @@
 #   7. Create the Lab 3 retrievers (fuzzy, full-text, vector), and the Atlas main-page
 #      Destinations search that fuses all three (08_app_destination_search.sql).
 #   8. Build the travel knowledge graph in Neptune (participants rebuild it in 1.3).
-#   9. Deploy Agent Kai to AgentCore Runtime as agent_kai (agentcore/deploy_kai.sh).
+#   9. Create Kai's guardrails and AgentCore Memory, then deploy Agent Kai (Pattern 3, Layer 4) to
+#      AgentCore Runtime as agent_kai (agentcore/deploy_kai.sh).
 # Log: /var/log/travelai-setup.log
 
 set -u
@@ -122,15 +123,27 @@ aws logs put-resource-policy --region "$AWS_REGION" --policy-name XRaySpansLogGr
 python3.11 "$HYBRID_DIR/create_kai_login.py" || echo "   Kai login not created; Kai will use the admin login. Rerun hybrid_rag/create_kai_login.py."
 # Kai's safety guardrail: created now, off until the participant turns it on in agent_kai.py
 if id participant >/dev/null 2>&1; then
-  sudo -u participant -H python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
+  sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
 else
   python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
 fi
+# Pattern 3 Kai (kai_layers.py): the input guardrail and the grounding check its layers apply, and
+# the AgentCore Memory that keeps its Layer 4 conversations. All three are safe to create again.
+for script in create_layer_guardrails.py create_kai_memory.py; do
+  if id participant >/dev/null 2>&1; then
+    sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$HYBRID_DIR/$script" || echo "   $script failed; rerun it."
+  else
+    python3.11 "$HYBRID_DIR/$script" || echo "   $script failed; rerun it."
+  fi
+done
+# The Atlas site's Kai runs Pattern 3's Layer 4 with the travel graph. KAI_LAYER= (empty) deploys
+# agent_kai.py on its own (with main.py) instead.
+KAI_LAYER="${KAI_LAYER-4}"
 chmod 755 "$HYBRID_DIR/agentcore/deploy_kai.sh"
 if id participant >/dev/null 2>&1; then
-  sudo -u participant -H bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+  sudo -u participant -H env AWS_REGION="$AWS_REGION" KAI_LAYER="$KAI_LAYER" bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
 else
-  bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+  KAI_LAYER="$KAI_LAYER" bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
 fi
 
 echo "TravelAI setup complete."

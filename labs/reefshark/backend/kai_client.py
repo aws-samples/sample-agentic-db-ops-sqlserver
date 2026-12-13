@@ -43,9 +43,10 @@ _cache = {"arn": None, "checked": 0.0}
 NOT_DEPLOYED = ("Agent Kai isn't ready yet. Your environment deploys it as `agent_kai` when it starts. "
                 "If Kai still doesn't answer, run `bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh` "
                 "in Code Editor (**Lab 3, page 4.1 Agent Kai**), then ask me again.")
-GREETING = ("Hi, I'm **Agent Kai**, the Atlas Adventures travel planner. Tell me your whole trip in one "
-            "message: where or what kind of place, when, who is travelling, where you fly from, and "
-            "anything you need, such as a rental car. Every fact in my answer cites the record it came from.")
+GREETING = ("Hi, I'm **Agent Kai**, the Atlas Adventures travel planner. Tell me about your trip: where or "
+            "what kind of place, when, who is travelling, where you fly from, and anything you need, such as "
+            "a rental car. Then ask follow-ups, such as \"something cheaper for the stay?\", and I'll keep "
+            "your trip plan up to date. Every fact I give cites the record it came from.")
 
 
 def runtime_arn():
@@ -71,9 +72,8 @@ def runtime_arn():
 
 CONVERSATION_ID = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 SUGGESTIONS = [  # each one needs the travel graph (Lab 3, section 4)
-    "Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
-    "Snow and a kids club in February",
-    "Warm beach holiday with the kids in December, snorkeling every day",
+    "Beach trip in Europe, maybe Santorni, for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
+    "I want a beach trip in Europe",  # open-ended: Kai has to ask, or pick from the data
 ]
 MAX_JOBS = 200
 
@@ -117,13 +117,19 @@ def _ask_kai(job_id, arn, conversation_id, payload):
             final = json.loads(final)
     if not final or "error" in final:
         raise RuntimeError((final or {}).get("error", "no answer"))
-    return final.get("answer", "").strip(), final.get("citation_check"), final.get("steps", steps)
+    return final.get("answer", "").strip(), final.get("citation_check"), final.get("steps", steps), final
+
+
+# What the page needs from a Kai that runs kai_layers.py (Pattern 3): the checked claims, the trip
+# plan and what the guardrail blocked. A Kai without them sends only the answer text.
+EXTRA = ("claims", "plan", "blocked", "layer", "revisions")
 
 
 def _run(job_id, arn, conversation_id, payload):
     try:
-        answer, check, steps = _ask_kai(job_id, arn, conversation_id, payload)
-        _update(job_id, status="done", type="text", message=answer, citation_check=check, steps=steps)
+        answer, check, steps, final = _ask_kai(job_id, arn, conversation_id, payload)
+        extra = {k: final[k] for k in EXTRA if final.get(k) is not None}
+        _update(job_id, status="done", type="text", message=answer, citation_check=check, steps=steps, **extra)
     except Exception as e:
         _update(job_id, status="done", type="text",
                 message=f"Agent Kai could not answer this time ({type(e).__name__}). Please ask again.")

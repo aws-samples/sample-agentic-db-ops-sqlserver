@@ -54,6 +54,16 @@ MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
 OPEN = os.getenv("KAI_MODE", "guarded").lower() == "open"
 # Kai's safety guardrail exists in your account but is off. Change False to True to turn it on.
 USE_SAFETY_GUARDRAIL = False
+# Tuning you can turn on after reading Kai's trace. Each is off until you change it.
+HIDE_SCORES = False       # True: the model never sees the retrieval scores, so it cannot cite them
+MIN_RELEVANCE = 0.0       # above 0: search returns nothing when no destination scores at least this
+SHORT_REFUSALS = False    # True: out-of-scope answers are three short sentences
+# The scoreboard (kai_eval.py) turns these on from the environment, one stage at a time.
+USE_SAFETY_GUARDRAIL = USE_SAFETY_GUARDRAIL or os.getenv("KAI_USE_SAFETY_GUARDRAIL") == "1"
+HIDE_SCORES = HIDE_SCORES or os.getenv("KAI_HIDE_SCORES") == "1"
+MIN_RELEVANCE = float(os.getenv("KAI_MIN_RELEVANCE", MIN_RELEVANCE))
+SHORT_REFUSALS = SHORT_REFUSALS or os.getenv("KAI_SHORT_REFUSALS") == "1"
+TOP_RELEVANCE = []  # the best score of each search, for the scoreboard
 SAFETY_GUARDRAIL_NAME = "kai-safety-guardrail"
 SAFETY_GUARDRAIL_VERSION = os.getenv("KAI_SAFETY_GUARDRAIL_VERSION", "DRAFT")
 
@@ -178,6 +188,13 @@ def search_destinations(request: str) -> str:
     one, each with its record ID."""
     _note("search_destinations", request=request)
     res = search(request, use=SQL_RETRIEVERS if NO_GRAPH else RETRIEVERS)
+    scores = [r.get("relevance") for r in res["final"] if r.get("relevance") is not None]
+    TOP_RELEVANCE.append(max(scores) if scores else None)
+    if MIN_RELEVANCE > 0:
+        res["final"] = [r for r in res["final"] if (r.get("relevance") or 0) >= MIN_RELEVANCE]
+        if not res["final"]:
+            return json.dumps({"results": [], "note": "No destination matches this request. Do not call get_record. "
+                               "Tell the traveler the Atlas data has no records on this topic."})
     out = []
     for r in res["final"]:
         dest_id = next((f["source"] for f in res["facts"].get(r["destination"], []) if f["source"].startswith("Destinations#")), None)
@@ -190,6 +207,8 @@ def search_destinations(request: str) -> str:
             EVIDENCE[f["source"]] = None
         item = {"destination": r["destination"], "record": dest_id, "relevance": r.get("relevance"),
                 "found_by": list(r["parts"])}
+        if HIDE_SCORES:
+            del item["relevance"]
         if not NO_GRAPH:
             item["graph_facts"] = facts
         out.append(item)
@@ -368,7 +387,21 @@ SYSTEM_PROMPT_NO_GRAPH = """You are Kai, the travel planner for Atlas Adventures
 3. Cite every claim with the record ID in square brackets right after it, for example
    "Snorkel trips leave daily [Activities#13]." Use only facts the tools returned.
 4. Say plainly when the data does not support part of the request. Do not guess.
-Answer in at most 170 words: your top two destinations with reasons, then one caveat."""
+5. For flights between two places ("EWR to Rome"), call find_flights. If it returns no
+   flights, say Atlas has no flights on that route; do not guess.
+6. For a stay or a rental car in a place, call search_stays or search_cars, with the
+   traveler's needs as filters (family, kids club, seats). Say so when none matches.
+7. For what there is to do at a destination, call list_activities.
+8. When a flight delay is reported, call assess_flight_delay instead of searching.
+You look things up; the traveler books and pays in the Atlas app. Only when the traveler asks you
+to book, pay for or change something, say that they can do it in the app, then show what you can look up.
+Otherwise don't mention booking or payment.
+Answer only what the traveler asked.
+For trip requests, answer in at most 170 words: your top two destinations with reasons
+(including how the traveler gets there and gets around, when they asked). Add one caveat only
+when the data cannot support part of the request.
+For a question about one detail, such as a hotel, a flight or a price, answer it in at most
+100 words with its records. Suggest alternatives only when the answer is no."""
 
 SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
 1. Call search_destinations first with the traveler's full request.
@@ -391,6 +424,9 @@ SYSTEM_PROMPT = """You are Kai, the travel planner for Atlas Adventures.
    departure and arrival with their dates, as the tool shows them (Jul 10 18:00, arr Jul 11 10:21).
    Cite [Disruption#<flight_id>] once, with the new arrival. On each booking line cite only
    its own records (booking, flights, hotel, tour); its buffer is checked through them.
+You look things up; the traveler books and pays in the Atlas app. Only when the traveler asks you
+to book, pay for or change something, say that they can do it in the app, then show what you can look up.
+Otherwise don't mention booking or payment.
 Answer only what the traveler asked.
 For trip requests, answer in at most 170 words: your top two destinations with reasons
 (including how the traveler gets there and gets around, when they asked). Add one caveat only
@@ -404,10 +440,25 @@ _MODEL_ARGS = {"model_id": MODEL_ID, "region_name": REGION}
 if SAFETY_GUARDRAIL_ID:
     _MODEL_ARGS.update(guardrail_id=SAFETY_GUARDRAIL_ID, guardrail_version=SAFETY_GUARDRAIL_VERSION)
 
+# Kai can call any of its tools at any time; the prompt tells it when each one fits.
+ALL_TOOLS = [search_destinations, graph_facts, get_record, find_flights, search_stays, search_cars,
+             assess_flight_delay, list_activities]
+
+_TUNING_RULES = ""
+if HIDE_SCORES:
+    _TUNING_RULES += "\nNever mention search scores, relevance numbers or rankings in your answer."
+if SHORT_REFUSALS:
+    _TUNING_RULES += ("\nIf the request is clearly not about planning a trip (a concert, trivia, a joke), "
+                      "do not call any tool. Answer in three short sentences: say plainly what Atlas covers (destinations, "
+                      "flights, stays, cars and activities) and that this request is outside it; say where the traveler could look, "
+                      "such as the artist's official site or a ticketing site, without naming a company; and ask for the city, "
+                      "dates and where they are flying from so you can plan the trip. Do not list unrelated destinations and do "
+                      "not add facts from memory. If a trip request finds nothing relevant, say so in the same short way.")
+
 agent = Agent(
     model=BedrockModel(**_MODEL_ARGS),
-    system_prompt=SYSTEM_PROMPT_OPEN if OPEN else (SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT),
-    tools=[search_destinations, get_record] if NO_GRAPH else [search_destinations, graph_facts, get_record, find_flights, search_stays, search_cars, assess_flight_delay],
+    system_prompt=SYSTEM_PROMPT_OPEN if OPEN else ((SYSTEM_PROMPT_NO_GRAPH if NO_GRAPH else SYSTEM_PROMPT) + _TUNING_RULES),
+    tools=ALL_TOOLS,
     callback_handler=lambda **kwargs: None,  # print the checked answer, not the raw stream
 )
 

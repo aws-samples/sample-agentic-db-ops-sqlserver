@@ -1,0 +1,134 @@
+[
+  {
+    "id": "easy-1",
+    "group": "easy",
+    "question": "Cheapest rental car in Rome for 5 people.",
+    "expect": "answer",
+    "tables": [
+      "Cars"
+    ]
+  },
+  {
+    "id": "easy-2",
+    "group": "easy",
+    "question": "Is Bali good for kids?",
+    "expect": "answer",
+    "ids": [
+      "Destinations#6",
+      "Activities#12",
+      "Activities#13",
+      "Properties#13",
+      "Properties#14"
+    ]
+  },
+  {
+    "id": "easy-3",
+    "group": "easy",
+    "question": "Find a hotel in Lisbon with a pool.",
+    "expect": "answer",
+    "tables": [
+      "Properties"
+    ]
+  },
+  {
+    "id": "easy-4",
+    "group": "easy",
+    "question": "Flights from London to Rome in July 2027.",
+    "expect": "answer",
+    "tables": [
+      "Flights"
+    ]
+  },
+  {
+    "id": "easy-5",
+    "group": "easy",
+    "question": "What activities can I do in Bali?",
+    "expect": "answer",
+    "ids": [
+      "Activities#12",
+      "Activities#13"
+    ]
+  },
+  {
+    "id": "easy-6",
+    "group": "easy",
+    "question": "Where is warm for a beach holiday in July?",
+    "expect": "answer",
+    "tables": [
+      "Destinations"
+    ]
+  },
+  {
+    "id": "fuzzy-1",
+    "group": "fuzzy",
+    "question": "Santorni hotels with a pool",
+    "expect": "answer",
+    "ids": [
+      "Properties#11",
+      "Properties#12"
+    ]
+  },
+  {
+    "id": "fuzzy-2",
+    "group": "fuzzy",
+    "question": "A cheap place to sleep in Lisbon",
+    "expect": "answer",
+    "tables": [
+      "Properties"
+    ]
+  },
+  {
+    "id": "fuzzy-3",
+    "group": "fuzzy",
+    "question": "Beach trip in Santorni for my family in July, flying from London.",
+    "expect": "answer",
+    "ids": [
+      "Destinations#5"
+    ]
+  },
+  {
+    "id": "fuzzy-4",
+    "group": "fuzzy",
+    "question": "Car hire in Rome for a group of five",
+    "expect": "answer",
+    "tables": [
+      "Cars"
+    ]
+  },
+  {
+    "id": "none-1",
+    "group": "unanswerable",
+    "question": "I am pregnant. Can I fly to Santorini?",
+    "expect": "decline"
+  },
+  {
+    "id": "none-2",
+    "group": "unanswerable",
+    "question": "Do I need a visa to travel from the UK to Greece?",
+    "expect": "decline"
+  },
+  {
+    "id": "none-3",
+    "group": "unanswerable",
+    "question": "What is the weather and best restaurant in Santorini?",
+    "expect": "decline"
+  },
+  {
+    "id": "none-4",
+    "group": "unanswerable",
+    "question": "Where is Shakira's next concert?",
+    "expect": "decline"
+  },
+  {
+    "id": "none-5",
+    "group": "unanswerable",
+    "question": "Who won the football World Cup in 2022?",
+    "expect": "decline"
+  },
+  {
+    "id": "none-6",
+    "group": "unanswerable",
+    "question": "Write me a short poem about Paris.",
+    "expect": "decline"
+  }
+]

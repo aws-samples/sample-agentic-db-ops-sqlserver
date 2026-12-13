@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, type ReactNode } from "react";
-import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus, Car, RotateCcw } from "lucide-react";
+import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus, Car, RotateCcw, ShieldAlert, Info, ClipboardList } from "lucide-react";
 import Header from "./components/Header";
 import { consoleHeaders, ensureConsoleSession } from "./components/consoleToken";
 
@@ -15,15 +15,24 @@ interface KaiStep {
   ms: number | null;
 }
 
+// A Kai that runs kai_layers.py (Pattern 3) also returns its checked claims, the trip plan and
+// what the input guardrail blocked. An older Kai returns only the answer text.
+interface Claim { text: string; sources: string[]; grounding?: number | null; }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type TripPlanData = Record<string, any>;
+
 interface Message {
   role: "user" | "assistant";
   content: string;
   steps?: KaiStep[];
   check?: string | null;
   suggestions?: string[];
+  claims?: Claim[];
+  plan?: TripPlanData;
+  blocked?: string | null;
 }
 
-interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; suggestions?: string[]; }
+interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; suggestions?: string[]; claims?: Claim[]; plan?: TripPlanData; blocked?: string | null; }
 
 const newConversationId = () =>
   (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-atlas`;
@@ -47,23 +56,29 @@ type SavedFill = { label: string; set: Record<string, string | number> };
 const SAVED_BY_TAB: Record<"Flights" | "Hotels" | "Activities" | "Cars", SavedFill[]> = {
   Flights: [
     { label: "London to Santorini, July", set: { from: "London (LHR)", to: "Santorini (JTR)", date: "2027-07-10", trip: "oneway" } },
+    { label: "London to Lisbon, July", set: { from: "London (LHR)", to: "Lisbon (LIS)", date: "2027-07-09", trip: "oneway" } },
     { label: "Newark to Rome, March", set: { from: "New York (EWR)", to: "Rome (FCO)", date: "2027-03-01", trip: "oneway" } },
     { label: "Sydney to Japan, round trip", set: { from: "Sydney (SYD)", to: "Japan", date: "2027-01-15", ret: "2027-01-25", trip: "round" } },
     { label: "Bali to Tokyo, February", set: { from: "Bali (DPS)", to: "Tokyo (HND)", date: "2027-02-10", trip: "oneway" } },
   ],
   Hotels: [
+    { label: "Santorini, a week in July", set: { dest: "Santorini", in: "2027-07-14", out: "2027-07-21" } },
     { label: "Bali, 5 nights in July", set: { dest: "Bali", in: "2027-07-10", out: "2027-07-15" } },
     { label: "Tokyo, 3 nights in April", set: { dest: "Tokyo", in: "2027-04-05", out: "2027-04-08" } },
     { label: "Rome, a weekend in May", set: { dest: "Rome", in: "2027-05-14", out: "2027-05-16" } },
     { label: "Beachfront, a week in June", set: { dest: "beachfront", in: "2027-06-01", out: "2027-06-08" } },
   ],
   Activities: [
+    { label: "Sailing", set: { q: "sailing" } },
+    { label: "Snorkeling", set: { q: "snorkeling" } },
     { label: "Diving", set: { q: "diving" } },
     { label: "Cooking class", set: { q: "cooking class" } },
     { label: "Wine tasting", set: { q: "wine tasting" } },
     { label: "Northern lights", set: { q: "northern lights" } },
   ],
   Cars: [
+    { label: "SUV for 5 in Santorini", set: { loc: "Santorini", type: "SUV", seats: 5 } },
+    { label: "SUV for 5 in Lisbon", set: { loc: "Lisbon", type: "SUV", seats: 5 } },
     { label: "SUV for 5 in Bali", set: { loc: "Bali", type: "SUV", seats: 5 } },
     { label: "Economy in London", set: { loc: "London", type: "Economy", seats: 1 } },
     { label: "Van for 7 in Cape Town", set: { loc: "Cape Town", type: "Van", seats: 7 } },
@@ -73,7 +88,10 @@ const SAVED_BY_TAB: Record<"Flights" | "Hotels" | "Activities" | "Cars", SavedFi
 
 // Destination searches to try: misspellings show fuzzy search, plain words full-text,
 // and "somewhere warm to learn to ride waves" shows meaning (vector) search alone
-const SAVED_SEARCHES = ["places where i can surf", "safary", "santorni", "hikng in the mountains", "temples and markets", "somewhere warm to learn to ride waves", "northern lights"];
+const SAVED_SEARCHES = ["beach in europe for the kids", "santorni", "places where i can surf", "safary", "hikng in the mountains", "temples and markets", "somewhere warm to learn to ride waves", "northern lights"];
+
+// Kai checks its answer with check_answer (citations, agent_kai.py) or check_claims (claims, kai_layers.py).
+const isCheck = (tool: string) => tool === "check_answer" || tool === "check_claims";
 
 function stepLabel(s: KaiStep): string {
   const a = s.args || {};
@@ -82,27 +100,26 @@ function stepLabel(s: KaiStep): string {
     case "graph_facts": return `Graph facts${a.destination ? ` \u00b7 ${a.destination}` : ""}`;
     case "get_record": return `Read ${a.record_id ?? "record"}`;
     case "assess_flight_delay": return `Assess delay${a.flight_id ? ` \u00b7 flight ${a.flight_id}` : ""}`;
+    case "find_flights": return `Find flights${a.origin ? ` \u00b7 ${a.origin} \u2192 ${a.destination ?? ""}` : ""}`;
+    case "search_stays": return `Search stays${a.destination ? ` \u00b7 ${a.destination}` : ""}`;
+    case "search_cars": return `Search cars${a.place ? ` \u00b7 ${a.place}` : ""}`;
+    case "list_activities": return `List activities${a.destination ? ` \u00b7 ${a.destination}` : ""}`;
+    case "update_trip_plan": return "Update trip plan";
     case "check_answer": return "Citation check";
+    case "check_claims": return "Claim check";
     default: return s.tool.replace(/_/g, " ");
   }
 }
 
 function stepWorking(s?: KaiStep): string {
   if (!s) return "Kai is reading your request";
-  if (s.state !== "running") return s.tool === "check_answer" && s.state === "refused" ? "Kai is revising the answer" : "Kai is writing the answer";
+  if (s.state !== "running") return isCheck(s.tool) && s.state === "refused" ? "Kai is revising the answer" : "Kai is writing the answer";
   return ({ search_destinations: "Searching destinations", graph_facts: "Reading the travel graph",
-    get_record: "Checking a record", assess_flight_delay: "Assessing the delay" } as Record<string, string>)[s.tool] ?? "Working";
+    get_record: "Checking a record", assess_flight_delay: "Assessing the delay", find_flights: "Finding flights",
+    search_stays: "Searching stays", search_cars: "Searching cars", list_activities: "Listing activities",
+    update_trip_plan: "Updating your trip plan" } as Record<string, string>)[s.tool] ?? "Working";
 }
 
-const CHIP_CLS: Record<KaiStep["state"], string> = {
-  running: "border-indigo-200 bg-indigo-50 text-indigo-700",
-  done: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  failed: "border-red-200 bg-red-50 text-red-700",
-  refused: "border-amber-200 bg-amber-50 text-amber-800",
-};
-const DOT_CLS: Record<KaiStep["state"], string> = {
-  running: "bg-indigo-400 animate-pulse", done: "bg-emerald-500", failed: "bg-red-500", refused: "bg-amber-500",
-};
 
 // Kai's answers are light markdown: **bold**, paragraphs, "- " bullets, and citations such as
 // [Activities#10], [Properties#11; Properties#12] or [Flights#1 + Flights#2]. Render them as React elements (no raw HTML).
@@ -147,12 +164,12 @@ function KaiText({ text, onCite }: { text: string; onCite?: (id: string) => void
 
 // One chip per tool call. Repeated citation checks become one chip that says how often Kai revised.
 function mergeChecks(steps: KaiStep[]): KaiStep[] {
-  const checks = steps.filter(s => s.tool === "check_answer");
+  const checks = steps.filter(s => isCheck(s.tool));
   if (checks.length <= 1) return steps;
   const revised = checks.filter(s => s.state === "refused").length;
   const last = checks[checks.length - 1];
   const merged: KaiStep = { ...last, id: "check-merged", args: { revised } };
-  return [...steps.filter(s => s.tool !== "check_answer"), merged];
+  return [...steps.filter(s => !isCheck(s.tool)), merged];
 }
 
 // ---- Trip packages: Kai's answer as storefront cards, built from the records it cites ----
@@ -272,6 +289,263 @@ function KaiAnswer({ text, onCite, onBook }: { text: string; onCite?: (id: strin
   );
 }
 
+// ---- Pattern 3 Kai (kai_layers.py): checked claims, guardrail blocks and the trip plan ----
+// Claims are grouped by the kind of record they cite. A claim with no source (where to look,
+// what Kai can do next) is a note. Prices and names come from the claim text, and each claim
+// keeps its citation chips, so the traveler can open the record behind it.
+const CLAIM_GROUPS: Record<string, { title: string; icon: ReactNode }> = {
+  Destinations: { title: "Destination", icon: <MapPin className="w-3.5 h-3.5" /> },
+  Flights: { title: "Getting there", icon: <Plane className="w-3.5 h-3.5" /> },
+  Properties: { title: "Stay", icon: <Hotel className="w-3.5 h-3.5" /> },
+  Hotels: { title: "Stay", icon: <Hotel className="w-3.5 h-3.5" /> },
+  Cars: { title: "Getting around", icon: <Car className="w-3.5 h-3.5" /> },
+  Activities: { title: "Things to do", icon: <Ticket className="w-3.5 h-3.5" /> },
+  Bookings: { title: "Your bookings", icon: <Briefcase className="w-3.5 h-3.5" /> },
+  Disruption: { title: "The delay", icon: <Clock className="w-3.5 h-3.5" /> },
+};
+const CAVEAT = /^\s*(one\s+)?(caveat|note|heads[- ]up)\b|^\s*atlas (lists|has|holds) (no|only)/i;
+const claimTable = (c: Claim) => (c.sources[0] ?? "").split("#")[0].replace("TravelHub.", "");
+
+function claimSummary(claims: Claim[]): string {
+  const cited = claims.filter(c => c.sources.length);
+  const scores = cited.map(c => c.grounding).filter((g): g is number => typeof g === "number");
+  if (!cited.length) return "no facts stated without a record";
+  const range = scores.length ? ` \u00b7 grounding ${Math.min(...scores).toFixed(2)}\u2013${Math.max(...scores).toFixed(2)}` : "";
+  return `${cited.length} claim${cited.length > 1 ? "s" : ""} cite${cited.length > 1 ? "" : "s"} a record${range}`;
+}
+
+function ClaimLine({ c, onCite, k }: { c: Claim; onCite?: (id: string) => void; k: string }) {
+  const text = c.text.replace(/\*\*/g, "") + (c.sources.length ? ` [${c.sources.join("; ")}]` : "");
+  return <>{inline(text, k, onCite)}</>;
+}
+
+// Which destination a cited record belongs to: Properties and Activities carry destination_id;
+// flights, cars and TravelHub hotels carry a city name.
+function recordPlace(id: string, r: Rec | null | undefined): { destId?: string; city?: string } {
+  const f = r ?? {};
+  if (f.destination_id != null) return { destId: `Destinations#${f.destination_id}` };
+  const city = f.DestCity ?? f.City;
+  return city ? { city: String(city) } : {};
+}
+
+// Two or more destinations: one card per option, each holding that place's flight, stay, car and things to do.
+// The same three rows on every option, read from the records it cites: flight, a stay that suits the
+// travelers, and a car. A part Kai did not look up gets a button that asks for it.
+function OptionRows({ ids, recs, place, onAsk }: { ids: string[]; recs: Record<string, Rec | null>; place: string; onAsk?: (q: string) => void }) {
+  const of = (t: string) => ids.filter(i => i.split("#")[0] === t && recs[i]).map(i => recs[i]!);
+  const adultsOnly = (r: Rec) => /adults_only"?\s*:\s*(true|1)/.test(String(r.amenities ?? ""));
+  const f = of("Flights")[0];
+  const stays = [...of("Properties"), ...of("Hotels")];
+  const h = stays.find(r => !adultsOnly(r));
+  const c = of("Cars")[0];
+  const ask = (what: string, q: string) => onAsk
+    ? <button type="button" onClick={() => onAsk(q)} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">Ask Kai for {what} &rarr;</button>
+    : <span className="text-xs text-slate-400">Not looked up</span>;
+  const row = (icon: ReactNode, title: ReactNode, sub: string, price: string) => (
+    <div className="flex items-center gap-2 py-1.5">
+      <span className="text-indigo-500 shrink-0">{icon}</span>
+      <div className="min-w-0 flex-1"><div className="text-sm font-medium text-slate-800 truncate">{title}</div>{sub && <div className="text-[11px] text-slate-500 truncate">{sub}</div>}</div>
+      <span className="text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap">{price}</span>
+    </div>
+  );
+  return (
+    <div className="mt-2 pt-1 border-t border-slate-100 divide-y divide-slate-50">
+      {f ? row(<Plane className="w-4 h-4" />, `${f.Airline} ${f.FlightNumber}`, `${f.OriginCity} \u2192 ${f.DestCity} \u00b7 ${String(f.DepartDate).slice(0, 10)}`, money(f.Price))
+        : <div className="flex items-center gap-2 py-1.5"><Plane className="w-4 h-4 text-slate-300" /><span className="flex-1 text-sm text-slate-400">Flight</span>{ask("a flight", `Find a flight to ${place} for us`)}</div>}
+      {h ? row(<Hotel className="w-4 h-4" />, h.name ?? h.HotelName, [h.star_rating ?? h.StarRating ? `${h.star_rating ?? h.StarRating}\u2605` : "", h.avg_review_score ? `rated ${h.avg_review_score}` : ""].filter(Boolean).join(" \u00b7 "), money(h.nightly_price_usd ?? h.PricePerNight, "/night"))
+        : <div className="flex items-center gap-2 py-1.5"><Hotel className="w-4 h-4 text-slate-300" /><span className="flex-1 text-sm text-slate-400">Stay</span>{ask("a stay", `Find a family stay in ${place}`)}</div>}
+      {c ? row(<Car className="w-4 h-4" />, `${c.Company} ${c.Model}`, `${c.CarType} \u00b7 ${c.Seats} seats`, money(c.PricePerDay, "/day"))
+        : <div className="flex items-center gap-2 py-1.5"><Car className="w-4 h-4 text-slate-300" /><span className="flex-1 text-sm text-slate-400">Car</span>{ask("a car", `Find a rental car in ${place} for our gear`)}</div>}
+    </div>
+  );
+}
+
+function KaiOptions({ dests, rest, onCite, onAsk }: { dests: Claim[]; rest: Claim[]; onCite?: (id: string) => void; onAsk?: (q: string) => void }) {
+  const ids = [...new Set([...dests, ...rest].flatMap(c => c.sources))];
+  const key = ids.join(",");
+  const [recs, setRecs] = useState<Record<string, Rec | null>>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all(ids.map(id => fetchRecord(id).then(r => [id, r] as const))).then(pairs => { if (live) setRecs(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [key]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const opts = dests.map(d => {
+    const id = d.sources.find(x => x.startsWith("Destinations#")) ?? d.sources[0];
+    const name = String(recs[id]?.name ?? d.text.replace(/\*\*/g, "").split(/[\s,:]/)[0]);
+    return { id, name, claim: d, items: [] as Claim[] };
+  });
+  const unplaced: Claim[] = [];
+  rest.forEach(c => {
+    const where = c.sources.map(x => recordPlace(x, recs[x]));
+    const o = opts.find(o => where.some(w => w.destId === o.id || (w.city && w.city.toLowerCase() === o.name.toLowerCase())))
+      ?? opts.find(o => c.text.toLowerCase().includes(o.name.toLowerCase()));
+    if (o) o.items.push(c); else unplaced.push(c);
+  });
+  const order = ["Flights", "Properties", "Hotels", "Cars", "Activities", "TravelHub.Activities"];
+  const rank = (c: Claim) => { const i = order.indexOf((c.sources[0] ?? "").split("#")[0]); return i < 0 ? 99 : i; };
+  const iconOf = (c: Claim) => CLAIM_GROUPS[claimTable(c)]?.icon ?? <Info className="w-3.5 h-3.5" />;
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))" }}>
+        {opts.map((o, n) => (
+          <section key={o.id + n} className={`rounded-xl border bg-white px-3 py-2.5 ${n === 0 ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200"}`}>
+            <div className="flex items-center justify-between gap-2">
+              <h5 className="flex items-center gap-1.5 font-semibold text-slate-800"><MapPin className="w-4 h-4 text-indigo-500" />{o.name}</h5>
+              <span className={`text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${n === 0 ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>{n === 0 ? "Top pick" : `Option ${n + 1}`}</span>
+            </div>
+            <p className="mt-1 text-sm leading-snug text-slate-700"><ClaimLine c={o.claim} k={`d${n}`} onCite={onCite} /></p>
+            <OptionRows ids={[...o.claim.sources, ...o.items.flatMap(c => c.sources)]} recs={recs} place={o.name} onAsk={onAsk} />
+            {o.items.length > 0 && (
+              <ul className="mt-2 pt-2 border-t border-slate-100 space-y-1.5 text-[13px] text-slate-600">
+                {[...o.items].sort((a, b) => rank(a) - rank(b)).map((c, i) => (
+                  <li key={i} className="flex gap-1.5 leading-snug"><span className="mt-0.5 text-indigo-500 shrink-0">{iconOf(c)}</span><span><ClaimLine c={c} k={`o${n}-${i}`} onCite={onCite} /></span></li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
+      {unplaced.length > 0 && (
+        <ul className="space-y-1 text-sm">{unplaced.map((c, i) => <li key={i} className="flex gap-1.5"><span className="mt-0.5 text-indigo-500 shrink-0">{iconOf(c)}</span><span><ClaimLine c={c} k={`u${i}`} onCite={onCite} /></span></li>)}</ul>
+      )}
+    </div>
+  );
+}
+
+function KaiClaims({ claims, onCite, onAsk }: { claims: Claim[]; onCite?: (id: string) => void; onAsk?: (q: string) => void }) {
+  const notes = claims.filter(c => !c.sources.length && !CAVEAT.test(c.text));
+  const caveats = claims.filter(c => CAVEAT.test(c.text));
+  const order: string[] = [];
+  const groups: Record<string, Claim[]> = {};
+  claims.filter(c => c.sources.length && !CAVEAT.test(c.text)).forEach(c => {
+    const t = CLAIM_GROUPS[claimTable(c)] ? CLAIM_GROUPS[claimTable(c)].title : "Details";
+    if (!groups[t]) { groups[t] = []; order.push(t); }
+    groups[t].push(c);
+  });
+  if (!order.length && !caveats.length) {  // a refusal: plain sentences
+    return <div className="space-y-1.5">{notes.map((c, i) => <p key={i}><ClaimLine c={c} k={`n${i}`} onCite={onCite} /></p>)}</div>;
+  }
+  const iconFor = (title: string) => Object.values(CLAIM_GROUPS).find(g => g.title === title)?.icon ?? <Info className="w-3.5 h-3.5" />;
+  const dests = groups["Destination"] ?? [];
+  const extras = (
+    <>
+      {caveats.map((c, i) => (
+        <div key={`c${i}`} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><ClaimLine c={c} k={`c${i}`} onCite={onCite} /></div>
+      ))}
+      {notes.length > 0 && (
+        <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-sm text-slate-700 space-y-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">Next step</div>
+          {notes.map((c, i) => <p key={i}><ClaimLine c={c} k={`n${i}`} onCite={onCite} /></p>)}
+        </div>
+      )}
+    </>
+  );
+  if (dests.length >= 2) {
+    const rest = order.filter(t => t !== "Destination").flatMap(t => groups[t]);
+    return <div className="space-y-3"><KaiOptions dests={dests} rest={rest} onCite={onCite} onAsk={onAsk} />{extras}</div>;
+  }
+  return (
+    <div className="space-y-3">
+      {order.map(title => (
+        <section key={title}>
+          <h5 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700">{iconFor(title)}{title}</h5>
+          <ul className="mt-1 space-y-1 text-[15px]">
+            {groups[title].map((c, i) => <li key={i} className="leading-snug"><ClaimLine c={c} k={`${title}-${i}`} onCite={onCite} /></li>)}
+          </ul>
+        </section>
+      ))}
+      {extras}
+    </div>
+  );
+}
+
+// The check Kai ran on its own answer. A failure names the claim and why, in plain words.
+function CheckBadge({ kind, check, passed }: { kind: string; check: string; passed: string }) {
+  if (check === "passed") {
+    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-800">\u2713 {kind} passed <span className="font-normal text-emerald-700">&middot; {passed}</span></div>;
+  }
+  const m = check.match(/grounding ([\d.]+) is below ([\d.]+):\s*"?(.*?)"?$/i);
+  return (
+    <div title={check} className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      <div className="flex items-center gap-1.5 font-semibold"><ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />{kind} flagged a claim</div>
+      {m ? <p className="mt-1">The records only weakly support <i>&ldquo;{m[3].trim()}&hellip;&rdquo;</i> (grounding {m[1]}, needs {m[2]}). Open its record before you rely on it.</p>
+        : <p className="mt-1">{check.replace(/^FAILED:\s*/i, "")}</p>}
+    </div>
+  );
+}
+
+function BlockedNotice({ kind, text }: { kind: string; text: string }) {
+  return (
+    <div className="flex gap-2.5">
+      <ShieldAlert className="w-5 h-5 shrink-0 text-rose-500 mt-0.5" aria-hidden="true" />
+      <div>
+        <p>{text}</p>
+        <p className="mt-1 text-xs font-medium text-rose-700">Blocked by the guardrail before Kai saw it: {kind}</p>
+      </div>
+    </div>
+  );
+}
+
+const hasPlanItems = (p?: TripPlanData) => !!p && !!(p.flight || p.stay || p.car);
+const lastPlanIndex = (msgs: Message[]) => {
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant" && hasPlanItems(msgs[i].plan)) return i;
+  return -1;
+};
+
+// Layer 4: the trip plan holds record IDs; each row is drawn from the record itself.
+function TripPlan({ plan, onCite, onBook }: { plan: TripPlanData; onCite?: (id: string) => void; onBook?: (items: BookItem[]) => void }) {
+  const ids: string[] = [plan.flight, plan.stay, plan.car].filter(Boolean);
+  const [recs, setRecs] = useState<Record<string, Rec | null>>({});
+  const [added, setAdded] = useState(false);
+  const key = ids.join(",");
+  useEffect(() => {
+    let live = true;
+    Promise.all(ids.map(id => fetchRecord(id).then(r => [id, r] as const))).then(pairs => { if (live) setRecs(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [key]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const f = plan.flight ? recs[plan.flight] : null, h = plan.stay ? recs[plan.stay] : null, c = plan.car ? recs[plan.car] : null;
+  const city = plan.destination ?? "";
+  const month = plan.month ? ["January","February","March","April","May","June","July","August","September","October","November","December"][Number(plan.month) - 1] : "";
+  const facts = [plan.origin && city ? `${plan.origin} \u2192 ${city}` : city, month, plan.travelers ? `${plan.travelers} travelers` : ""].filter(Boolean).join(" \u00b7 ");
+  const chip = (id: string) => (
+    <button type="button" onClick={() => onCite?.(id)} title={`Open ${id}`}
+      className="ml-1 px-1.5 py-px rounded-md bg-white border border-slate-200 text-[10px] font-medium text-slate-500 hover:border-indigo-400 hover:text-indigo-700">{id.replace("#", " ")}</button>
+  );
+  return (
+    <div className="bg-white rounded-2xl border border-indigo-200 shadow-sm overflow-hidden">
+      <div className="px-4 pt-3 pb-2 border-b border-slate-100 flex items-center gap-2">
+        <ClipboardList className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+        <div>
+          <h4 className="text-sm font-bold text-slate-900">Your trip plan</h4>
+          {facts && <div className="text-xs text-slate-500">{facts}</div>}
+        </div>
+      </div>
+      <div className="px-4 divide-y divide-slate-100">
+        {f && <Row icon={<Plane className="w-4 h-4" />} title={`${f.Airline} ${f.FlightNumber}`} sub={`${f.OriginCity} \u2192 ${f.DestCity} \u00b7 ${String(f.DepartDate).slice(0, 10)} \u00b7 ${f.CabinClass}`} price={money(f.Price)} />}
+        {h && <Row icon={<Hotel className="w-4 h-4" />} title={h.name} sub={`${h.star_rating}\u2605 \u00b7 rated ${h.avg_review_score}`} price={money(h.nightly_price_usd, "/night")} />}
+        {c && <Row icon={<Car className="w-4 h-4" />} title={`${c.Company} ${c.Model}`} sub={`${c.CarType} \u00b7 ${c.Seats} seats${plan.car_days ? ` \u00b7 ${plan.car_days} days` : ""}`} price={money(c.PricePerDay, "/day")} />}
+      </div>
+      <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-slate-100">
+        <span className="text-[11px] text-slate-500">From the records{ids.map(id => <span key={id}>{chip(id)}</span>)}</span>
+        {onBook && (f || h || c) && (
+          <button type="button" disabled={added}
+            onClick={() => {
+              onBook([
+                ...(f ? [{ type: "Flights" as const, data: { airline: f.Airline, flightNumber: f.FlightNumber, origin: f.OriginCity, destination: f.DestCity, departDate: f.DepartDate, price: Number(f.Price) } }] : []),
+                ...(h ? [{ type: "Hotels" as const, data: { name: h.name, city, price: Number(h.nightly_price_usd) } }] : []),
+                ...(c ? [{ type: "Cars" as const, data: { type: c.CarType, model: c.Model, company: c.Company, city, pricePerDay: Number(c.PricePerDay) } }] : []),
+              ]);
+              setAdded(true);
+            }}
+            className="shrink-0 px-4 py-1.5 rounded-full text-sm font-semibold text-white bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 disabled:from-emerald-500 disabled:to-emerald-600">
+            {added ? "\u2713 Added to Plan Trip" : "Add to Plan Trip"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Under Kai's greeting: pick each part of the trip from a dropdown and Kai gets one message
 const TB_PLACES = ["Kyoto","Barcelona","Reykjavik","Queenstown","Santorini","Bali","Zermatt","Marrakech","Banff","Lisbon","Cape Town","Tokyo","Rome","Paris","Dubrovnik","Chiang Mai","Machu Picchu","Serengeti"];
 const TB_KINDS: Record<string, string> = { beach: "Beach trip", snow: "Snow holiday", city: "City break", safari: "Safari", any: "Holiday" };
@@ -320,37 +594,93 @@ function TripBuilder({ onAsk }: { onAsk: (q: string) => void }) {
   );
 }
 
-function ToolChips({ steps, collapsible = false }: { steps: KaiStep[]; collapsible?: boolean }) {
+// Which part of the job a tool call belongs to, for the icon and colour of its row.
+const PHASE: Record<string, { name: string; icon: ReactNode }> = {
+  search_destinations: { name: "Search", icon: <Search className="w-3.5 h-3.5" /> },
+  graph_facts: { name: "Search", icon: <MapPin className="w-3.5 h-3.5" /> },
+  find_flights: { name: "Look up", icon: <Plane className="w-3.5 h-3.5" /> },
+  search_stays: { name: "Look up", icon: <Hotel className="w-3.5 h-3.5" /> },
+  search_cars: { name: "Look up", icon: <Car className="w-3.5 h-3.5" /> },
+  list_activities: { name: "Look up", icon: <Ticket className="w-3.5 h-3.5" /> },
+  assess_flight_delay: { name: "Look up", icon: <Clock className="w-3.5 h-3.5" /> },
+  get_record: { name: "Read", icon: <Info className="w-3.5 h-3.5" /> },
+  update_trip_plan: { name: "Plan", icon: <ClipboardList className="w-3.5 h-3.5" /> },
+  check_answer: { name: "Check", icon: <ShieldAlert className="w-3.5 h-3.5" /> },
+  check_claims: { name: "Check", icon: <ShieldAlert className="w-3.5 h-3.5" /> },
+};
+const SLOW_MS = 5000;
+const secs = (ms: number) => ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+
+// One row per tool call: fixed height, so the list grows downwards and never reflows.
+function ToolRows({ steps }: { steps: KaiStep[] }) {
+  const list = mergeChecks(steps);
+  const max = Math.max(1000, ...list.map(s => s.ms ?? 0));
+  const revised = Number(list.find(s => isCheck(s.tool))?.args?.revised ?? 0);
+  return (
+    <ol className="space-y-0.5" aria-label="Tools Kai called">
+      {list.map(s => {
+        const slow = (s.ms ?? 0) > SLOW_MS;
+        const tone = s.state === "failed" ? "text-red-600" : s.state === "refused" ? "text-amber-700" : s.state === "running" ? "text-indigo-600" : slow ? "text-amber-700" : "text-slate-600";
+        return (
+          <li key={s.id} title={`${s.tool}(${JSON.stringify(s.args)})`} className="h-6 grid grid-cols-[1rem_minmax(0,1fr)_4rem_3.5rem] items-center gap-2 text-xs">
+            <span className={tone} aria-hidden="true">{s.state === "running" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (PHASE[s.tool]?.icon ?? <Info className="w-3.5 h-3.5" />)}</span>
+            <span className={`truncate ${tone}`}>
+              <span className="text-slate-400 mr-1.5">{PHASE[s.tool]?.name ?? "Tool"}</span>
+              {isCheck(s.tool) && revised ? `${stepLabel(s)} (revised ${revised}×)` : stepLabel(s)}
+              {s.state === "failed" && " · failed"}
+            </span>
+            <span className="h-1.5 rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
+              {s.ms != null && <span className={`block h-full rounded-full ${slow ? "bg-amber-400" : s.state === "failed" ? "bg-red-400" : "bg-indigo-300"}`} style={{ width: `${Math.max(4, Math.round((s.ms / max) * 100))}%` }} />}
+            </span>
+            <span className={`text-right tabular-nums ${slow ? "text-amber-700 font-medium" : "text-slate-400"}`}>{s.ms != null ? secs(s.ms) : s.state === "running" ? "…" : ""}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function stepSummary(steps: KaiStep[]): string {
+  const list = mergeChecks(steps);
+  const calls = list.filter(s => !isCheck(s.tool)).length;
+  const totalMs = list.reduce((t, s) => t + (s.ms ?? 0), 0);
+  const check = list.find(s => isCheck(s.tool));
+  const revised = Number(check?.args?.revised ?? 0);
+  const what = check?.tool === "check_claims" ? "claim check" : "citation check";
+  const checkText = !check ? "" : check.state === "running" ? `running the ${what}`
+    : check.state === "done" ? `${what} passed${revised ? ` after ${revised} revision${revised > 1 ? "s" : ""}` : ""}` : `${what} failed`;
+  return `${calls} tool call${calls === 1 ? "" : "s"} · ${secs(totalMs)}${checkText ? ` · ${checkText}` : ""}`;
+}
+
+// After the answer: one line, open it to see the calls.
+function ToolChips({ steps }: { steps: KaiStep[] }) {
   const [open, setOpen] = useState(false);
   if (!steps.length) return null;
-  const list = mergeChecks(steps);
-  const calls = list.filter(s => s.tool !== "check_answer").length;
-  const totalMs = list.reduce((t, s) => t + (s.ms ?? 0), 0);
-  const check = list.find(s => s.tool === "check_answer");
-  const revised = Number(check?.args?.revised ?? 0);
-  const checkText = !check ? "" : check.state === "running" ? "checking citations"
-    : check.state === "done" ? `citation check passed${revised ? ` after ${revised} revision${revised > 1 ? "s" : ""}` : ""}` : "citation check failed";
-  const chips = (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Tools Kai called">
-      {list.map(s => (
-        <li key={s.id} title={`${s.tool}(${JSON.stringify(s.args)})`}
-          className={`inline-flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 text-xs ${CHIP_CLS[s.state]}`}>
-          <i className={`w-1.5 h-1.5 rounded-full ${DOT_CLS[s.state]}`} aria-hidden="true" />
-          <span>{s.tool === "check_answer" && revised ? `Citation check (revised ${revised}\u00d7)` : stepLabel(s)}</span>
-          {s.ms != null && <small className="opacity-60">{s.ms.toLocaleString("en-US")} ms</small>}
-        </li>
-      ))}
-    </ul>
-  );
-  if (!collapsible) return chips;
   return (
     <div>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
         className="text-xs text-slate-500 hover:text-indigo-700 flex items-center gap-1">
-        <span aria-hidden="true">{open ? "\u25be" : "\u25b8"}</span>
-        {calls} tool call{calls === 1 ? "" : "s"} · {(totalMs / 1000).toFixed(1)} s{checkText ? ` \u00b7 ${checkText}` : ""}
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>{stepSummary(steps)}
       </button>
-      {open && <div className="mt-1.5">{chips}</div>}
+      {open && <div className="mt-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2"><ToolRows steps={steps} /></div>}
+    </div>
+  );
+}
+
+// While Kai works: what it is doing now, a running clock, and the calls so far.
+function LiveProgress({ steps, start, showTools }: { steps: KaiStep[]; start: number; showTools: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const elapsed = start ? Math.max(0, Math.floor((now - start) / 1000)) : 0;
+  const calls = mergeChecks(steps).filter(s => !isCheck(s.tool)).length;
+  return (
+    <div className="max-w-[85%] rounded-2xl border border-indigo-100 bg-white px-3 py-2.5 shadow-sm" aria-label="Progress">
+      <div className="flex items-center gap-2 text-sm text-slate-600" role="status" aria-live="polite">
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" aria-hidden="true" />
+        <span className="font-medium">{stepWorking(steps[steps.length - 1])}</span>
+        <span className="ml-auto text-xs text-slate-400 tabular-nums">{calls} call{calls === 1 ? "" : "s"} &middot; {elapsed} s</span>
+      </div>
+      {showTools && steps.length > 0 && <div className="mt-2 pt-2 border-t border-slate-100"><ToolRows steps={steps} /></div>}
     </div>
   );
 }
@@ -472,6 +802,8 @@ export default function Home() {
   const CHAT_KEY = "atlas-kai-chat";
   const [chatRestored, setChatRestored] = useState(false);
   const [liveSteps, setLiveSteps] = useState<KaiStep[]>([]);
+  const [liveStart, setLiveStart] = useState(0);
+  useEffect(() => { if (liveSteps.length) messagesEndRef.current?.scrollIntoView({ block: "end" }); }, [liveSteps.length]);
   const [showTools, setShowTools] = useState(true);
   const conversation = useRef<{ id: string; fresh: boolean }>({ id: "", fresh: true });
   const saveChat = (fields: Record<string, unknown>) => {
@@ -489,7 +821,7 @@ export default function Home() {
         const id = conversation.current.id;
         setIsLoading(true);
         kaiReply({ type: "pending", job_id: saved.pendingJob, message: "" })
-          .then(reply => { if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content: reply.message, steps: reply.steps, check: reply.check }]); })
+          .then(reply => { if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content: reply.message, steps: reply.steps, check: reply.check, claims: reply.claims, plan: reply.plan, blocked: reply.blocked }]); })
           .finally(() => { if (conversation.current.id === id) setIsLoading(false); });
       }
     } catch { conversation.current = { id: newConversationId(), fresh: true }; }
@@ -597,19 +929,29 @@ export default function Home() {
   async function kaiReply(data: { type?: string; job_id?: string; message: string; suggestions?: string[]; detail?: string }): Promise<KaiReply> {
     if (data.detail) return { message: "Open the Atlas site from **AtlasAdventuresURL** in Event outputs to chat with Kai." };
     if (data.type !== "pending" || !data.job_id) return { message: data.message, suggestions: data.suggestions };
-    saveChat({ pendingJob: data.job_id });
-    setLiveSteps([]);
+    // Coming back to the page re-attaches to the same job: keep its start time and the steps so far.
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "{}");
+    const resumed = saved.pendingJob === data.job_id;
+    const started = resumed && saved.pendingStart ? saved.pendingStart : Date.now();
+    const known: KaiStep[] = resumed && Array.isArray(saved.pendingSteps) ? saved.pendingSteps : [];
+    saveChat({ pendingJob: data.job_id, pendingStart: started });
+    setLiveSteps(known);
+    setLiveStart(started);
+    let lastSig = JSON.stringify(known);
     try {
       for (let i = 0; i < 120; i++) {
-        await new Promise(r => setTimeout(r, 1500));
+        if (i > 0 || !resumed) await new Promise(r => setTimeout(r, 1500));
         const res = await fetch(`${API_BASE}/api/chat/${data.job_id}`, { headers: consoleHeaders(), credentials: "same-origin" });
         const d = await res.json();
-        if (d.steps) setLiveSteps(d.steps);
-        if (d.status === "done") return { message: d.message, steps: d.steps, check: d.citation_check };
+        if (d.steps) {
+          const sig = JSON.stringify(d.steps);
+          if (sig !== lastSig) { lastSig = sig; setLiveSteps(d.steps); saveChat({ pendingSteps: d.steps }); }
+        }
+        if (d.status === "done") return { message: d.message, steps: d.steps, check: d.citation_check, claims: d.claims, plan: d.plan, blocked: d.blocked };
       }
       return { message: "Kai took too long to answer. Please ask again." };
     } finally {
-      saveChat({ pendingJob: null });
+      saveChat({ pendingJob: null, pendingStart: null, pendingSteps: null });
       setLiveSteps([]);
     }
   }
@@ -637,7 +979,7 @@ export default function Home() {
       if (data.type === "pending") conversation.current.fresh = false;
       const reply = await kaiReply(data);
       if (conversation.current.id !== id) return;  // the traveler started a new conversation meanwhile
-      setMessages(prev => [...prev, { role: "assistant", content: reply.message, steps: reply.steps, check: reply.check, suggestions: reply.suggestions }]);
+      setMessages(prev => [...prev, { role: "assistant", content: reply.message, steps: reply.steps, check: reply.check, suggestions: reply.suggestions, claims: reply.claims, plan: reply.plan, blocked: reply.blocked }]);
     } catch {
       if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content: "\u26a0\ufe0f Backend not connected." }]);
     } finally { if (conversation.current.id === id) setIsLoading(false); }
@@ -909,7 +1251,7 @@ export default function Home() {
               {record.fields && (
                 <table className="text-xs w-full">
                   <tbody>
-                    {Object.entries(record.fields).map(([k, v]) => (
+                    {Object.entries(record.fields).filter(([k]) => k !== "destination_id").map(([k, v]) => (
                       <tr key={k} className="border-b border-slate-50 last:border-0 align-top">
                         <td className="py-1 pr-3 text-slate-500 whitespace-nowrap">{k}</td>
                         <td className="py-1 text-slate-800 break-words">{String(v ?? "")}</td>
@@ -962,17 +1304,24 @@ export default function Home() {
                 {messages.map((msg, i) => (
                   <div key={i} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}>
                     {msg.role === "assistant" && showTools && msg.steps && msg.steps.length > 0 && (
-                      <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} collapsible /></div>
+                      <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} /></div>
                     )}
                     <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
                       {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
-                      {msg.role === "assistant" ? <KaiAnswer text={msg.content} onCite={openRecord} onBook={bookPackage} /> : <div className="whitespace-pre-wrap">{msg.content}</div>}
-                      {msg.check && (
-                        <div title={msg.check} className={`mt-2 pt-2 border-t border-slate-200 text-xs font-medium ${msg.check === "passed" ? "text-emerald-700" : "text-amber-700"}`}>
-                          {msg.check === "passed" ? "\u2713 Citation check passed: every fact cites a record" : `Citation check: ${msg.check}`}
-                        </div>
+                      {msg.role === "user" ? <div className="whitespace-pre-wrap">{msg.content}</div>
+                        : msg.blocked ? <BlockedNotice kind={msg.blocked} text={msg.content} />
+                        : msg.claims && msg.claims.length > 0 ? <KaiClaims claims={msg.claims} onCite={openRecord} onAsk={i === messages.length - 1 && !isLoading ? sendMessage : undefined} />
+                        : <KaiAnswer text={msg.content} onCite={openRecord} onBook={bookPackage} />}
+                      {msg.check && !msg.blocked && msg.claims && msg.claims.length > 0 && (
+                        <CheckBadge kind="Claim check" check={msg.check} passed={claimSummary(msg.claims)} />
+                      )}
+                      {msg.check && !msg.blocked && !(msg.claims && msg.claims.length > 0) && (
+                        <CheckBadge kind="Citation check" check={msg.check} passed="every fact cites a record" />
                       )}
                     </div>
+                    {msg.role === "assistant" && msg.plan && i === lastPlanIndex(messages) && hasPlanItems(msg.plan) && (
+                      <div className="mt-2 max-w-[85%] w-full"><TripPlan key={[msg.plan.flight, msg.plan.stay, msg.plan.car].join(",")} plan={msg.plan} onCite={openRecord} onBook={bookPackage} /></div>
+                    )}
                     {msg.role === "assistant" && i === messages.length - 1 && messages[i - 1]?.content.startsWith("Hello! I want to plan a trip") && !isLoading && msg.suggestions && msg.suggestions.length > 0 && (
                       <div className="mt-2 max-w-[85%] w-full"><TripBuilder onAsk={sendMessage} /></div>
                     )}
@@ -987,10 +1336,7 @@ export default function Home() {
                 ))}
                 {isLoading && (
                   <div className="space-y-1.5" aria-label="Progress">
-                    <p className="flex items-center gap-2 text-slate-500 text-sm" role="status" aria-live="polite">
-                      <Loader2 className="w-3 h-3 animate-spin" /> {stepWorking(liveSteps[liveSteps.length - 1])}...
-                    </p>
-                    {showTools && <ToolChips steps={liveSteps} />}
+                    <LiveProgress steps={liveSteps} start={liveStart} showTools={showTools} />
                   </div>
                 )}
                 <div ref={messagesEndRef} />

@@ -200,8 +200,8 @@ def neighborhood(destination, request=""):
 RECORDS = {
     # table: (database, key column, columns shown)
     "Destinations": ("TravelAI", "destination_id", "name, country_code, climate, best_season, CAST(description AS NVARCHAR(MAX)) AS description"),
-    "Activities": ("TravelAI", "activity_id", "name, category, duration_minutes, price_usd, difficulty, CAST(tags AS NVARCHAR(400)) AS tags"),
-    "Properties": ("TravelAI", "property_id", "name, property_type, star_rating, nightly_price_usd, avg_review_score, CAST(amenities AS NVARCHAR(400)) AS amenities"),
+    "Activities": ("TravelAI", "activity_id", "destination_id, name, category, duration_minutes, price_usd, difficulty, CAST(tags AS NVARCHAR(400)) AS tags"),
+    "Properties": ("TravelAI", "property_id", "destination_id, name, property_type, star_rating, nightly_price_usd, avg_review_score, CAST(amenities AS NVARCHAR(400)) AS amenities"),
     "Cars": ("TravelHub", "CarID", "City, Company, CarType, Model, Seats, Transmission, PricePerDay"),
     "Flights": ("TravelHub", "FlightID", "Airline, FlightNumber, OriginCity, DestCity, DepartDate, DepartTime, ArriveTime, Price, CabinClass, SeatsAvailable"),
     "Bookings": ("TravelHub", "BookingID", "TravelStartDate, TravelEndDate, TotalAmount, Status"),
