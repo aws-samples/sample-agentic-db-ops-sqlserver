@@ -5,6 +5,11 @@
   --foreground: #1e293b;
 }
 
+/* Base text one step larger: 17px instead of 16px; every rem-based size scales with it */
+html {
+  font-size: 106.25%;
+}
+
 body {
   color: var(--foreground);
   background: var(--background);

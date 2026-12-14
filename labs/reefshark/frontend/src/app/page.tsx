@@ -625,7 +625,7 @@ function TravelerSignIn({ onSignedIn }: { onSignedIn: (username: string) => void
   return (
     <div className="max-w-sm mx-auto w-full bg-white rounded-2xl border border-slate-200 p-5 text-left">
       <h4 className="font-bold text-slate-900">Sign in to chat with Kai</h4>
-      <p className="text-sm text-slate-500 mt-1">Kai remembers your conversation, and you can delete it at any time.</p>
+      <p className="text-sm text-slate-500 mt-1">Kai remembers your conversation.</p>
       <button type="button" disabled={busy} onClick={() => signIn({ demo: "bob" })}
         className="mt-4 w-full px-3 py-2 rounded-xl border border-indigo-200 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
         Sign in as Bob
@@ -902,8 +902,6 @@ export default function Home() {
   const CHAT_KEY = "atlas-kai-chat";
   // The signed-in traveler: undefined while checking, null when signed out
   const [traveler, setTraveler] = useState<string | null | undefined>(undefined);
-  const [deleting, setDeleting] = useState(false);
-  const [deleted, setDeleted] = useState<string | null>(null);
   useEffect(() => {
     fetch(`${API_BASE}/api/traveler/me`, { headers: consoleHeaders(), credentials: "same-origin" })
       .then(r => (r.ok ? r.json() : null)).then(d => setTraveler(d?.username ?? null)).catch(() => setTraveler(null));
@@ -972,21 +970,6 @@ export default function Home() {
     await fetch(`${API_BASE}/api/traveler/sign-out`, { method: "POST", headers: consoleHeaders(), credentials: "same-origin" }).catch(() => null);
     newConversation();
     setTraveler(null);
-    setDeleted(null);
-  }
-
-  async function deleteMyData() {
-    if (!window.confirm("Delete your Kai conversations, the stored answers and their audit rows? This cannot be undone.")) return;
-    setDeleting(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/traveler/data`, { method: "DELETE", headers: consoleHeaders(), credentials: "same-origin" });
-      const d = await res.json().catch(() => ({}));
-      if (res.status === 401) { setTraveler(null); return; }
-      if (!res.ok) { setDeleted(d.detail || "Could not delete your data"); return; }
-      const n = d.deleted || {};
-      newConversation();
-      setDeleted(`Deleted ${n.memory_sessions ?? 0} conversation${n.memory_sessions === 1 ? "" : "s"} (${n.memory_events ?? 0} memory events), ${n.audit_rows ?? 0} audit row${n.audit_rows === 1 ? "" : "s"} and ${n.jobs ?? 0} stored answer${n.jobs === 1 ? "" : "s"}.`);
-    } catch { setDeleted("Backend not connected"); } finally { setDeleting(false); }
   }
 
   function newConversation() {
@@ -1446,14 +1429,10 @@ export default function Home() {
               <div className="flex flex-wrap items-center justify-between gap-2 mt-3 text-sm">
                 <span className="text-slate-600">Signed in as <b className="text-slate-900">{traveler}</b></span>
                 <span className="flex items-center gap-3">
-                  <button type="button" onClick={deleteMyData} disabled={deleting} className="inline-flex items-center gap-1 text-red-600 hover:text-red-800 disabled:opacity-50">
-                    {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} Delete my data
-                  </button>
                   <button type="button" onClick={signOut} className="text-slate-500 hover:text-indigo-700">Sign out</button>
                 </span>
               </div>
             )}
-            {deleted && <p className="mt-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" role="status">{deleted}</p>}
             {traveler && wizardStarted && (
               <div className="flex items-center justify-between mt-3">
                 <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
@@ -1473,7 +1452,7 @@ export default function Home() {
             {traveler === undefined ? (
               <div className="flex items-center justify-center gap-2 text-sm text-slate-400 pt-6"><Loader2 className="w-4 h-4 animate-spin" /> Checking your sign-in&hellip;</div>
             ) : traveler === null ? (
-              <div className="pt-2"><TravelerSignIn onSignedIn={u => { newConversation(); setDeleted(null); setTraveler(u); }} /></div>
+              <div className="pt-2"><TravelerSignIn onSignedIn={u => { newConversation(); setTraveler(u); }} /></div>
             ) : !wizardStarted ? (
               <div className="flex flex-col items-center text-center px-4 pt-4">
                 <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>

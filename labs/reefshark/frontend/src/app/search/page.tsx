@@ -13,12 +13,14 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
 // Requests that test what the graph knows. "tests" says which connection the graph has to follow.
 const EXAMPLES: { group: string; label: string; q: string; tests: string }[] = [
-  { group: "Bob's trip", label: "Santorini (Bob's request)", q: "Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
-    tests: "Bob's needs: water for the kids, July, a family stay (not adults-only), a direct London flight, an SUV" },
-  { group: "Bob's trip", label: "Anywhere in Europe", q: "Beach trip in Europe, maybe Santorni, for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.",
-    tests: "A region, not a place: the European coasts compete; the typo still finds Santorini" },
-  { group: "Bob's trip", label: "Open-ended: beach in Europe", q: "I want a beach trip in Europe",
-    tests: "No month, no origin: meaning (vector) and the graph's region facts do the work" },
+  { group: "Bob's trip", label: "Bob's request", q: "Family beach trip in Europe in July, flying direct from London. Thinking Barcelna, Lisbon or a Greek island. We'd love an oceanfront balcony, shallow water safe for our toddler, and a place within a 10-minute walk of the beach. Under $250 a night with 2+ bedrooms. Our dog comes too, so ideally near a dog-friendly beach cafe.",
+    tests: "Bob's whole sentence: a region, three loose ideas with a typo, a toddler, a dog, July and a direct London flight" },
+  { group: "Bob's trip", label: "Typo: Barcelna", q: "Beach holiday in Barcelna in July with a toddler",
+    tests: "Fuzzy search fixes the typo: Barcelona comes first, with or without the graph" },
+  { group: "Bob's trip", label: "Shallow water for a toddler", q: "Calm, shallow water for a toddler, somewhere in Europe in July",
+    tests: "Meaning, not words: Mallorca's calm, shallow bay comes first, with or without the graph" },
+  { group: "Bob's trip", label: "Greek island, direct from London", q: "Greek island beach trip in July, flying direct from London",
+    tests: "Facts in another database: Crete and Santorini have direct London flights in July. The graph lifts both from about 0.2 to 0.8" },
   { group: "Seasons", label: "Penguins in December", q: "See penguins with the kids in December",
     tests: "Seasons by hemisphere: December is summer in Cape Town" },
   { group: "Seasons", label: "Warm beach in December", q: "Warm beach holiday with the kids in December, snorkeling every day",
@@ -381,8 +383,8 @@ export default function HybridSearchPage() {
           </p>
           <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
             <b>For Bob&apos;s trip:</b> start with <b>Bob&apos;s request</b>, then turn <b>Include the graph</b> off and on.
-            Santorini stays first, but the reranker&apos;s relevance goes from about 0.23 to 0.79, because the graph adds the facts behind it:
-            July, a family stay, an SUV and direct London flights.
+            Without the graph, Barcelona leads at about 0.31. With it, Crete (about 0.70) and Mallorca (about 0.59) move ahead, because
+            the graph adds the facts behind them: July, family stays and direct London flights.
           </div>
         </div>
 
@@ -409,7 +411,7 @@ export default function HybridSearchPage() {
                   return (
                     <span key={e.q} title={e.tests ? `${e.q}\n\nTests: ${e.tests}` : e.q}
                       className={`group inline-flex items-center rounded-full border text-sm transition-colors ${on ? "bg-purple-600 border-purple-600 text-white" : own ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50" : "bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"}`}>
-                      <button type="button" disabled={loading} onClick={() => { setQuery(e.q); run(e.q); }} className="pl-3 pr-1 py-1">{e.label}</button>
+                      <button type="button" disabled={loading} onClick={() => setQuery(e.q)} title="Fill the search box; then select Search" className="pl-3 pr-1 py-1">{e.label}</button>
                       <button type="button" aria-label={own ? `Delete ${e.label}` : `Hide ${e.label}`} title={own ? "Delete" : "Hide this example"}
                         onClick={() => own ? store(mine.filter(x => x.q !== e.q), hidden) : store(mine, [...hidden, e.q])}
                         className={`mr-1 rounded-full p-0.5 opacity-40 group-hover:opacity-100 ${on ? "hover:bg-purple-700" : "hover:bg-purple-200"}`}><X className="w-3 h-3" /></button>

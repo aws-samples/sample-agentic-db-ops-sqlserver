@@ -71,30 +71,30 @@ export default function DBOpsPage() {
       <Header />
 
       <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
-        {/* Top: live metrics and the CPU chart side by side */}
+        {/* Top: live metrics and the CPU chart side by side, kept compact */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div className="lg:col-span-5 grid grid-cols-2 gap-3">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+            <div className="bg-white rounded-xl border border-slate-200 p-3 text-center">
               <Cpu className="w-5 h-5 text-orange-400 mx-auto mb-1" />
-              <p className={`text-3xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
+              <p className={`text-2xl font-bold ${cpuColor(cpu)}`}>{cpu === null ? "n/a" : `${cpu}%`}</p>
               <p className="text-sm text-slate-500">CPU (live)</p>
               <p className="text-xs text-slate-400 mt-1" title="CloudWatch CPUUtilization, 1-minute data used by the 80% alarm">
                 CloudWatch: {metrics?.cpu?.cloudwatch != null ? `${metrics.cpu.cloudwatch}%` : "n/a"}
               </p>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+            <div className="bg-white rounded-xl border border-slate-200 p-3 text-center">
               <AlertTriangle className="w-5 h-5 text-red-400 mx-auto mb-1" />
-              <p className="text-3xl font-bold text-red-400">{fmt(metrics?.blocking)}</p>
+              <p className="text-2xl font-bold text-red-400">{fmt(metrics?.blocking)}</p>
               <p className="text-sm text-slate-500">Blocking</p>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
+            <div className="bg-white rounded-xl border border-slate-200 p-3 text-center">
               <Activity className="w-5 h-5 text-blue-400 mx-auto mb-1" />
-              <p className="text-3xl font-bold text-blue-400">{fmt(metrics?.qps)}</p>
+              <p className="text-2xl font-bold text-blue-400">{fmt(metrics?.qps)}</p>
               <p className="text-sm text-slate-500">QPS</p>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center min-w-0">
+            <div className="bg-white rounded-xl border border-slate-200 p-3 text-center min-w-0">
               <Zap className="w-5 h-5 text-emerald-400 mx-auto mb-1" />
-              <p className="text-3xl font-bold text-emerald-400">{fsWorkers === null ? "n/a" : fsWorkers}</p>
+              <p className="text-2xl font-bold text-emerald-400">{fsWorkers === null ? "n/a" : fsWorkers}</p>
               <p className="text-sm text-slate-500">FareSearch workers</p>
               {(metrics?.faresearch || []).length > 0 && (
                 <ul className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-left">
@@ -114,12 +114,12 @@ export default function DBOpsPage() {
             </div>
           </div>
 
-          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 flex flex-col">
+          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-3 flex flex-col">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-bold text-slate-600">CPU utilization (last 10 min, sampled every 5 s)</span>
               <span className="text-sm text-slate-500">{metricsError ? "metrics unavailable" : `Peak: ${peak === null ? "n/a" : `${peak}%`}`}</span>
             </div>
-            <div className="relative flex-1 min-h-[160px] flex items-end gap-px">
+            <div className="relative flex-1 min-h-[110px] flex items-end gap-px">
               <div className="absolute inset-x-0 border-t border-dashed border-red-300" style={{ bottom: "80%" }}>
                 <span className="absolute right-0 -top-5 text-xs text-red-400">80% alarm</span>
               </div>
@@ -138,9 +138,8 @@ export default function DBOpsPage() {
           </div>
         </div>
 
-        {/* Middle: alerts, with how to run the scenarios on the side */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 p-4">
+        {/* Middle: alerts, then the approval audit, both the full width */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-slate-600">🔔 Real-time alerts</span>
             <span className="text-sm text-slate-500">{alertsData.length} events</span>
@@ -157,25 +156,32 @@ export default function DBOpsPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
-          <p className="font-bold text-slate-600 mb-1">How to run a scenario</p>
-          <p className="text-slate-500 mb-2">
-            Each FareSearch procedure on <span className="font-mono">dbo.SeatInventory</span> has a buggy release live. Run one at a time.
-          </p>
-          <ol className="list-decimal ml-5 space-y-1">
-            <li><span className="font-semibold">Start traffic</span>.</li>
-            <li>Wait for the 80% CPU alarm.</li>
-            <li>Investigate with AWS Ops Agent.</li>
-            <li><span className="font-semibold">Stop</span> traffic before the next scenario.</li>
-          </ol>
-        </div>
-        </div>
-
         {/* Every change an agent asked for, and who approved it */}
         <ApprovalAudit />
 
-        {/* Bottom: the three FareSearch scenarios */}
+        {/* Load generator: the three FareSearch scenarios */}
         <FareSearchPanel />
+
+        {/* Bottom: how to run a scenario */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
+          <p className="font-bold text-slate-600 mb-1">How to run a scenario</p>
+          <p className="text-slate-500 mb-3">
+            Each FareSearch procedure on <span className="font-mono">dbo.SeatInventory</span> has a buggy release live. Run one at a time.
+          </p>
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              <><span className="font-semibold">Start traffic</span> on one scenario above.</>,
+              <>Wait for the 80% CPU alarm.</>,
+              <>Investigate with AWS Ops Agent.</>,
+              <><span className="font-semibold">Stop</span> traffic before the next scenario.</>,
+            ].map((step, i) => (
+              <li key={i} className="flex items-start gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+                <span className="shrink-0 w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                <span className="pt-0.5">{step}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
     </div>
   );
