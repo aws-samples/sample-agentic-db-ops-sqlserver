@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boto3  # noqa: E402
 
-from common import REGION, sql  # noqa: E402
+from common import REGION, kai_sql as sql  # noqa: E402  (Kai reads as dbops_kai_agent)
 
 RERANK_MODEL = f"arn:aws:bedrock:{REGION}::foundation-model/cohere.rerank-v3-5:0"
 _bedrock = boto3.client("bedrock-agent-runtime", region_name=REGION)

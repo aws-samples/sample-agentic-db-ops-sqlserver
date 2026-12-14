@@ -58,15 +58,19 @@ if "--show" in sys.argv[1:]:
     sys.exit(0)
 
 try:
-    password = json.loads(sm.get_secret_value(SecretId=KAI_SECRET_NAME)["SecretString"])["password"]
+    stored = json.loads(sm.get_secret_value(SecretId=KAI_SECRET_NAME)["SecretString"])
+    password = stored["password"]
     exists = True
 except sm.exceptions.ResourceNotFoundException:
+    stored = None
     alphabet = string.ascii_letters + string.digits
     password = "Aa1" + "".join(secrets.choice(alphabet) for _ in range(29))
     exists = False
 secret = {"engine": "sqlserver", "host": admin["host"], "port": admin["port"], "username": LOGIN,
           "password": password}
-if exists:
+if exists and stored == secret:
+    pass                                    # already current: nothing to write
+elif exists:
     sm.put_secret_value(SecretId=KAI_SECRET_NAME, SecretString=json.dumps(secret))
 else:
     sm.create_secret(Name=KAI_SECRET_NAME, SecretString=json.dumps(secret),

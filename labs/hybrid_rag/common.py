@@ -36,7 +36,28 @@ _creds = None
 
 def sql(query, params=None, as_dict=True, database=DATABASE):
     """Run one query (on TravelAI unless another database is named) and return the rows."""
-    secret = json.loads(_session.client("secretsmanager").get_secret_value(SecretId=DB_SECRET_ID)["SecretString"])
+    return _run(DB_SECRET_ID, query, params, as_dict, database)
+
+
+# Agent Kai's least-privilege login, dbops_kai_agent (create_kai_login.py): read the catalog and run the
+# search procedures, never dbo.Users. Fails closed: if its secret cannot be read, no query runs; it never
+# falls back to the admin login.
+KAI_SECRET_ID = "dbops-infra-sqlserver-secret-kai"
+
+
+def kai_sql(query, params=None, as_dict=True, database=DATABASE):
+    """Same as sql(), as Kai's login dbops_kai_agent."""
+    return _run(KAI_SECRET_ID, query, params, as_dict, database)
+
+
+def _run(secret_id, query, params, as_dict, database):
+    try:
+        secret = json.loads(_session.client("secretsmanager").get_secret_value(SecretId=secret_id)["SecretString"])
+    except Exception as e:
+        if secret_id == KAI_SECRET_ID:
+            raise RuntimeError(f"Kai's login secret {KAI_SECRET_ID} cannot be read ({type(e).__name__}), so Kai will not "
+                               "query. Run: python3 /workshop/labs/hybrid_rag/create_kai_login.py") from e
+        raise
     conn = pymssql.connect(server=secret["host"], user=secret["username"], password=secret["password"],
                            port=int(secret["port"]), database=database, login_timeout=15, timeout=120)
     try:

@@ -91,3 +91,11 @@ BEGIN
     SELECT COUNT(DISTINCT property_id) AS stays, COUNT(*) AS tags FROM dbo.StayTags;
 END;
 GO
+-- Agent Kai reads the tags but never writes them: its login has EXECUTE on the dbo schema for the search
+-- procedures, so deny it the two procedures that write dbo.StayTags.
+IF USER_ID(N'dbops_kai_agent') IS NOT NULL
+BEGIN
+    DENY EXECUTE ON OBJECT::dbo.usp_EnrichStays TO dbops_kai_agent;
+    DENY EXECUTE ON OBJECT::dbo.usp_EnrichStaysFast TO dbops_kai_agent;
+END;
+GO

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import boto3  # noqa: E402
 
-from common import REGION, sql  # noqa: E402
+from common import REGION, kai_sql, sql  # noqa: E402
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
 _bedrock = boto3.client("bedrock-runtime", region_name=REGION)
@@ -55,13 +55,14 @@ def main():
     print(f"Operations alert: {f['FlightNumber']} {f['OriginCity']} → {f['DestCity']}, {f['DepartDate']:%d %B}, "
           f"delayed {a.delay} minutes. New arrival {new_arrival:%H:%M}.   [FlightDelays#{did}]\n")
 
-    trips = sql("""SELECT t.*, p.name AS stay FROM dbo.Trips t JOIN dbo.Properties p ON p.property_id = t.property_id
+    # From here on Kai reads, as its own login dbops_kai_agent. The delay above is the airline feed.
+    trips = kai_sql("""SELECT t.*, p.name AS stay FROM dbo.Trips t JOIN dbo.Properties p ON p.property_id = t.property_id
                    WHERE t.flight_id = %s""", (f["FlightID"],))
     if not trips:
         print("No Atlas trips on this flight.")
         return
     for t in trips:
-        options = sql("""SELECT FlightID, FlightNumber, DepartDate, DepartTime, ArriveTime, SeatsAvailable, Price
+        options = kai_sql("""SELECT FlightID, FlightNumber, DepartDate, DepartTime, ArriveTime, SeatsAvailable, Price
                          FROM dbo.Flights
                          WHERE OriginCity = %s AND DestCity = %s AND FlightID <> %s
                            AND DepartDate BETWEEN %s AND DATEADD(DAY, 1, %s) AND SeatsAvailable >= 3

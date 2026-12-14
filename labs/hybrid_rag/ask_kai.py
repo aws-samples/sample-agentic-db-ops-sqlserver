@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boto3  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
-from common import REGION, sql  # noqa: E402
+from common import REGION, kai_sql as sql  # noqa: E402  (Kai reads as dbops_kai_agent)
 import run_search  # noqa: E402
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
