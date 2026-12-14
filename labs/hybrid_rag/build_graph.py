@@ -143,7 +143,7 @@ def build_instances(g):
         g.add((city, RDFS.label, Literal(r["OriginCity"])))
         node = ID[f"route-{r['OriginCity'].replace(' ', '_')}-{names[r['DestCity']]}-{r['m']}"]
         g.add((node, RDF.type, ATL.FlightRoute))
-        g.add((node, RDFS.label, Literal(f"{r['OriginCity']} to {r['DestCity']} in {months[r['m'] - 1]}: {r['flights']} direct flights")))
+        g.add((node, RDFS.label, Literal(f"{r['OriginCity']} to {r['DestCity']} in {months[r['m'] - 1]}: {r['flights']} direct flight{'s' if r['flights'] != 1 else ''}")))
         g.add((node, ATL.fromCity, city))
         g.add((node, ATL.toDestination, ID[f"dest-{names[r['DestCity']]}"]))
         g.add((node, ATL.operatesIn, ATL[months[r["m"] - 1]]))

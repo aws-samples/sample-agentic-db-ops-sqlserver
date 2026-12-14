@@ -352,8 +352,7 @@ def search_cars(place: str, car_type: str = "", min_seats: int = 1) -> str:
     return json.dumps({"place": place, "cars": cars}, default=str)
 
 
-# Lab 3, 4.1 Step 4: this tool is ready, but Kai cannot call it until you add it to tools=[...]
-# in agent = Agent(...) below, then refresh the deployed Kai with agentcore/deploy_kai.sh.
+# Activities for one destination. Kai's Layer 4 (kai_layers.py) registers it.
 @tool
 def list_activities(destination: str) -> str:
     """List every activity at one destination with its category, duration, price and tags,

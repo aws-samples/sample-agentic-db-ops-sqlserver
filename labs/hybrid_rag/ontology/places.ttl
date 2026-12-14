@@ -1,0 +1,16 @@
+@prefix atl:  <http://atlas.example/ontology#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+# Places near a stay (TravelAI.dbo.Places). The data uses local words; the classes say what they are.
+atl:Place      a owl:Class ; rdfs:label "Place near a stay" .
+atl:EatingPlace a owl:Class ; rdfs:subClassOf atl:Place ; rdfs:label "Place to eat" .
+atl:BeachCafe  a owl:Class ; rdfs:subClassOf atl:EatingPlace ; rdfs:label "Beach cafe" .
+atl:BeachBar   a owl:Class ; rdfs:subClassOf atl:BeachCafe ; rdfs:label "Beach bar" ;
+               skos:altLabel "chiringuito", "xiringuito", "beach shack" .
+atl:Taverna    a owl:Class ; rdfs:subClassOf atl:EatingPlace ; rdfs:label "Taverna" .
+
+atl:nearPlace   a owl:ObjectProperty ; rdfs:label "near place" ; rdfs:domain atl:Stay ; rdfs:range atl:Place .
+atl:dogFriendly a owl:DatatypeProperty ; rdfs:label "dogs welcome" ; rdfs:domain atl:Place .
+atl:walkMeters  a owl:DatatypeProperty ; rdfs:label "walk from the stay (m)" ; rdfs:domain atl:Place .

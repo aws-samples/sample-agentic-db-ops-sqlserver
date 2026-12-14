@@ -110,6 +110,12 @@ if [ -z "${NEPTUNE_ENDPOINT:-}" ]; then
 fi
 (cd "$HYBRID_DIR" && $PY build_graph.py) || echo "   Graph build failed; participants build it in 1.3."
 
+echo "8b. Pattern 4 routes for SQL Server: POST /graph (Neptune) and POST /enrich (Claude)"
+# Both are routes on the private embedding API, with SQL Server credentials. Roles and the
+# graph Lambda's security group come from the workshop stack.
+(cd "$HYBRID_DIR" && $PY setup/deploy_graph_route.py) || echo "   Graph route failed; rerun setup/deploy_graph_route.py."
+(cd "$HYBRID_DIR" && $PY setup/deploy_enrich_route.py) || echo "   Enrichment route failed; rerun setup/deploy_enrich_route.py."
+
 echo "9. Agent Kai on AgentCore Runtime"
 # Kai's traces need CloudWatch Transaction Search, set once per account. Without it the
 # AgentCore console shows "Observability has not been enabled". Same two commands as

@@ -117,6 +117,8 @@ def main():
                        VALUES (%s, %s, %s, %s, DATEADD(DAY, 4, %s), 0, 'Confirmed')""",
                     (users[n], dest_id, SENTINEL, DAY, DAY))
         booking = cur.fetchone()["BookingID"]
+        if n == 0:
+            first_booking = booking   # the booking with the tightest connection, for the audit step
         for leg in it["legs"]:
             cur.execute("""INSERT INTO dbo.BookingFlights (BookingID, FlightID, SeatClass, Price)
                            SELECT %s, FlightID, CabinClass, Price FROM dbo.Flights WHERE FlightID = %s""", (booking, leg))
@@ -151,6 +153,7 @@ def main():
         out.write(f'export REBOOK_FROM="{scenario["hub"]}"\n')
         out.write(f'export REBOOK_TO="{rebook_to}"\n')
         out.write(f"export REBOOK_EARLIEST={earliest}\n")
+        out.write(f"export FIRST_BOOKING={first_booking}\n")
     print(f"4. Saved to {env}: DISRUPTED_FLIGHT={scenario['a_id']} ({f['FlightNumber']} {f['OriginCity']} to {f['DestCity']}), "
           f"rebooking {scenario['hub']} to {rebook_to} from minute {earliest}")
     conn.close()

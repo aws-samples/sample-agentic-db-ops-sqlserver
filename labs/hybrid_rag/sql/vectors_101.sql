@@ -22,3 +22,7 @@ PRINT '3. Semantic search: the closest destinations to a request, by meaning';
 EXEC dbo.usp_RetrieveVector @QueryText = N'relaxing tropical escape', @TopK = 3;
 EXEC dbo.usp_RetrieveVector @QueryText = N'snowy mountains and skiing', @TopK = 3;
 GO
+
+PRINT '4. Bob''s request, by meaning';
+EXEC dbo.usp_RetrieveVector @QueryText = N'Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.', @TopK = 5;
+GO

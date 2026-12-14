@@ -437,6 +437,21 @@ def chat_result(job_id: str, traveler: dict = Depends(require_traveler)):
     return kai_client.result(traveler["traveler_id"], job_id)
 
 
+# Pattern 4: Kai's ranked packages for the saved trip request (labs/hybrid_rag/ask_kai.py). Same gate as
+# the chat: it calls Amazon Bedrock in the participant's account, so it takes the Code Editor token and a
+# signed-in traveler, and each job belongs to that traveler.
+@app.post("/app/api/kai-packages", dependencies=[Depends(require_console_token)])
+def kai_packages_start(traveler: dict = Depends(require_traveler)):
+    import kai_packages
+    return kai_packages.start(traveler["traveler_id"])
+
+
+@app.get("/app/api/kai-packages/{job_id}", dependencies=[Depends(require_console_token)])
+def kai_packages_result(job_id: str, traveler: dict = Depends(require_traveler)):
+    import kai_packages
+    return kai_packages.result(traveler["traveler_id"], job_id[:64])
+
+
 # InvestigationURL (Event dashboard): redirect to the newest Flight lookup investigation
 # (dbops-flightlookup-alarm, the first one Pattern 2 opens) in the Ops Agent web app. The investigation id only exists once the alarm fires, so a stack
 # output can't hold it; this looks it up on each click. Read-only Ops Agent calls.

@@ -68,9 +68,9 @@ BEGIN
 END;
 GO
 
--- Try them with Bob's request
+-- Try the two keyword retrievers with Bob's request.
+-- usp_RetrieveVector is tried in vectors_101.sql (1.2 Vector search).
 DECLARE @bob NVARCHAR(1000) = N'Beach trip in Santorni for my family in July, flying from London. Kids love being in the water, and we need a rental car for our gear.';
 EXEC dbo.usp_RetrieveFuzzy    @bob;
 EXEC dbo.usp_RetrieveFulltext @bob;
-EXEC dbo.usp_RetrieveVector   @bob;
 GO

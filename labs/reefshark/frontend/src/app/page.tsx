@@ -30,7 +30,15 @@ interface Message {
   claims?: Claim[];
   plan?: TripPlanData;
   blocked?: string | null;
+  packages?: PackagesResult;
 }
+
+// Pattern 4: Kai's ranked packages for the saved trip request (kai_packages.py, ask_kai.build()).
+interface PackageRow { need: string; status: "yes" | "no" | "?"; shows: string; cite: string; }
+interface KaiPackage { rank: number; destination: string; stay: string; stay_record: string; flight: string; flight_record: string | null;
+  price_usd: number; summary: string; rows: PackageRow[]; fits: number; unknown: number; needs: number; }
+interface PackagesResult { request_id: number; request: string; packages: KaiPackage[]; ruled_out: { destination: string; why: string }[];
+  check: { passed: boolean; citations: number; problems: string[] }; }
 
 interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; suggestions?: string[]; claims?: Claim[]; plan?: TripPlanData; blocked?: string | null; }
 
@@ -88,7 +96,15 @@ const SAVED_BY_TAB: Record<"Flights" | "Hotels" | "Activities" | "Cars", SavedFi
 
 // Destination searches to try: misspellings show fuzzy search, plain words full-text,
 // and "somewhere warm to learn to ride waves" shows meaning (vector) search alone
-const SAVED_SEARCHES = ["beach in europe for the kids", "santorni", "places where i can surf", "safary", "hikng in the mountains", "temples and markets", "somewhere warm to learn to ride waves", "northern lights"];
+// Destinations saved searches, in two rows. "Bob's trip" is the Pattern 4b lab, one search per
+// repair (fuzzy, full-text, vector, then a data gap). "More to try" shows what each search can and
+// cannot find: misspellings (fuzzy), exact words (full-text), meaning (vector), and a false match.
+const SAVED_SEARCH_ROWS: { label: string; searches: string[] }[] = [
+  { label: "Bob's trip", searches: ["barcelna", "beaches", "beachfront", "shallow water safe for toddlers"] },
+  { label: "More to try", searches: ["santorni", "safary", "hikng in the mountains", "temples and markets",
+      "tapas and gothic quarter", "places where i can surf", "somewhere warm to learn to ride waves",
+      "beach in europe for the kids", "northern lights", "dog friendly"] },
+];
 
 // Kai checks its answer with check_answer (citations, agent_kai.py) or check_claims (claims, kai_layers.py).
 const isCheck = (tool: string) => tool === "check_answer" || tool === "check_claims";
@@ -472,6 +488,46 @@ function CheckBadge({ kind, check, passed }: { kind: string; check: string; pass
       <div className="flex items-center gap-1.5 font-semibold"><ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />{kind} flagged a claim</div>
       {m ? <p className="mt-1">The records only weakly support <i>&ldquo;{m[3].trim()}&hellip;&rdquo;</i> (grounding {m[1]}, needs {m[2]}). Open its record before you rely on it.</p>
         : <p className="mt-1">{check.replace(/^FAILED:\s*/i, "")}</p>}
+    </div>
+  );
+}
+
+// One card per package, best first; "Why this one" opens one row per need, each with the record it cites.
+function KaiPackages({ result, onCite }: { result: PackagesResult; onCite?: (id: string) => void }) {
+  const mark = (st: string) => st === "yes" ? <span className="text-emerald-600 font-bold">{"\u2713"}</span>
+    : st === "no" ? <span className="text-red-600 font-bold">{"\u2717"}</span> : <span className="text-amber-600 font-bold">?</span>;
+  const cite = (id: string | null) => id ? (
+    <button type="button" onClick={() => onCite?.(id)} className="text-[11px] text-indigo-600 hover:text-indigo-800 underline decoration-dotted whitespace-nowrap">{id}</button>) : null;
+  return (
+    <div className="space-y-2.5">
+      <p>{result.packages.length} packages for July, ranked for your family and your dog.</p>
+      {result.packages.map(k => (
+        <div key={k.rank} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
+          <div className="flex items-start justify-between gap-2">
+            <div className="font-semibold text-slate-900">{k.rank}. {k.destination} <span className="font-normal text-slate-500">&middot; {k.stay}</span></div>
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${k.fits === k.needs ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-50 text-slate-700 border border-slate-200"}`}>
+              fits {k.fits} of {k.needs}{k.unknown ? `, ${k.unknown} unknown` : ""}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+            <span>{k.flight}</span>{cite(k.flight_record)}<span>&middot; ${Math.round(k.price_usd)}/night</span>{cite(k.stay_record)}
+          </div>
+          <p className="mt-1.5 text-slate-700">{k.summary}</p>
+          <details className="mt-1.5">
+            <summary className="cursor-pointer text-xs font-medium text-indigo-700 select-none">Why this one</summary>
+            <table className="mt-1.5 w-full text-xs"><tbody>
+              {k.rows.map(r => (
+                <tr key={r.need} className="border-b border-slate-50 last:border-0 align-top">
+                  <td className="py-1 pr-2 whitespace-nowrap text-slate-600">{r.need}</td>
+                  <td className="py-1 pr-2">{mark(r.status)}</td>
+                  <td className="py-1 pr-2 text-slate-800">{r.shows}</td>
+                  <td className="py-1">{r.status === "?" && r.shows === "none found" ? null : cite(r.cite)}</td>
+                </tr>))}
+            </tbody></table>
+          </details>
+        </div>
+      ))}
+      {result.ruled_out.length > 0 && (
+        <p className="text-xs text-slate-500">Ruled out: {result.ruled_out.map(r => `${r.destination} (${r.why})`).join("; ")}</p>)}
     </div>
   );
 }
@@ -1060,6 +1116,36 @@ export default function Home() {
     } finally { if (conversation.current.id === id) setIsLoading(false); }
   }
 
+  // Pattern 4: Kai's packages for the newest saved trip request, as a background job (about half a minute).
+  async function askPackages() {
+    const id = conversation.current.id;
+    const prior = messages;
+    setWizardStarted(true);
+    setMessages([...prior, { role: "user", content: "Show me Kai's packages for my saved trip request." }]);
+    setIsLoading(true);
+    setLiveSteps([]); setLiveStart(Date.now());
+    const say = (content: string, packages?: PackagesResult) => {
+      if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content, packages,
+        check: packages ? (packages.check.passed ? "passed" : `FAILED: ${packages.check.problems.join("; ")}`) : undefined }]);
+    };
+    try {
+      const res = await fetch(`${API_BASE}/api/kai-packages`, { method: "POST", headers: consoleHeaders(), credentials: "same-origin" });
+      if (res.status === 401) { setTraveler(null); setMessages(prior); return; }
+      let d = await res.json();
+      for (let i = 0; d.status === "pending" && i < 120; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        const r2 = await fetch(`${API_BASE}/api/kai-packages/${d.job_id}`, { headers: consoleHeaders(), credentials: "same-origin" });
+        if (r2.status === 401) { setTraveler(null); return; }
+        const next = await r2.json();
+        d = next.status === "pending" ? { ...next, job_id: d.job_id } : next;
+      }
+      if (d.status === "done") say("", d.result as PackagesResult);
+      else say(d.status === "pending" ? "Kai took too long. Please ask again." : `\u26a0\ufe0f ${d.error}`);
+    } catch {
+      say("\u26a0\ufe0f Backend not connected.");
+    } finally { if (conversation.current.id === id) setIsLoading(false); }
+  }
+
   function startWizard() {
     setWizardStarted(true);
     askKai("Hello! I want to plan a trip.", []);
@@ -1250,11 +1336,15 @@ export default function Home() {
               </div>
             )}
             {activeTab === "Destinations" && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-slate-500">Saved searches:</span>
-                {SAVED_SEARCHES.map(q => (
-                  <button key={q} type="button" onClick={() => { setDestQ(q); runSearch("Destinations", q); }} disabled={searching}
-                    className="text-sm text-indigo-700 border border-indigo-200 rounded-full px-3 py-1 hover:bg-indigo-50">{q}</button>
+              <div className="flex flex-col gap-2">
+                {SAVED_SEARCH_ROWS.map(row => (
+                  <div key={row.label} className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-slate-500 w-24">{row.label}:</span>
+                    {row.searches.map(q => (
+                      <button key={q} type="button" onClick={() => { setDestQ(q); runSearch("Destinations", q); }} disabled={searching}
+                        className="text-sm text-indigo-700 border border-indigo-200 rounded-full px-3 py-1 hover:bg-indigo-50">{q}</button>
+                    ))}
+                  </div>
                 ))}
               </div>
             )}
@@ -1371,6 +1461,7 @@ export default function Home() {
                   Show tool calls
                 </label>
                 <span className="flex items-center gap-4">
+                  <button onClick={askPackages} disabled={isLoading} className="text-sm font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-40">My trip packages</button>
                   <button onClick={newConversation} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800">
                     <RotateCcw className="w-3.5 h-3.5" /> New conversation
                   </button>
@@ -1389,6 +1480,7 @@ export default function Home() {
                 <h3 className="text-xl font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
                 <p className="text-sm text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
                 <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
+                <button onClick={askPackages} className="mt-3 text-sm font-medium text-indigo-600 hover:text-indigo-800">Show packages for my saved trip request</button>
               </div>
             ) : (
               <>
@@ -1401,12 +1493,16 @@ export default function Home() {
                       {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
                       {msg.role === "user" ? <div className="whitespace-pre-wrap">{msg.content}</div>
                         : msg.blocked ? <BlockedNotice kind={msg.blocked} text={msg.content} />
+                        : msg.packages ? <KaiPackages result={msg.packages} onCite={openRecord} />
                         : msg.claims && msg.claims.length > 0 ? <KaiClaims claims={msg.claims} onCite={openRecord} onAsk={i === messages.length - 1 && !isLoading ? sendMessage : undefined} />
                         : <KaiAnswer text={msg.content} onCite={openRecord} onBook={bookPackage} />}
                       {msg.check && !msg.blocked && msg.claims && msg.claims.length > 0 && (
                         <CheckBadge kind="Claim check" check={msg.check} passed={claimSummary(msg.claims)} />
                       )}
-                      {msg.check && !msg.blocked && !(msg.claims && msg.claims.length > 0) && (
+                      {msg.check && msg.packages && (
+                        <CheckBadge kind="Claim check" check={msg.check} passed={`${msg.packages.check.citations} citations, each row checked in code`} />
+                      )}
+                      {msg.check && !msg.blocked && !msg.packages && !(msg.claims && msg.claims.length > 0) && (
                         <CheckBadge kind="Citation check" check={msg.check} passed="every fact cites a record" />
                       )}
                     </div>
@@ -1469,14 +1565,22 @@ function FoundBy({ r }: { r: Row }) {
     r.vector_rank != null && { k: "vec", label: `Meaning #${r.vector_rank}`, ev: r.cosine_distance != null ? `cosine distance ${r.cosine_distance.toFixed(2)}` : "", cls: "bg-violet-50 border-violet-200 text-violet-800" },
   ].filter(Boolean) as { k: string; label: string; ev?: string; cls: string }[];
   if (!found.length) return null;
+  // One line says which searches found it; "Why it was picked" opens the evidence each one used.
   return (
-    <div className="flex flex-wrap items-center gap-1.5 mb-1.5 text-xs">
-      <span className="text-slate-500">Found by</span>
-      {found.map(f => (
-        <span key={f.k} className={`rounded-md px-2 py-0.5 border font-medium ${f.cls}`}>{f.label}{f.ev ? `: ${f.ev}` : ""}</span>
-      ))}
-      {r.rrf_score != null && <span className="text-slate-400">RRF {r.rrf_score.toFixed(4)}</span>}
-    </div>
+    <details className="mb-1.5 text-xs group">
+      <summary className="flex flex-wrap items-center gap-1.5 cursor-pointer list-none">
+        <span className="text-slate-500">Found by</span>
+        {found.map(f => (
+          <span key={f.k} className={`rounded-md px-2 py-0.5 border font-medium ${f.cls}`}>{f.label}</span>
+        ))}
+        <span className="text-indigo-600 group-open:hidden">▸ Why it was picked</span>
+        <span className="text-indigo-600 hidden group-open:inline">▾ Why it was picked</span>
+      </summary>
+      <ul className="mt-1.5 ml-1 space-y-0.5 text-slate-600">
+        {found.map(f => <li key={f.k}><span className="font-medium">{f.label}</span>{f.ev ? `: ${f.ev}` : ""}</li>)}
+        {r.rrf_score != null && <li className="text-slate-400">RRF {r.rrf_score.toFixed(4)}: each search adds 1 / (60 + its rank)</li>}
+      </ul>
+    </details>
   );
 }
 

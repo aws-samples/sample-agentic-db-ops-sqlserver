@@ -1,0 +1,14 @@
+[
+  {"query": "barcelna", "relevant": ["Barcelona"], "why": "typo of a name"},
+  {"query": "santorni sunsets", "relevant": ["Santorini"], "why": "typo of a name"},
+  {"query": "safary with the kids", "relevant": ["Serengeti"], "why": "typo of a word; meaning: game drives"},
+  {"query": "tapas and the gothic quarter", "relevant": ["Barcelona"], "why": "exact words in the description"},
+  {"query": "temples and markets", "relevant": ["Chiang Mai", "Kyoto", "Bali"], "why": "word forms: temple, temples"},
+  {"query": "northern lights", "relevant": ["Reykjavik"], "why": "meaning: aurora, Iceland"},
+  {"query": "somewhere warm to learn to ride waves", "relevant": ["Bali"], "why": "meaning: surfing, no shared word"},
+  {"query": "calm shallow water safe for a toddler", "relevant": ["Mallorca"], "why": "meaning and words: calm, shallow water"},
+  {"query": "dog friendly mountain village with skiing", "relevant": ["Zermatt"], "why": "meaning: alpine resort"},
+  {"query": "See penguins with the kids in December", "relevant": ["Cape Town"], "why": "wildlife; southern summer"},
+  {"query": "Surf lessons for the kids in July, direct flights from London", "relevant": ["Bali"], "why": "surfing, July dry season"},
+  {"query": "Family beach trip in Europe in July with a toddler and a dog", "relevant": ["Mallorca"], "why": "Bob's trip in short"}
+]

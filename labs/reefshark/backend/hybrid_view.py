@@ -207,6 +207,8 @@ RECORDS = {
     "Bookings": ("TravelHub", "BookingID", "TravelStartDate, TravelEndDate, TotalAmount, Status"),
     "Hotels": ("TravelHub", "HotelID", "HotelName, City, StarRating, PricePerNight"),
     "TravelHub.Activities": ("TravelHub", "ActivityID", "ActivityName, City, Price, DurationHours"),
+    # Pattern 4: places near a stay (seed_bob_trip.sql)
+    "Places": ("TravelAI", "place_id", "property_id, name, place_type, dog_friendly, meters"),
 }
 
 
