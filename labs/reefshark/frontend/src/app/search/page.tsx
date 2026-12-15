@@ -307,6 +307,30 @@ function Move({ from, to }: { from: number; to: number }) {
     : <span className="inline-flex items-center text-xs text-red-600" title={`fusion rank ${from} → ${to}`}><ArrowDown className="w-3 h-3" />{to - from}</span>;
 }
 
+// The search outlives the page: leaving for another page (SRE, chat) unmounts this component,
+// so the request in flight and the last result are kept here and in sessionStorage, and picked up on return.
+const LAST_KEY = "atlas-hybrid-last";
+let inflight: { q: string; p: Promise<Resp> } | null = null;
+function loadLast(): { q: string; data: Resp } | null {
+  try { return JSON.parse(sessionStorage.getItem(LAST_KEY) || "null"); } catch { return null; }
+}
+function searchOnce(q: string): Promise<Resp> {
+  if (inflight && inflight.q === q) return inflight.p;
+  const p = (async () => {
+    await ensureConsoleSession(API_BASE);
+    const res = await fetch(`${API_BASE}/api/hybrid-search?q=${encodeURIComponent(q)}`, { headers: consoleHeaders(), credentials: "same-origin" });
+    if (res.status === 401) throw new Error("Open the Atlas site from AtlasAdventuresURL in Event outputs to use this page.");
+    if (!res.ok) throw new Error(`Search failed (HTTP ${res.status})`);
+    const d: Resp = await res.json();
+    try { sessionStorage.setItem(LAST_KEY, JSON.stringify({ q, data: d })); } catch { /* storage full or private mode */ }
+    return d;
+  })();
+  const entry = { q, p };
+  inflight = entry;
+  p.finally(() => { if (inflight === entry) inflight = null; }).catch(() => {});
+  return p;
+}
+
 export default function HybridSearchPage() {
   const [query, setQuery] = useState(EXAMPLES[0].q);
   const [data, setData] = useState<Resp | null>(null);
@@ -346,23 +370,43 @@ export default function HybridSearchPage() {
   };
   const selected = saved.find(x => x.q === query.trim());
 
-  const run = useCallback(async (q: string) => {
-    if (!q.trim()) return;
+  const wait = useCallback(async (p: Promise<Resp>, alive: () => boolean = () => true) => {
     setLoading(true);
     setError(null);
-    setOpen(null);
     try {
-      await ensureConsoleSession(API_BASE);
-      const res = await fetch(`${API_BASE}/api/hybrid-search?q=${encodeURIComponent(q.trim())}`, { headers: consoleHeaders(), credentials: "same-origin" });
-      if (res.status === 401) throw new Error("Open the Atlas site from AtlasAdventuresURL in Event outputs to use this page.");
-      if (!res.ok) throw new Error(`Search failed (HTTP ${res.status})`);
-      setData(await res.json());
+      const d = await p;
+      if (alive()) setData(d);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Search failed");
+      if (alive()) setError(e instanceof Error ? e.message : "Search failed");
     } finally {
-      setLoading(false);
+      if (alive()) setLoading(false);
     }
   }, []);
+
+  const run = useCallback(async (q: string) => {
+    if (!q.trim()) return;
+    setOpen(null);
+    await wait(searchOnce(q.trim()));
+  }, [wait]);
+
+  // Coming back to the page: show the last result, and keep waiting for a search still running.
+  useEffect(() => {
+    let alive = true;
+    queueMicrotask(() => {
+      if (!alive) return;
+      const last = loadLast();
+      const running = inflight;
+      if (running) {
+        setQuery(running.q);
+        if (last && last.q === running.q) setData(last.data);
+        wait(running.p, () => alive);
+      } else if (last) {
+        setQuery(last.q);
+        setData(last.data);
+      }
+    });
+    return () => { alive = false; };
+  }, [wait]);
 
 
   const graphOn = useGraph && (data ? data.graph_ready : true);

@@ -55,7 +55,9 @@ def approval_requests(limit=25):
             "executed_at": _s(it, "executed_at"),
             "approval_id": _s(it, "approval_id"),
             "result": _s(it, "result"),
-            "decided_via": _s(it, "decided_via"),
+            # SRE dashboard writes decided_via; the Action Agent's approve_request writes approved_via = "chat";
+            # the email Lambda writes neither, so audit() labels a decided record with no channel as email.
+            "decided_via": _s(it, "decided_via") or _s(it, "approved_via"),
         })
     reqs.sort(key=lambda x: x.get("created_at") or "", reverse=True)
     return reqs[:limit]
