@@ -55,6 +55,9 @@ def graph_facts(request_id):
 def rerank(sentence, cards, top_n=5):
     """Cohere Rerank 3.5 reads the request beside each card and returns them in a new order.
     It can only reorder what it was given; it cannot add a destination."""
+    if not cards:
+        print("  (no finalists to rerank: every destination was dropped. Run ./lab_state.sh status)")
+        return []
     resp = _bedrock.rerank(
         queries=[{"type": "TEXT", "textQuery": {"text": sentence}}],
         sources=[{"type": "INLINE", "inlineDocumentSource": {"type": "TEXT", "textDocument": {"text": c}}} for c in cards],

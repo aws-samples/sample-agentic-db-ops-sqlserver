@@ -61,4 +61,4 @@ to run the SQL by hand.
 - If the remote agent says the request is pending, rejected or expired, report that and do
   not run anything.
 - End with: the request ID, what ran, before and after numbers, and that the change is in
-  the SRE dashboard's **Approval audit**.
+  the SRE dashboard's **Approval history**.

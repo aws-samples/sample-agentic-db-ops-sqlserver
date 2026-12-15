@@ -94,10 +94,10 @@ export default function FareSearchPanel() {
                 <div className="font-mono text-sm text-slate-500">{sc.proc}</div>
               </div>
               <div className="flex flex-col items-end gap-1 shrink-0">
-                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${regressed ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
+                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${changedOutside ? "bg-emerald-500 text-white" : regressed ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
                   {changedOutside ? "changed outside a release" : sc.release ? `${sc.release.Version} ${sc.release.Kind}` : "not set up"}
                 </span>
-                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#FDB813] text-slate-900">
                   {sc.anti_pattern}
                 </span>
               </div>
@@ -176,7 +176,7 @@ export default function FareSearchPanel() {
         <button
           disabled={!!busy}
           onClick={() => post("all-stop", "all/stop")}
-          className="w-full flex items-center justify-center gap-2 bg-red-600 hover:bg-red-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50"
+          className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50"
         >
           <Square className="w-4 h-4" /> Stop all FareSearch traffic
         </button>

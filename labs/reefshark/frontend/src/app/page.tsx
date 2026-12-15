@@ -409,7 +409,7 @@ function KaiOptions({ dests, rest, onCite, onAsk }: { dests: Claim[]; rest: Clai
           <section key={o.id + n} className={`rounded-xl border bg-white px-3 py-2.5 ${n === 0 ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200"}`}>
             <div className="flex items-center justify-between gap-2">
               <h5 className="flex items-center gap-1.5 font-semibold text-slate-800"><MapPin className="w-4 h-4 text-indigo-500" />{o.name}</h5>
-              <span className={`text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${n === 0 ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>{n === 0 ? "Top pick" : `Option ${n + 1}`}</span>
+              <span className={`text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${n === 0 ? "bg-[#FDB813] text-slate-900" : "bg-slate-100 text-slate-600"}`}>{n === 0 ? "Top pick" : `Option ${n + 1}`}</span>
             </div>
             <p className="mt-1 text-sm leading-snug text-slate-700"><ClaimLine c={o.claim} k={`d${n}`} onCite={onCite} /></p>
             <OptionRows ids={[...o.claim.sources, ...o.items.flatMap(c => c.sources)]} recs={recs} place={o.name} onAsk={onAsk} />
@@ -480,7 +480,7 @@ function KaiClaims({ claims, onCite, onAsk }: { claims: Claim[]; onCite?: (id: s
 // The check Kai ran on its own answer. A failure names the claim and why, in plain words.
 function CheckBadge({ kind, check, passed }: { kind: string; check: string; passed: string }) {
   if (check === "passed") {
-    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-800">\u2713 {kind} passed <span className="font-normal text-emerald-700">&middot; {passed}</span></div>;
+    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FDB813] border border-[#FDB813] px-2.5 py-0.5 text-xs font-medium text-slate-900">\u2713 {kind} passed <span className="font-normal text-slate-800">&middot; {passed}</span></div>;
   }
   const m = check.match(/grounding ([\d.]+) is below ([\d.]+):\s*"?(.*?)"?$/i);
   return (
@@ -730,7 +730,7 @@ function ToolRows({ steps }: { steps: KaiStep[] }) {
               {s.state === "failed" && " · failed"}
             </span>
             <span className="h-1.5 rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
-              {s.ms != null && <span className={`block h-full rounded-full ${slow ? "bg-amber-400" : s.state === "failed" ? "bg-red-400" : "bg-indigo-300"}`} style={{ width: `${Math.max(4, Math.round((s.ms / max) * 100))}%` }} />}
+              {s.ms != null && <span className={`block h-full rounded-full ${slow ? "bg-orange-500" : s.state === "failed" ? "bg-red-400" : "bg-[#FDB813]"}`} style={{ width: `${Math.max(4, Math.round((s.ms / max) * 100))}%` }} />}
             </span>
             <span className={`text-right tabular-nums ${slow ? "text-amber-700 font-medium" : "text-slate-400"}`}>{s.ms != null ? secs(s.ms) : s.state === "running" ? "…" : ""}</span>
           </li>
@@ -1468,8 +1468,8 @@ export default function Home() {
                     {msg.role === "assistant" && showTools && msg.steps && msg.steps.length > 0 && (
                       <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} /></div>
                     )}
-                    <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-indigo-500 text-white rounded-br-md" : "bg-slate-100 text-slate-800 rounded-bl-md"}`}>
-                      {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-500 mb-1">Kai</div>}
+                    <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-[#F3F4F6] text-slate-900 rounded-br-md" : "bg-[#FFFFFF] text-slate-800 rounded-bl-md border border-[#F3F4F6] border-l-4 border-l-[#FDB813] shadow-sm"}`}>
+                      {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-800 mb-1 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#FDB813]" aria-hidden="true" />Kai</div>}
                       {msg.role === "user" ? <div className="whitespace-pre-wrap">{msg.content}</div>
                         : msg.blocked ? <BlockedNotice kind={msg.blocked} text={msg.content} />
                         : msg.packages ? <KaiPackages result={msg.packages} onCite={openRecord} />

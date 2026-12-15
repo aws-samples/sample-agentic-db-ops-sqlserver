@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boto3  # noqa: E402
 
 import disruption  # noqa: E402
-from common import REGION  # noqa: E402
+from common import REGION, kai_sql  # noqa: E402
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
 _bedrock = boto3.client("bedrock-runtime", region_name=REGION)
@@ -128,6 +128,21 @@ def main():
           f"CLAIM CHECK: FAILED ({len(cites)} citations)")
     for p in problems:
         print(f"  - {p}")
+    audit_answer(alert, "\n".join(ans["plan"] + [ans["ask"]]), cites, evidence(result), problems)
+
+
+def audit_answer(question, answer, cites, ev, problems):
+    """Store the plan in TravelHub dbo.AgentAnswerAudit, so kai_audit.py can find it by any record it cites.
+    The Kai login has INSERT on that table only. A failure here is printed and never blocks the plan."""
+    cited = list(dict.fromkeys(cites))
+    try:
+        kai_sql("INSERT INTO dbo.AgentAnswerAudit (SessionID, Question, Answer, CitedRecords, EvidenceSnapshot, CheckPassed, CheckResult) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (str(__import__("uuid").uuid4()), question, answer, json.dumps(cited),
+                 json.dumps({c: ev.get(c) for c in cited}, default=str), 0 if problems else 1,
+                 ("passed" if not problems else "; ".join(problems))[:2000]), database="TravelHub")
+    except Exception as e:
+        print(f"answer audit skipped: {type(e).__name__}: {e}")
 
 
 if __name__ == "__main__":

@@ -102,7 +102,7 @@ def classify_action_risk(action_name: str, details: str = "") -> Dict[str, Any]:
 
 
 # The newest approved request per action, so the action can record when it ran
-# (the "Ran" column of the SRE dashboard's Approval audit).
+# (the "Ran" column of the SRE dashboard's Approval history).
 _APPROVED = {}
 
 

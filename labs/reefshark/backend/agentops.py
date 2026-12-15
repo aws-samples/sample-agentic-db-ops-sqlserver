@@ -55,6 +55,7 @@ def approval_requests(limit=25):
             "executed_at": _s(it, "executed_at"),
             "approval_id": _s(it, "approval_id"),
             "result": _s(it, "result"),
+            "decided_via": _s(it, "decided_via"),
         })
     reqs.sort(key=lambda x: x.get("created_at") or "", reverse=True)
     return reqs[:limit]
@@ -152,8 +153,43 @@ def audit(limit=50):
             "approval_id": r.get("approval_id") or "",
             "ran": _hhmmss(r.get("executed_at")),
             "result": r.get("result") or "",
+            "decided_via": r.get("decided_via") or ("email" if r.get("decided_at") and r.get("status") in ("approved", "rejected") else ""),
         })
     return out
+
+
+def decide(request_id, decision):
+    """Approve or reject a pending request from the SRE dashboard (Approval history).
+
+    Same rules as the email approval page: the request must exist, still be pending and not
+    have expired. The conditional update makes the decision one-time; the agent polling the
+    record sees the new status and runs (or drops) the change.
+    """
+    import time
+    if decision not in ("approve", "reject"):
+        raise ValueError("decision must be approve or reject")
+    if not (request_id or "").startswith("REQ-"):
+        raise ValueError("unknown request")
+    status = "approved" if decision == "approve" else "rejected"
+    now = datetime.now(timezone.utc)
+    try:
+        _ddb().update_item(
+            TableName=APPROVAL_TABLE, Key={"request_id": {"S": request_id}},
+            UpdateExpression="SET #s = :status, decided_at = :ts, approval_id = :aid, decided_via = :via",
+            ConditionExpression=("attribute_exists(request_id) AND #s = :pending "
+                                 "AND (attribute_not_exists(expires_at) OR expires_at > :now)"),
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={
+                ":status": {"S": status}, ":ts": {"S": now.isoformat()}, ":pending": {"S": "pending"},
+                ":aid": {"S": "SRE dashboard"}, ":via": {"S": "SRE dashboard"},
+                ":now": {"N": str(int(time.time()))},
+            })
+    except _ddb().exceptions.ConditionalCheckFailedException:
+        raise ValueError("This request is no longer pending, or it has expired.")
+    print("AUDIT " + __import__("json").dumps({"audit": "approval_decided", "request_id": request_id,
+                                                "decision": status, "decided_at": now.isoformat(),
+                                                "decided_via": "SRE dashboard"}), flush=True)
+    return {"request_id": request_id, "status": status, "decided_at": now.isoformat()}
 
 
 APPROVAL_ID_MINUTES = 60

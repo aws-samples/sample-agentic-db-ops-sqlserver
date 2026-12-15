@@ -214,6 +214,18 @@ def api_approvals_generate():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# Approve or reject a pending request from the dashboard: console-token only, one time, not after expiry.
+@app.post("/app/api/approvals/{request_id}/{decision}", dependencies=[Depends(require_console_token)])
+def api_approvals_decide(request_id: str, decision: str):
+    import agentops
+    try:
+        return agentops.decide(request_id, decision)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # Approval records and their SQL: console-token only, like the other record endpoints.
 @app.get("/app/api/approvals", dependencies=[Depends(require_console_token)])
 def api_approvals():

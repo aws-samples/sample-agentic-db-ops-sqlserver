@@ -6,7 +6,7 @@ sql-server-apply-remediation skill makes the agent post an APPROVAL REQUEST firs
 
 The tool replaces one existing stored procedure (CREATE OR ALTER PROCEDURE), recompiles
 it, records the change in the dbops-approval-requests table (shown in the SRE
-dashboard's Approval audit) and sends an SNS email for information only.
+dashboard's Approval history) and sends an SNS email for information only.
 """
 import json
 import os
@@ -125,4 +125,4 @@ def apply_procedure_fix(sql_statement: str, reason: str, risk_level: str = "MEDI
         f"Ran at: {ran}\nRisk level: {risk_level}\n\nReason:\n{reason}\n\nSQL:\n{sql_statement}",
         "INFO", agent_name="AWS Ops Agent")
     return {"status": "success", "request_id": request_id, "target": target, "ran_at": ran,
-            "message": f"{target} replaced and recompiled. Recorded in the SRE dashboard's Approval audit; notification email sent."}
+            "message": f"{target} replaced and recompiled. Recorded in the SRE dashboard's Approval history; notification email sent."}

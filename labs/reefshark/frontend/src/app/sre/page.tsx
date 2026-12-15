@@ -138,7 +138,7 @@ export default function DBOpsPage() {
           </div>
         </div>
 
-        {/* Middle: alerts, then the approval audit, both the full width */}
+        {/* Middle: alerts, then the approval history, both the full width */}
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-bold text-slate-600">🔔 Real-time alerts</span>
