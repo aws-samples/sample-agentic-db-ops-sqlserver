@@ -80,7 +80,7 @@ REQUEST_SYSTEM = """You are Kai, the Atlas travel assistant. Turn the agreed req
 Return JSON only, with exactly these fields:
 {"contract": {"where": str, "when": str, "who": str, "must": str, "want": str},
  "queries": {
-   "fuzzy":    "place names as the traveler typed them, typos kept, space separated",
+   "fuzzy":    "place names as the traveler typed them, typos kept, space separated; when the traveler names a group (such as a Greek island) and accepts any of it, add every matching name from destination names",
    "fulltext": "the exact words a listing would use for the most specific stay feature",
    "vector":   "one sentence of what the trip should feel like, for meaning search",
    "graph":    {"flight_from": city, "direct": true or false, "month": 1-12, "near": "the place type to be near, with its condition"}},
@@ -137,10 +137,13 @@ def options(raw, n):
     return out
 
 
-def draft(request, qa, warnings):
+def draft(request, qa, warnings, run=sql):
     """Step 2: the contract to show the traveler, and the request JSON to save if they agree.
-    qa is a list of {"question", "answer"}."""
-    req = ask_model(REQUEST_SYSTEM, json.dumps({"request": request, "clarifications": qa, "warnings": warnings}))
+    qa is a list of {"question", "answer"}. The destination names let Kai turn "any Greek island"
+    into the islands in the data, so fuzzy search can find them."""
+    names = [r["name"] for r in run("SELECT name FROM dbo.Destinations ORDER BY name")]
+    req = ask_model(REQUEST_SYSTEM, json.dumps({"request": request, "clarifications": qa, "warnings": warnings,
+                                                "destination names": names}))
     c = req.pop("contract", {})
     c = c if isinstance(c, dict) else {}
     return {"contract": {k: c.get(k, "") for k in CONTRACT_KEYS}, "request_json": req}

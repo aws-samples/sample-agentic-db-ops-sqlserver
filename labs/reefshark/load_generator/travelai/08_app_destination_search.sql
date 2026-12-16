@@ -9,6 +9,8 @@ GO
 -- displays these columns; it does not recompute anything.
 --
 -- Usage: EXEC dbo.usp_App_SearchDestinations @Search = N'places where i can surf', @TopK = 8;
+--        Add @Columns = N'lab' for a compact view in the terminal: name, each search's rank and
+--        evidence, and the RRF score.
 USE TravelAI;
 GO
 
@@ -17,6 +19,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_App_SearchDestinations
     @TopK   INT           = 8,
     @PerSearch INT        = 10,     -- candidates each search contributes to fusion
     @RrfK   INT           = 60,
+    @Columns NVARCHAR(10) = N'all',  -- 'lab': only the search columns, narrow, for the terminal
     @MaxDistance DECIMAL(6,4) = 0.85  -- vector search keeps only close meanings
 AS
 BEGIN
@@ -95,6 +98,22 @@ BEGIN
     ORDER BY VECTOR_DISTANCE('cosine', description_vector, @q), destination_id;
 
     -- 4. Reciprocal Rank Fusion: each search adds 1 / (k + rank) for the destinations it found
+    IF @Columns = N'lab'
+    BEGIN
+        SELECT TOP (@TopK) CAST(d.name AS NVARCHAR(14)) AS name,
+               CAST(f.rnk AS SMALLINT) AS fuzzy_rank, CAST(f.match_text AS NVARCHAR(32)) AS fuzzy_match,
+               CAST(t.rnk AS SMALLINT) AS fulltext_rank, CAST(t.words AS NVARCHAR(28)) AS fulltext_words,
+               CAST(v.rnk AS SMALLINT) AS vector_rank, v.distance AS cosine_distance,
+               CAST(ISNULL(1.0 / (@RrfK + f.rnk), 0) + ISNULL(1.0 / (@RrfK + t.rnk), 0)
+                    + ISNULL(1.0 / (@RrfK + v.rnk), 0) AS DECIMAL(7,6)) AS rrf_score
+        FROM dbo.Destinations d
+        LEFT JOIN @fuzzy f ON f.destination_id = d.destination_id
+        LEFT JOIN @ft t    ON t.destination_id = d.destination_id
+        LEFT JOIN @vec v   ON v.destination_id = d.destination_id
+        WHERE f.destination_id IS NOT NULL OR t.destination_id IS NOT NULL OR v.destination_id IS NOT NULL
+        ORDER BY rrf_score DESC, d.popularity_score DESC, d.name;
+        RETURN;
+    END;
     SELECT TOP (@TopK) d.destination_id, d.name, d.country_code, d.region, d.climate, d.best_season,
            CAST(d.description AS NVARCHAR(4000)) AS description, d.popularity_score,
            f.rnk AS fuzzy_rank, f.match_text AS fuzzy_match,

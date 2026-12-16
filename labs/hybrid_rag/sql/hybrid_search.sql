@@ -13,7 +13,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @r NVARCHAR(MAX) = (SELECT CAST(request AS NVARCHAR(MAX)) FROM dbo.SearchRequests WHERE request_id = @RequestId);
-    IF @r IS NULL THROW 50002, N'No such request in dbo.SearchRequests.', 1;
+    IF @r IS NULL THROW 50002, N'No such request in dbo.SearchRequests. Save one first: python3 prepare_request.py (lab_state.sh break clears saved requests).', 1;
 
     DECLARE @fuzzy NVARCHAR(400)  = JSON_VALUE(@r, '$.queries.fuzzy'),
             @ft    NVARCHAR(400)  = JSON_VALUE(@r, '$.queries.fulltext'),

@@ -75,7 +75,8 @@ def contract(traveler_id, intent_id, answers, extra=None):
 
     def work():
         import prepare_request
-        d = prepare_request.draft(request, qa, pre["warnings"])
+        from common import kai_sql
+        d = prepare_request.draft(request, qa, pre["warnings"], run=kai_sql)
         fields = {k: str(v) for k, v in d["contract"].items()}
         draft_id = uuid.uuid4().hex
         job_store.put(draft_id, traveler_id, "draft", {"request": request, "qa": qa, "contract": fields,
