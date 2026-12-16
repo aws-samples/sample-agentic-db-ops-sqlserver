@@ -6,6 +6,8 @@
 Kai only reads, so its permissions are schema-level:
   TravelAI   SELECT and EXECUTE on the dbo schema (the catalog and the search procedures),
              plus the embedding endpoint, model and credential the vector search calls
+  TravelAI   INSERT on dbo.SearchRequests, to save the trip request a traveler agrees in the Atlas chat
+             (granted here if the table exists, and by sql/seed_bob_trip.sql when it creates it)
   TravelHub  SELECT on the dbo schema, DENY on dbo.Users (personal data)
   TravelHub  INSERT and SELECT on dbo.AgentAnswerAudit, which setup creates for it
   TravelHub  EXECUTE on dbo.usp_App_SearchFlights, the one procedure find_flights runs
@@ -102,6 +104,11 @@ cur.execute(f"GRANT EXECUTE ON EXTERNAL MODEL::bedrock_embed TO [{LOGIN}]")
 cur.execute("SELECT name FROM sys.database_scoped_credentials")
 for (credential,) in cur.fetchall():
     cur.execute("GRANT REFERENCES ON DATABASE SCOPED CREDENTIAL::[" + credential.replace("]", "]]") + f"] TO [{LOGIN}]")
+# The Atlas chat saves the request the traveler agrees (kai_intent.py): one table, INSERT only
+cur.execute(f"IF OBJECT_ID('dbo.SearchRequests') IS NOT NULL GRANT INSERT ON OBJECT::dbo.SearchRequests TO [{LOGIN}]")
+# Saved Trips in the Atlas chat: whose request it is (NULL for the lab's own, from prepare_request.py)
+cur.execute("IF OBJECT_ID('dbo.SearchRequests') IS NOT NULL AND COL_LENGTH('dbo.SearchRequests', 'traveler_id') IS NULL "
+            "ALTER TABLE dbo.SearchRequests ADD traveler_id NVARCHAR(128) NULL")
 
 # TravelHub: read flights, cars, hotels and bookings, never the users' personal data
 cur = user_in("TravelHub")

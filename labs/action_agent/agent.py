@@ -27,10 +27,12 @@ from typing import Any, Dict
 import boto3
 from strands import Agent, tool
 
+from action_hooks import AuditHook, AuditTable, OneActionHook, RequestContext
 # The Lab 1 Action Agent: its model (with the guardrail when BEDROCK_GUARDRAIL_ID is set),
 # database connection and read-only tools.
 from actions_agent_interactive import (
     AWS_REGION,
+    GUARDRAIL_ID,
     check_index_fragmentation,
     check_stale_statistics,
     classify_action_risk,
@@ -41,6 +43,8 @@ from actions_agent_interactive import (
 )
 
 APPROVAL_TIMEOUT_SECONDS = int(os.getenv("APPROVAL_TIMEOUT_SECONDS", "1800"))
+# Who asked: requested_by, requested_identity (the runtime's AWS identity) and request_prompt on every row
+REQUEST_CONTEXT = RequestContext("AWS Ops Agent via dbops_action_agent")
 
 # ----------------------------------------------------------------------------------------------
 # Which SQL may run
@@ -152,7 +156,7 @@ def request_sql_approval(sql_statement: str, reason: str) -> Dict[str, Any]:
     table.put_item(Item={
         "request_id": request_id, "status": "pending", "action": f"execute_sql ({check['kind']})",
         "risk_level": risk, "description": reason, "sql_statement": sql_statement, "token": token,
-        "requested_by": "AWS Ops Agent via dbops_action_agent",
+        **REQUEST_CONTEXT.fields(),
         "created_at": datetime.now(timezone.utc).isoformat(), "expires_at": int(time.time()) + APPROVAL_TIMEOUT_SECONDS,
     })
     # The email is a notification with approve and reject links. If it never arrives, the
@@ -321,11 +325,21 @@ Answer briefly."""
 TOOLS = [classify_action_risk, check_stale_statistics, check_index_fragmentation, get_alarm_status,
          get_alarm_history, request_sql_approval, approve_request]
 
+# Enforced in code: one database change per request, and an AUDIT line per change. Approval is
+# already enforced by execute_sql itself (it runs only the stored SQL of an approved request).
+WRITE_TOOLS = {"execute_sql"}
+# execute_sql records executed_at and result on its own request row; the hook adds a row for a
+# call the one-change limit blocked, and for a request the Bedrock guardrail blocked.
+HOOKS = [REQUEST_CONTEXT, OneActionHook(WRITE_TOOLS),
+         AuditHook(WRITE_TOOLS, sink=lambda record: _audit("tool_call", **record), print_line=False,
+                   table=AuditTable(), context=REQUEST_CONTEXT, risk_of=lambda name: "MEDIUM",
+                   record_results=False, guardrail_id=GUARDRAIL_ID)]
+
 agent = Agent(
     name="dbops_action_agent",
     description=("Applies approved fixes to the TravelHub database on Amazon RDS for SQL Server: a corrected "
                  "stored procedure, a new index or a statistics update, each only after a person approves it, by email or in the chat with an approval ID."),
-    model=model, system_prompt=SYSTEM_PROMPT, tools=TOOLS, callback_handler=None,
+    model=model, system_prompt=SYSTEM_PROMPT, tools=TOOLS, callback_handler=None, hooks=HOOKS,
 )
 
 

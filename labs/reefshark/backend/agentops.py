@@ -52,6 +52,9 @@ def approval_requests(limit=25):
             "created_at": _s(it, "created_at"),
             "decided_at": _s(it, "decided_at"),
             "requested_by": _s(it, "requested_by"),
+            "requested_identity": _s(it, "requested_identity"),
+            "request_prompt": _s(it, "request_prompt"),
+            "decided_by": _s(it, "decided_by"),
             "executed_at": _s(it, "executed_at"),
             "approval_id": _s(it, "approval_id"),
             "result": _s(it, "result"),
@@ -63,43 +66,72 @@ def approval_requests(limit=25):
     return reqs[:limit]
 
 
-STATUS_MAP = {
-    "pending": ("action", "Actions"), "approved": ("approval", "Supervisor"),
-    "executed": ("success", "Actions"), "completed": ("success", "Actions"),
-    "rejected": ("error", "Supervisor"), "denied": ("error", "Supervisor"),
-}
+def approved_by(r):
+    """Who or what decided a request, for Approval history: a person and the channel, the LOW
+    risk policy, or the control that blocked it."""
+    st = (r.get("status") or "").lower()
+    if st == "auto_approved":
+        return "auto (LOW)"
+    if st == "blocked":
+        return r.get("decided_via") or "blocked"
+    if st in ("pending", "") or not r.get("decided_at"):
+        return ""
+    via = r.get("decided_via") or ("email" if st in ("approved", "rejected", "cancelled") else "")
+    by = r.get("decided_by")
+    return f"{by} via {via}" if by and via else (by or via)
+
+
+
+
+ALARM_PREFIX = os.environ.get("ALARM_PREFIX", "dbops-")
+_OPS = {"GreaterThanThreshold": ">", "GreaterThanOrEqualToThreshold": ">=",
+        "LessThanThreshold": "<", "LessThanOrEqualToThreshold": "<="}
+
+
+def _when(ts):
+    """HH:MM:SS for today (UTC), MM-DD HH:MM for older events."""
+    ts = ts.astimezone(timezone.utc)
+    if ts.date() == datetime.now(timezone.utc).date():
+        return ts.strftime("%H:%M:%S")
+    return ts.strftime("%m-%d %H:%M")
 
 
 def alerts():
-    out = []
-    try:
-        series = db.live_cpu_series()
-        cur = series[-1] if series else None
-        if cur is None:
-            series, cur = db.rds_cpu(10)
-        if cur is not None:
-            peak = max(series) if series else cur
-            typ = "warning" if cur >= 80 else ("success" if cur < 50 else "info")
-            out.append({"time": datetime.now(timezone.utc).strftime("%H:%M:%S"),
-                        "type": typ, "agent": "Health",
-                        "msg": "CPU " + str(cur) + "% (10-min peak " + str(peak) + "%)"})
-    except Exception:
-        pass
-    try:
-        for r in approval_requests(25):
-            st = (r.get("status") or "").lower()
-            typ, agent = STATUS_MAP.get(st, ("info", "Actions"))
-            desc = r.get("description") or r.get("action") or "remediation"
-            if len(desc) > 130:
-                desc = desc[:130] + "..."
-            out.append({"time": _hhmmss(r.get("decided_at") or r.get("created_at")),
-                        "type": typ, "agent": agent, "msg": "[" + st + "] " + desc})
-    except Exception as e:
-        # The approval table is created in the Autonomous Remediation lab; until
-        # then there are simply no approval events to show.
-        if "ResourceNotFoundException" not in str(e):
-            out.append({"time": "", "type": "error", "agent": "System",
-                        "msg": "approval table unavailable: " + str(e)[:80]})
+    """Real-time alerts: the CloudWatch alarms for the workshop (dbops-*). Each state change in
+    the last 24 hours, newest first; an alarm with no recent change shows its current state."""
+    cw = db._cw()
+    alarms = {a["AlarmName"]: a for a in
+              cw.describe_alarms(AlarmNamePrefix=ALARM_PREFIX, AlarmTypes=["MetricAlarm"]).get("MetricAlarms", [])}
+
+    def rule(a):
+        return f'{a.get("MetricName", "metric")} {_OPS.get(a.get("ComparisonOperator"), "vs")} {a.get("Threshold", 0):g}'
+
+    out, seen = [], set()
+    hist = cw.describe_alarm_history(HistoryItemType="StateUpdate", AlarmTypes=["MetricAlarm"],
+                                     StartDate=datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 86400, timezone.utc),
+                                     ScanBy="TimestampDescending", MaxRecords=100).get("AlarmHistoryItems", [])
+    for h in hist:
+        name = h.get("AlarmName", "")
+        if name not in alarms:
+            continue
+        seen.add(name)
+        to = h.get("HistorySummary", "").rsplit(" to ", 1)[-1].strip()
+        firing = to == "ALARM"
+        out.append({"time": _when(h["Timestamp"]), "type": "error" if firing else "success",
+                    "agent": name,
+                    "status": "Alarm fired" if firing else ("Alarm cleared" if to == "OK" else (to or "update")),
+                    "msg": rule(alarms[name]) if firing else "back to normal"})
+        if len(out) >= 20:
+            break
+    for name, a in alarms.items():
+        if name in seen:
+            continue
+        st = a.get("StateValue", "")
+        out.append({"time": _when(a["StateUpdatedTimestamp"]),
+                    "type": "error" if st == "ALARM" else ("success" if st == "OK" else "info"),
+                    "agent": name,
+                    "status": "In alarm" if st == "ALARM" else ("No alarm" if st == "OK" else st),
+                    "msg": rule(a) if st == "ALARM" else "watching " + rule(a)})
     return out
 
 
@@ -146,6 +178,8 @@ def audit(limit=50):
             "request_id": r.get("request_id"),
             "requested": _hhmmss(r.get("created_at")),
             "requested_by": r.get("requested_by") or "",
+            "requested_identity": r.get("requested_identity") or "",
+            "request_prompt": r.get("request_prompt") or "",
             "action": r.get("action") or "",
             "risk": r.get("risk") or "",
             "sql": r.get("sql") or "",
@@ -156,12 +190,17 @@ def audit(limit=50):
             "ran": _hhmmss(r.get("executed_at")),
             "result": r.get("result") or "",
             "decided_via": r.get("decided_via") or ("email" if r.get("decided_at") and r.get("status") in ("approved", "rejected") else ""),
+            "decided_by": r.get("decided_by") or "",
+            "approved_by": approved_by(r),
         })
     return out
 
 
-def decide(request_id, decision):
+def decide(request_id, decision, operator):
     """Approve or reject a pending request from the SRE dashboard (Approval history).
+
+    operator is the signed-in SRE (sre_auth.require_sre): its Cognito username is stored as
+    decided_by and its sub as decided_by_sub.
 
     Same rules as the email approval page: the request must exist, still be pending and not
     have expired. The conditional update makes the decision one-time; the agent polling the
@@ -172,26 +211,32 @@ def decide(request_id, decision):
         raise ValueError("decision must be approve or reject")
     if not (request_id or "").startswith("REQ-"):
         raise ValueError("unknown request")
+    if not (operator or {}).get("username") or not operator.get("sub"):
+        raise ValueError("Sign in to approve")
     status = "approved" if decision == "approve" else "rejected"
     now = datetime.now(timezone.utc)
     try:
         _ddb().update_item(
             TableName=APPROVAL_TABLE, Key={"request_id": {"S": request_id}},
-            UpdateExpression="SET #s = :status, decided_at = :ts, approval_id = :aid, decided_via = :via",
+            UpdateExpression=("SET #s = :status, decided_at = :ts, approval_id = :aid, decided_via = :via, "
+                              "decided_by = :by, decided_by_sub = :sub"),
             ConditionExpression=("attribute_exists(request_id) AND #s = :pending "
                                  "AND (attribute_not_exists(expires_at) OR expires_at > :now)"),
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={
                 ":status": {"S": status}, ":ts": {"S": now.isoformat()}, ":pending": {"S": "pending"},
                 ":aid": {"S": "SRE dashboard"}, ":via": {"S": "SRE dashboard"},
+                ":by": {"S": operator["username"]}, ":sub": {"S": operator["sub"]},
                 ":now": {"N": str(int(time.time()))},
             })
     except _ddb().exceptions.ConditionalCheckFailedException:
         raise ValueError("This request is no longer pending, or it has expired.")
     print("AUDIT " + __import__("json").dumps({"audit": "approval_decided", "request_id": request_id,
                                                 "decision": status, "decided_at": now.isoformat(),
-                                                "decided_via": "SRE dashboard"}), flush=True)
-    return {"request_id": request_id, "status": status, "decided_at": now.isoformat()}
+                                                "decided_via": "SRE dashboard",
+                                                "decided_by": operator["username"]}), flush=True)
+    return {"request_id": request_id, "status": status, "decided_at": now.isoformat(),
+            "decided_by": operator["username"], "approved_by": f"{operator['username']} via SRE dashboard"}
 
 
 APPROVAL_ID_MINUTES = 60

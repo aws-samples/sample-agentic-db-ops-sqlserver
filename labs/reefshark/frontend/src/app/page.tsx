@@ -31,6 +31,8 @@ interface Message {
   plan?: TripPlanData;
   blocked?: string | null;
   packages?: PackagesResult;
+  chips?: string[];  // quick replies under a Kai question (Pattern 4 intent flow)
+  contract?: KaiContract;
 }
 
 // Pattern 4: Kai's ranked packages for the saved trip request (kai_packages.py, ask_kai.build()).
@@ -38,7 +40,33 @@ interface PackageRow { need: string; status: "yes" | "no" | "?"; shows: string; 
 interface KaiPackage { rank: number; destination: string; stay: string; stay_record: string; flight: string; flight_record: string | null;
   price_usd: number; summary: string; rows: PackageRow[]; fits: number; unknown: number; needs: number; }
 interface PackagesResult { request_id: number; request: string; packages: KaiPackage[]; ruled_out: { destination: string; why: string }[];
-  check: { passed: boolean; citations: number; problems: string[] }; }
+  check: { passed: boolean; citations: number; problems: string[] }; heading?: string; }
+
+// Pattern 4 intent mapping (kai_intent.py, the steps of prepare_request.py): Kai asks before it searches,
+// then shows the contract. "Search now" saves the request and starts the packages for it. "Edit" re-asks
+// one question, or adds to the request, and redrafts the contract.
+interface KaiContract { draft_id: string; fields: Record<string, string>; }
+interface IntentState { stage: "request" | "answering" | "contract" | "pick" | "adding"; intentId?: string; questions: string[];
+  warnings: string[]; answers: string[]; draftId?: string;
+  options?: string[][]; topics?: string[];   // quick answers and a short topic for each question
+  editIndex?: number;                        // "Edit": the one question being asked again
+  extra?: string[];                          // "Edit" > "Add something to my trip"
+  edited?: boolean; }                        // the warnings were shown already
+const TYPE_OWN = "Type my own";
+const ADD_MORE = "Add something to my trip";
+const pickLabel = (it: IntentState, i: number) => {
+  const topic = it.topics?.[i] || (it.questions[i].length > 32 ? `${it.questions[i].slice(0, 30).trim()}\u2026` : it.questions[i]);
+  return `${topic}: ${it.answers[i] || "no answer"}`;
+};
+const CONTRACT_ROWS: [string, string][] = [["where", "Where"], ["when", "When"], ["who", "Who"], ["must", "Must have"], ["want", "Nice to have"]];
+const BOB_TRIP = "Family beach trip in Europe in July, flying direct from London. Thinking Barcelna, Lisbon or a Greek island. "
+  + "We'd love an oceanfront balcony, shallow water safe for our toddler, and a place within a 10-minute walk "
+  + "of the beach. Under $250 a night with 2+ bedrooms. Our dog comes too, so ideally near a dog-friendly beach cafe.";
+const USE_SAVED = "Open Search history";
+// A Pattern 4 job the page is polling (kept in sessionStorage, so a reload picks it up again)
+interface P4Job { kind: "packages" | "clarify" | "contract"; job_id: string; it?: IntentState; }
+const P4_LABEL: Record<P4Job["kind"], string> = { packages: "Kai is building your packages", clarify: "Kai is reading your request",
+  contract: "Kai is writing down your trip" };
 
 interface KaiReply { message: string; steps?: KaiStep[]; check?: string | null; suggestions?: string[]; claims?: Claim[]; plan?: TripPlanData; blocked?: string | null; }
 
@@ -480,7 +508,7 @@ function KaiClaims({ claims, onCite, onAsk }: { claims: Claim[]; onCite?: (id: s
 // The check Kai ran on its own answer. A failure names the claim and why, in plain words.
 function CheckBadge({ kind, check, passed }: { kind: string; check: string; passed: string }) {
   if (check === "passed") {
-    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FDB813] border border-[#FDB813] px-2.5 py-0.5 text-xs font-medium text-slate-900">\u2713 {kind} passed <span className="font-normal text-slate-800">&middot; {passed}</span></div>;
+    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FDB813] border border-[#FDB813] px-2.5 py-0.5 text-xs font-medium text-slate-900">{"\u2713"} {kind} passed <span className="font-normal text-slate-800">&middot; {passed}</span></div>;
   }
   const m = check.match(/grounding ([\d.]+) is below ([\d.]+):\s*"?(.*?)"?$/i);
   return (
@@ -500,7 +528,7 @@ function KaiPackages({ result, onCite }: { result: PackagesResult; onCite?: (id:
     <button type="button" onClick={() => onCite?.(id)} className="text-[11px] text-indigo-600 hover:text-indigo-800 underline decoration-dotted whitespace-nowrap">{id}</button>) : null;
   return (
     <div className="space-y-2.5">
-      <p>{result.packages.length} packages for July, ranked for your family and your dog.</p>
+      <p>{result.heading || `${result.packages.length} package${result.packages.length === 1 ? "" : "s"}, ranked for your trip.`}</p>
       {result.packages.map(k => (
         <div key={k.rank} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
           <div className="flex items-start justify-between gap-2">
@@ -528,6 +556,92 @@ function KaiPackages({ result, onCite }: { result: PackagesResult; onCite?: (id:
       ))}
       {result.ruled_out.length > 0 && (
         <p className="text-xs text-slate-500">Ruled out: {result.ruled_out.map(r => `${r.destination} (${r.why})`).join("; ")}</p>)}
+    </div>
+  );
+}
+
+// ---- Search history: the traveler's saved trip requests, and the lab's (kai_packages.saved_trips).
+// Opening it only lists them; Kai's packages run when the traveler selects "Show packages" on one. ----
+interface SavedTrip { request_id: number; created_at: string; contract: Record<string, string>; request: string; }
+function SavedTrips({ signedIn, busy, onShow }: { signedIn: boolean; busy: boolean; onShow: (requestId: number, label: string) => void }) {
+  const [data, setData] = useState<{ mine: SavedTrip[]; lab: SavedTrip[]; error?: string } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    fetch(`${API_BASE}/api/kai-saved-trips`, { headers: consoleHeaders(), credentials: "same-origin" })
+      .then(r => (r.status === 401 ? Promise.reject(new Error("Sign in to Kai's chat to see your search history.")) : r.json()))
+      .then(setData).catch(e => setFailed(e instanceof Error && e.message.startsWith("Sign in") ? e.message : "Backend not connected."));
+  }, [signedIn]);
+  const label = (t: SavedTrip) => [t.contract.where, t.contract.when, t.contract.who].filter(Boolean).join(" \u00b7 ")
+    || (t.request.length > 60 ? `${t.request.slice(0, 58).trim()}\u2026` : t.request) || `request ${t.request_id}`;
+  const group = (title: string, note: string, trips: SavedTrip[], empty: string) => (
+    <div className="mt-4 first:mt-0">
+      <div className="text-sm font-semibold text-slate-800">{title} <span className="font-normal text-slate-500">&middot; {note}</span></div>
+      {trips.length === 0 ? <p className="mt-1.5 text-sm text-slate-400">{empty}</p> : (
+        <ul className="mt-1.5 divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {trips.map(t => (
+            <li key={t.request_id} className="flex items-start gap-3 px-3 py-2.5">
+              <details className="flex-1 min-w-0">
+                <summary className="cursor-pointer select-none text-sm text-slate-900">
+                  <span className="font-medium">{label(t)}</span>
+                  <span className="ml-2 text-xs text-slate-500">{t.created_at} &middot; request {t.request_id}</span>
+                </summary>
+                <table className="mt-2 w-full text-sm"><tbody>
+                  {CONTRACT_ROWS.map(([k, name]) => (
+                    <tr key={k} className="border-b border-slate-50 last:border-0 align-top">
+                      <td className="py-1 pr-3 whitespace-nowrap text-xs font-medium text-slate-500">{name}</td>
+                      <td className="py-1 text-slate-800">{t.contract[k] || <span className="text-slate-400">not set</span>}</td>
+                    </tr>))}
+                  <tr className="align-top"><td className="py-1 pr-3 whitespace-nowrap text-xs font-medium text-slate-500">Request</td>
+                    <td className="py-1 text-slate-600">{t.request}</td></tr>
+                </tbody></table>
+              </details>
+              <button type="button" onClick={() => onShow(t.request_id, label(t))} disabled={busy}
+                className="shrink-0 inline-flex items-center gap-1.5 bg-[#FDB813] text-slate-900 font-semibold rounded-full px-3 py-1 text-sm shadow-sm hover:bg-[#f5ad00] disabled:opacity-40">
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />Show packages</button>
+            </li>))}
+        </ul>)}
+    </div>
+  );
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4">
+      <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><ClipboardList className="w-5 h-5 text-[#FDB813]" aria-hidden="true" />Search history</h3>
+      <p className="text-sm text-slate-500 mt-0.5">Trip requests you agreed with Kai. Select Show packages to see Kai&apos;s packages for one in the chat.</p>
+      <div className="mt-3">
+        {!signedIn ? <p className="text-sm text-slate-500">Sign in to Kai&apos;s chat to see your search history.</p>
+          : failed ? <p className="text-sm text-red-600">{failed}</p>
+          : !data ? <p className="text-sm text-slate-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading your search history&hellip;</p>
+          : <>
+              {data.error && <p className="text-sm text-red-600 mb-2">{data.error}</p>}
+              {group("Your searches", "newest first", data.mine, "None yet. Select Find Trip Packages in Kai's chat, then Search now.")}
+              {group("Lab requests", "saved by prepare_request.py", data.lab, "None yet.")}
+            </>}
+      </div>
+    </div>
+  );
+}
+
+// The agreed request, before any search runs. The buttons work on the newest contract only.
+function ContractCard({ contract, active, onSearch, onChange }: { contract: KaiContract; active: boolean; onSearch: () => void; onChange: () => void }) {
+  return (
+    <div className="space-y-2.5">
+      <p>Here is what I will search for. Is this right?</p>
+      <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
+        <div className="flex items-center gap-1.5 font-semibold text-slate-900"><ClipboardList className="w-4 h-4 text-indigo-500" aria-hidden="true" />Your trip</div>
+        <table className="mt-1.5 w-full text-sm"><tbody>
+          {CONTRACT_ROWS.map(([k, label]) => (
+            <tr key={k} className="border-b border-slate-50 last:border-0 align-top">
+              <td className="py-1 pr-3 whitespace-nowrap text-xs font-medium text-slate-500">{label}</td>
+              <td className="py-1 text-slate-800">{contract.fields[k] || <span className="text-slate-400">not set</span>}</td>
+            </tr>))}
+        </tbody></table>
+      </div>
+      {active && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onSearch} className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-xl text-sm font-semibold hover:shadow-lg transition-all">Search now</button>
+          <button type="button" onClick={onChange} className="px-4 py-2 border border-indigo-200 text-indigo-700 rounded-xl text-sm font-medium hover:bg-indigo-50">Edit</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -768,7 +882,7 @@ function ToolChips({ steps }: { steps: KaiStep[] }) {
 }
 
 // While Kai works: what it is doing now, a running clock, and the calls so far.
-function LiveProgress({ steps, start, showTools }: { steps: KaiStep[]; start: number; showTools: boolean }) {
+function LiveProgress({ steps, start, showTools, label }: { steps: KaiStep[]; start: number; showTools: boolean; label?: string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const elapsed = start ? Math.max(0, Math.floor((now - start) / 1000)) : 0;
@@ -777,7 +891,7 @@ function LiveProgress({ steps, start, showTools }: { steps: KaiStep[]; start: nu
     <div className="max-w-[85%] rounded-2xl border border-indigo-100 bg-white px-3 py-2.5 shadow-sm" aria-label="Progress">
       <div className="flex items-center gap-2 text-sm text-slate-600" role="status" aria-live="polite">
         <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" aria-hidden="true" />
-        <span className="font-medium">{stepWorking(steps[steps.length - 1])}</span>
+        <span className="font-medium">{label && !steps.length ? label : stepWorking(steps[steps.length - 1])}</span>
         <span className="ml-auto text-xs text-slate-400 tabular-nums">{calls} call{calls === 1 ? "" : "s"} &middot; {elapsed} s</span>
       </div>
       {showTools && steps.length > 0 && <div className="mt-2 pt-2 border-t border-slate-100"><ToolRows steps={steps} /></div>}
@@ -787,7 +901,8 @@ function LiveProgress({ steps, start, showTools }: { steps: KaiStep[]; start: nu
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
-type Tab = "Destinations" | "Flights" | "Hotels" | "Activities" | "Cars" | "Plan Trip";
+type Tab = "Destinations" | "Flights" | "Hotels" | "Activities" | "Cars" | "Plan Trip" | "Search history";
+type SearchTab = Exclude<Tab, "Plan Trip" | "Search history">;
 type Component = "Flights" | "Hotels" | "Activities" | "Cars";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -801,6 +916,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>("Destinations");
   const [wizardStarted, setWizardStarted] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Search inputs (shared across the standalone tabs and the Plan Trip tab)
   const [destQ, setDestQ] = useState("tropical beach");
@@ -837,7 +953,7 @@ export default function Home() {
   useEffect(() => { scrollToBottom(); }, [messages]);
 
   // What each tab needs before it searches; an empty search returns nothing
-  function missingField(kind: Exclude<Tab, "Plan Trip">, q?: string): string | null {
+  function missingField(kind: SearchTab, q?: string): string | null {
     if (kind === "Destinations") return (q ?? destQ).trim() ? null : "Enter what you are looking for, for example: places where i can surf.";
     if (kind === "Flights") {
       if (!flightFrom.trim() || !flightTo.trim()) return "Enter where you fly from and where you fly to.";
@@ -856,7 +972,7 @@ export default function Home() {
     return carLoc.trim() ? null : "Enter a pick-up city.";
   }
 
-  async function runSearch(kind: Exclude<Tab, "Plan Trip">, q?: string) {
+  async function runSearch(kind: SearchTab, q?: string) {
     const missing = missingField(kind, q);
     setSearchErr(null);
     if (missing) {
@@ -909,6 +1025,10 @@ export default function Home() {
   const [chatRestored, setChatRestored] = useState(false);
   const [liveSteps, setLiveSteps] = useState<KaiStep[]>([]);
   const [liveStart, setLiveStart] = useState(0);
+  const [liveLabel, setLiveLabel] = useState<string | null>(null);
+  // The intent flow in progress (null when the chat is a normal Kai conversation)
+  const [intent, setIntent] = useState<IntentState | null>(null);
+  const [savedTripsKey, setSavedTripsKey] = useState(0);
   useEffect(() => { if (liveSteps.length) messagesEndRef.current?.scrollIntoView({ block: "end" }); }, [liveSteps.length]);
   const [showTools, setShowTools] = useState(true);
   const conversation = useRef<{ id: string; fresh: boolean }>({ id: "", fresh: true });
@@ -923,6 +1043,13 @@ export default function Home() {
       conversation.current = { id: saved?.conversationId || newConversationId(), fresh: saved?.fresh ?? true };
       if (saved?.showTools === false) setShowTools(false);
       if (saved?.messages?.length) { setMessages(saved.messages); setWizardStarted(true); }
+      if (saved?.intent) setIntent(saved.intent);
+      if (saved?.p4Job?.job_id) {
+        const job = saved.p4Job as P4Job;
+        const id = conversation.current.id;
+        const show = job.kind === "packages" ? showPackages : job.kind === "clarify" ? showQuestions : showContract;
+        busy(P4_LABEL[job.kind] ?? "Working", () => show(id, job, true));
+      }
       if (saved?.pendingJob) {
         const id = conversation.current.id;
         setIsLoading(true);
@@ -936,9 +1063,9 @@ export default function Home() {
   }, []);
   useEffect(() => {
     if (!chatRestored) return;
-    saveChat({ messages, conversationId: conversation.current.id, fresh: conversation.current.fresh, showTools });
+    saveChat({ messages, conversationId: conversation.current.id, fresh: conversation.current.fresh, showTools, intent });
     /* eslint-disable-next-line */
-  }, [messages, chatRestored, showTools]);
+  }, [messages, chatRestored, showTools, intent]);
 
   // Clicking a citation opens the record it points to: "no record, no claim", checked by you.
   const [record, setRecord] = useState<{ id: string; fields?: Record<string, unknown>; database?: string; note?: string; error?: string } | null>(null);
@@ -980,10 +1107,11 @@ export default function Home() {
     setIsLoading(false);
     setInput("");
     setWizardStarted(false);
+    setIntent(null);
   }
 
   // A saved search fills the form, then searches once React has applied the new values
-  const [pendingSearch, setPendingSearch] = useState<Exclude<Tab, "Plan Trip"> | null>(null);
+  const [pendingSearch, setPendingSearch] = useState<SearchTab | null>(null);
   useEffect(() => {
     if (pendingSearch) { runSearch(pendingSearch); setPendingSearch(null); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1008,7 +1136,7 @@ export default function Home() {
     setResults([]);
     setMeta({ count: 0 });
     setSearchErr(null);
-    setHint(tab === "Plan Trip" ? null : "Fill in the search, then select Search.");
+    setHint(tab === "Plan Trip" || tab === "Search history" ? null : "Fill in the search, then select Search.");
   }
 
   function switchComponent(c: Component) {
@@ -1099,38 +1227,203 @@ export default function Home() {
     } finally { if (conversation.current.id === id) setIsLoading(false); }
   }
 
-  // Pattern 4: Kai's packages for the newest saved trip request, as a background job (about half a minute).
-  async function askPackages() {
+  // ---- Pattern 4: Kai's packages, and the intent flow before them (kai_packages.py, kai_intent.py) ----
+  // Each step is a background job. Its ID is kept in sessionStorage while the page polls, so a reload
+  // picks the job up again.
+  const kaiSays = (id: string, m: Omit<Message, "role">) => {
+    if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", ...m }]);
+  };
+
+  async function busy(label: string, work: () => Promise<void>) {
+    const id = conversation.current.id;
+    setIsLoading(true);
+    setLiveSteps([]); setLiveStart(Date.now()); setLiveLabel(label);
+    try { await work(); }
+    catch { kaiSays(id, { content: "\u26a0\ufe0f Backend not connected." }); }
+    finally { if (conversation.current.id === id) { setIsLoading(false); setLiveLabel(null); } }
+  }
+
+  // POST one step; a 401 means the traveler's sign-in has ended
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async function post(path: string, body?: Record<string, unknown>): Promise<any | null> {
+    const res = await fetch(`${API_BASE}/api/${path}`, { method: "POST", headers: consoleHeaders(), credentials: "same-origin",
+      ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (res.status === 401) { setTraveler(null); return null; }
+    return res.json();
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async function pollP4(job: P4Job, resumed: boolean): Promise<{ result?: any; error?: string; signedOut?: boolean }> {
+    saveChat({ p4Job: job });
+    const path = job.kind === "packages" ? "kai-packages" : "kai-intent";
+    const [tries, wait] = job.kind === "packages" ? [120, 2000] : [60, 1500];
+    try {
+      let d = { status: "pending" } as { status: string; result?: unknown; error?: string };
+      for (let i = 0; d.status === "pending" && i < tries; i++) {
+        if (i > 0 || !resumed) await new Promise(r => setTimeout(r, wait));
+        const r = await fetch(`${API_BASE}/api/${path}/${job.job_id}`, { headers: consoleHeaders(), credentials: "same-origin" });
+        if (r.status === 401) { setTraveler(null); return { signedOut: true }; }
+        d = await r.json();
+      }
+      if (d.status === "done") return { result: d.result };
+      return { error: d.status === "pending" ? "Kai took too long. Please try again." : d.error };
+    } finally { saveChat({ p4Job: null }); }
+  }
+
+  async function showPackages(id: string, job: P4Job, resumed = false) {
+    const r = await pollP4(job, resumed);
+    if (r.signedOut) return;
+    if (r.error) { kaiSays(id, { content: `\u26a0\ufe0f ${r.error}` }); return; }
+    const p = r.result as PackagesResult;
+    kaiSays(id, { content: "", packages: p, check: p.check.passed ? "passed" : `FAILED: ${p.check.problems.join("; ")}` });
+  }
+
+  const question = (qs: string[], i: number) => `**${i + 1} of ${qs.length}.** ${qs[i]}`;
+  // Up to 3 quick answers from Kai, then "Type my own" (the chat box). No answers from Kai: no chips.
+  const chipsFor = (it: IntentState, i: number) => (it.options?.[i]?.length ? [...it.options[i], TYPE_OWN] : undefined);
+
+  // Kai's questions and warnings for the request (prepare_request.clarify)
+  async function showQuestions(id: string, job: P4Job, resumed = false) {
+    const r = await pollP4(job, resumed);
+    if (r.signedOut) return;
+    if (r.error) { kaiSays(id, { content: `\u26a0\ufe0f ${r.error}` }); return; }  // still at "request": the traveler can ask again
+    const it: IntentState = { stage: "answering", intentId: job.job_id, questions: r.result.questions || [], warnings: r.result.warnings || [],
+      answers: [], options: r.result.options || [], topics: r.result.topics || [] };
+    if (!it.questions.length) { await askContract(id, it); return; }
+    const n = it.questions.length;
+    if (conversation.current.id === id) setIntent(it);
+    kaiSays(id, { content: `Before I search, ${n} quick check${n > 1 ? "s" : ""}.\n\n${question(it.questions, 0)}`, chips: chipsFor(it, 0) });
+  }
+
+  // The warnings, then the contract (prepare_request.draft)
+  async function askContract(id: string, it: IntentState) {
+    if (it.warnings.length && !it.edited) {
+      const n = it.warnings.length === 1 ? "One thing" : `${it.warnings.length === 2 ? "Two" : it.warnings.length} things`;
+      kaiSays(id, { content: `${n} to know before I search:\n\n${it.warnings.map(w => `- ${w}`).join("\n")}` });
+    }
+    setLiveLabel("Kai is writing down your trip");
+    const d = await post("kai-intent/contract", { intent_id: it.intentId, answers: it.answers, extra: it.extra ?? [] });
+    if (!d) return;
+    if (d.status !== "pending") { if (conversation.current.id === id) setIntent(null); kaiSays(id, { content: `\u26a0\ufe0f ${d.error}` }); return; }
+    await showContract(id, { kind: "contract", job_id: d.job_id, it });
+  }
+
+  async function showContract(id: string, job: P4Job, resumed = false) {
+    const r = await pollP4(job, resumed);
+    if (r.signedOut || conversation.current.id !== id) return;
+    if (r.error) { setIntent(null); kaiSays(id, { content: `\u26a0\ufe0f ${r.error}` }); return; }
+    setIntent({ ...job.it!, stage: "contract", draftId: r.result.draft_id, editIndex: undefined });
+    kaiSays(id, { content: "", contract: { draft_id: r.result.draft_id, fields: r.result.contract || {} } });
+  }
+
+  // Search history > "Show packages": Kai's packages for one saved trip request, without the intent flow
+  function askPackages(requestId: number, label: string) {
+    if (isLoading) return;
     const id = conversation.current.id;
     const prior = messages;
+    setIntent(null);
     setWizardStarted(true);
-    setMessages([...prior, { role: "user", content: "Show me Kai's packages for my saved trip request." }]);
-    setIsLoading(true);
-    setLiveSteps([]); setLiveStart(Date.now());
-    const say = (content: string, packages?: PackagesResult) => {
-      if (conversation.current.id === id) setMessages(prev => [...prev, { role: "assistant", content, packages,
-        check: packages ? (packages.check.passed ? "passed" : `FAILED: ${packages.check.problems.join("; ")}`) : undefined }]);
-    };
-    try {
-      const res = await fetch(`${API_BASE}/api/kai-packages`, { method: "POST", headers: consoleHeaders(), credentials: "same-origin" });
-      if (res.status === 401) { setTraveler(null); setMessages(prior); return; }
-      let d = await res.json();
-      for (let i = 0; d.status === "pending" && i < 120; i++) {
-        await new Promise(r => setTimeout(r, 2000));
-        const r2 = await fetch(`${API_BASE}/api/kai-packages/${d.job_id}`, { headers: consoleHeaders(), credentials: "same-origin" });
-        if (r2.status === 401) { setTraveler(null); return; }
-        const next = await r2.json();
-        d = next.status === "pending" ? { ...next, job_id: d.job_id } : next;
+    setMessages([...prior, { role: "user", content: `Show me Kai's packages for: ${label}.` }]);
+    busy("Kai is building your packages", async () => {
+      const d = await post("kai-packages", { request_id: requestId });
+      if (!d) { setMessages(prior); return; }
+      if (d.status !== "pending") { kaiSays(id, { content: `\u26a0\ufe0f ${d.error}` }); return; }
+      await showPackages(id, { kind: "packages", job_id: d.job_id });
+    });
+  }
+
+  // "My trip packages": Kai asks for the trip in the traveler's own words.
+  function startIntent() {
+    if (isLoading) return;
+    setWizardStarted(true);
+    setIntent({ stage: "request", questions: [], warnings: [], answers: [] });
+    setMessages(prev => [...prev, { role: "assistant", content: "Tell me about your trip in a sentence or two: where, when, who is coming, and what matters most.\n\n"
+      + "Before I search, I will ask a few quick questions and tell you what the data cannot show.", suggestions: [BOB_TRIP, USE_SAVED] }]);
+  }
+
+  function intentRequest(msg: string, prior: Message[]) {
+    const id = conversation.current.id;
+    setMessages([...prior, { role: "user", content: msg }]);
+    busy("Kai is reading your request", async () => {
+      const d = await post("kai-intent", { request: msg });
+      if (!d) return;
+      if (d.status !== "pending") { kaiSays(id, { content: `\u26a0\ufe0f ${d.error}` }); return; }
+      await showQuestions(id, { kind: "clarify", job_id: d.job_id });
+    });
+  }
+
+  // One answer: ask the next question, or go on to the warnings and the contract
+  // After "Edit", the answer replaces that one question's answer and the contract is drafted again.
+  function intentAnswer(msg: string, prior: Message[], it: IntentState) {
+    const editing = it.editIndex !== undefined;
+    const answers = editing ? it.answers.map((a, i) => (i === it.editIndex ? msg : a)) : [...it.answers, msg];
+    setMessages([...prior, { role: "user", content: msg }]);
+    setIntent({ ...it, answers });
+    if (!editing && answers.length < it.questions.length) {
+      setMessages(prev => [...prev, { role: "assistant", content: question(it.questions, answers.length), chips: chipsFor(it, answers.length) }]);
+      return;
+    }
+    const id = conversation.current.id;
+    busy("Kai is writing down your trip", () => askContract(id, { ...it, answers }));
+  }
+
+  // "Edit" > one question: ask it again, with its quick answers. "Add something to my trip": ask what.
+  function intentPick(msg: string, prior: Message[], it: IntentState) {
+    const i = it.questions.findIndex((_, k) => pickLabel(it, k) === msg);
+    setMessages([...prior, { role: "user", content: msg }]);
+    if (i >= 0) {
+      setIntent({ ...it, stage: "answering", editIndex: i });
+      setMessages(prev => [...prev, { role: "assistant", content: it.questions[i], chips: chipsFor(it, i) }]);
+    } else if (msg === ADD_MORE) {
+      setIntent({ ...it, stage: "adding" });
+      setMessages(prev => [...prev, { role: "assistant", content: "What do you want to add to your trip?" }]);
+    } else {
+      intentAdd(msg, it);  // typed instead of picking: add it to the trip
+    }
+  }
+
+  function intentAdd(msg: string, it: IntentState) {
+    const next = { ...it, extra: [...(it.extra ?? []), msg].slice(-3) };
+    setIntent(next);
+    const id = conversation.current.id;
+    busy("Kai is writing down your trip", () => askContract(id, next));
+  }
+
+  // "Search now": save the request (prepare_request.save, as Kai's login), then the packages for it
+  function intentConfirm() {
+    if (!intent?.draftId || isLoading) return;
+    const id = conversation.current.id;
+    const it = intent;
+    setMessages(prev => [...prev, { role: "user", content: "Search now." }]);
+    setIntent(null);
+    busy("Kai is saving your trip", async () => {
+      const d = await post("kai-intent/confirm", { draft_id: it.draftId });
+      if (!d) return;
+      if (d.status !== "pending") {
+        if (conversation.current.id === id) setIntent(it);  // the card's buttons come back, to try again
+        kaiSays(id, { content: `\u26a0\ufe0f ${d.error}` });
+        return;
       }
-      if (d.status === "done") say("", d.result as PackagesResult);
-      else say(d.status === "pending" ? "Kai took too long. Please ask again." : `\u26a0\ufe0f ${d.error}`);
-    } catch {
-      say("\u26a0\ufe0f Backend not connected.");
-    } finally { if (conversation.current.id === id) setIsLoading(false); }
+      setSavedTripsKey(k => k + 1);  // Search history shows the new one
+      if (d.check && d.check !== "passed") kaiSays(id, { content: "The request did not pass its check, so every search uses your whole sentence and no filters apply." });
+      setLiveLabel("Kai is building your packages");
+      await showPackages(id, { kind: "packages", job_id: d.job_id });
+    });
+  }
+
+  // "Edit": pick what to change, one earlier answer or something to add. The other answers are kept.
+  // If Kai had no questions, there is only "Add something to my trip".
+  function intentChange() {
+    if (!intent || isLoading) return;
+    const it: IntentState = { ...intent, stage: "pick", draftId: undefined, editIndex: undefined, edited: true };
+    setIntent(it);
+    setMessages(prev => [...prev, { role: "user", content: "Edit." },
+      { role: "assistant", content: "What do you want to change?", chips: [...it.questions.map((_, i) => pickLabel(it, i)), ADD_MORE] }]);
   }
 
   function startWizard() {
     setWizardStarted(true);
+    setIntent(null);
     askKai("Hello! I want to plan a trip.", []);
   }
 
@@ -1138,7 +1431,20 @@ export default function Home() {
     const msg = (text ?? input).trim();
     if (!msg || isLoading) return;
     setInput("");
-    askKai(msg, messages);
+    if (intent?.stage === "request") {
+      if (msg === USE_SAVED) { setIntent(null); switchTab("Search history"); return; }
+      intentRequest(msg, messages);
+    } else if (intent?.stage === "answering") {
+      intentAnswer(msg, messages, intent);
+    } else if (intent?.stage === "pick") {
+      intentPick(msg, messages, intent);
+    } else if (intent?.stage === "adding") {
+      setMessages([...messages, { role: "user", content: msg }]);
+      intentAdd(msg, intent);
+    } else {
+      setIntent(null);  // typing instead of using the contract buttons leaves the intent flow
+      askKai(msg, messages);
+    }
   }
 
   const inputCls = "w-full pl-11 pr-4 py-3 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400 transition-colors";
@@ -1147,7 +1453,7 @@ export default function Home() {
   const btnCls = "px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-xl text-base font-semibold hover:shadow-lg transition-all disabled:opacity-50";
 
   const inTrip = false;
-  const cardKind: Exclude<Tab, "Plan Trip"> = activeTab as Exclude<Tab, "Plan Trip">;
+  const cardKind: SearchTab = activeTab as SearchTab;
   // Map the current tab to the trip component it contributes (Destinations is
   // browse-only and adds nothing to the itinerary).
   const tabComponent: Component | null =
@@ -1297,7 +1603,7 @@ export default function Home() {
 
           {/* Tabs */}
           <div className="flex gap-0 border-b-2 border-slate-200 mb-5 overflow-x-auto">
-            {(["Destinations", "Flights", "Hotels", "Activities", "Cars"] as Tab[]).map(tab => (
+            {(["Destinations", "Flights", "Hotels", "Activities", "Cars", "Search history"] as Tab[]).map(tab => (
               <button key={tab} onClick={() => switchTab(tab)}
                 className={`px-5 py-2.5 text-base font-semibold border-b-2 -mb-[2px] whitespace-nowrap transition-colors ${activeTab === tab ? "border-indigo-500 text-indigo-600" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
                 {tab}
@@ -1305,7 +1611,12 @@ export default function Home() {
             ))}
           </div>
 
+          {activeTab === "Search history" && (
+            <SavedTrips key={savedTripsKey} signedIn={!!traveler} busy={isLoading} onShow={askPackages} />
+          )}
+
           {/* Search bar */}
+          {activeTab !== "Search history" && (<>
           <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-3">
             {(activeTab === "Destinations") && (
               <div className="flex flex-col sm:flex-row gap-3">
@@ -1376,6 +1687,7 @@ export default function Home() {
               <div className="text-base text-slate-400">No results &mdash; try a different search.</div>
             )}
           </div>
+          </>)}
         </div>
 
         {/* Right: Chat */}
@@ -1433,6 +1745,16 @@ export default function Home() {
                 </span>
               </div>
             )}
+            {traveler && (
+              <div className="grid grid-cols-2 gap-2 mt-3" role="group" aria-label="Kai's trip packages">
+                <button type="button" onClick={startIntent} disabled={isLoading}
+                  className="inline-flex items-center justify-center gap-2 bg-[#FDB813] text-slate-900 font-semibold rounded-xl shadow-sm hover:shadow-md hover:bg-[#f5ad00] transition-all disabled:opacity-40 px-3 py-2 text-sm">
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />Find Trip Packages</button>
+                <button type="button" onClick={() => switchTab("Search history")} aria-pressed={activeTab === "Search history"}
+                  className={`inline-flex items-center justify-center gap-2 border-2 border-[#FDB813] text-slate-900 font-semibold rounded-xl hover:bg-amber-50 transition-all px-3 py-1.5 text-sm ${activeTab === "Search history" ? "bg-amber-50" : "bg-white"}`}>
+                  <ClipboardList className="w-4 h-4" aria-hidden="true" />Search history</button>
+              </div>
+            )}
             {traveler && wizardStarted && (
               <div className="flex items-center justify-between mt-3">
                 <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
@@ -1440,7 +1762,6 @@ export default function Home() {
                   Show tool calls
                 </label>
                 <span className="flex items-center gap-4">
-                  <button onClick={askPackages} disabled={isLoading} className="text-sm font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-40">My trip packages</button>
                   <button onClick={newConversation} className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800">
                     <RotateCcw className="w-3.5 h-3.5" /> New conversation
                   </button>
@@ -1458,8 +1779,10 @@ export default function Home() {
                 <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full p-4 mb-4"><Sparkles className="w-8 h-8 text-white" /></div>
                 <h3 className="text-xl font-bold text-slate-800 mb-2">Plan Your Dream Trip</h3>
                 <p className="text-sm text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
-                <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
-                <button onClick={askPackages} className="mt-3 text-sm font-medium text-indigo-600 hover:text-indigo-800">Show packages for my saved trip request</button>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
+                  <button onClick={startIntent} className="inline-flex items-center gap-2 bg-[#FDB813] text-slate-900 px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg hover:bg-[#f5ad00] transition-all hover:scale-105"><Sparkles className="w-4 h-4" aria-hidden="true" />Find Trip Packages</button>
+                </div>
               </div>
             ) : (
               <>
@@ -1473,6 +1796,8 @@ export default function Home() {
                       {msg.role === "user" ? <div className="whitespace-pre-wrap">{msg.content}</div>
                         : msg.blocked ? <BlockedNotice kind={msg.blocked} text={msg.content} />
                         : msg.packages ? <KaiPackages result={msg.packages} onCite={openRecord} />
+                        : msg.contract ? <ContractCard contract={msg.contract} onSearch={intentConfirm} onChange={intentChange}
+                            active={i === messages.length - 1 && !isLoading && intent?.stage === "contract" && intent.draftId === msg.contract.draft_id} />
                         : msg.claims && msg.claims.length > 0 ? <KaiClaims claims={msg.claims} onCite={openRecord} onAsk={i === messages.length - 1 && !isLoading ? sendMessage : undefined} />
                         : <KaiAnswer text={msg.content} onCite={openRecord} onBook={bookPackage} />}
                       {msg.check && !msg.blocked && msg.claims && msg.claims.length > 0 && (
@@ -1498,11 +1823,20 @@ export default function Home() {
                         ))}
                       </div>
                     )}
+                    {msg.role === "assistant" && i === messages.length - 1 && !isLoading && msg.chips && msg.chips.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]" aria-label="Quick replies">
+                        {msg.chips.map(c => c === TYPE_OWN ? (
+                          <button key={c} type="button" onClick={() => inputRef.current?.focus()} className="text-sm border border-dashed border-slate-300 text-slate-600 rounded-full px-3 py-1 hover:bg-slate-50">{c}</button>
+                        ) : (
+                          <button key={c} type="button" onClick={() => sendMessage(c)} className={`text-sm rounded-full px-3 py-1 border ${c === ADD_MORE ? "border-dashed border-[#FDB813] text-slate-800 hover:bg-amber-50" : "border-[#FDB813] bg-amber-50 text-slate-900 hover:bg-[#FDB813]"}`}>{c}</button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
                 {isLoading && (
                   <div className="space-y-1.5" aria-label="Progress">
-                    <LiveProgress steps={liveSteps} start={liveStart} showTools={showTools} />
+                    <LiveProgress steps={liveSteps} start={liveStart} showTools={showTools} label={liveLabel} />
                   </div>
                 )}
                 <div ref={messagesEndRef} />
@@ -1510,8 +1844,9 @@ export default function Home() {
             )}
           </div>
           <div className="p-4 border-t border-slate-100 flex gap-2">
-            <input type="text" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && sendMessage()}
-              placeholder={messages.length > 1 ? "Ask a follow-up..." : "Plan my trip..."} className="flex-1 px-4 py-2.5 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400" />
+            <input ref={inputRef} type="text" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && sendMessage()}
+              placeholder={intent?.stage === "answering" ? "Type your answer..." : intent?.stage === "request" ? "Describe your trip..."
+                : intent?.stage === "pick" || intent?.stage === "adding" ? "Type what to add to your trip..." : messages.length > 1 ? "Ask a follow-up..." : "Plan my trip..."} className="flex-1 px-4 py-2.5 border-2 border-slate-200 rounded-xl text-base focus:outline-none focus:border-indigo-400" />
             <button onClick={() => sendMessage()} disabled={isLoading || !input.trim()} className="p-2.5 bg-indigo-500 text-white rounded-xl hover:bg-indigo-600 disabled:opacity-40 transition-colors"><Send className="w-4 h-4" /></button>
           </div>
         </div>
@@ -1563,7 +1898,7 @@ function FoundBy({ r }: { r: Row }) {
   );
 }
 
-function ResultCard({ tab, r, onAdd }: { tab: Exclude<Tab, "Plan Trip">; r: Row; onAdd?: () => void }) {
+function ResultCard({ tab, r, onAdd }: { tab: SearchTab; r: Row; onAdd?: () => void }) {
   let body: ReactNode;
   if (tab === "Destinations") {
     body = (

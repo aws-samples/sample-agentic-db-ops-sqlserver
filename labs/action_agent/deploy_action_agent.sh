@@ -55,7 +55,8 @@ echo "2. Package"
 STAGE="$BUILD/stage"; ZIP="$BUILD/action_agent.zip"
 rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
 cp -r "$BUILD/deps/." "$STAGE/"
-cp "$HERE/agent.py" "$HERE/main.py" "$LABS/interactive_agents/actions_agent_interactive.py" "$STAGE/"
+cp "$HERE/agent.py" "$HERE/main.py" "$LABS/interactive_agents/actions_agent_interactive.py" \
+   "$LABS/interactive_agents/action_hooks.py" "$STAGE/"
 find "$STAGE" -name "__pycache__" -prune -exec rm -rf {} +
 "$PY" - "$STAGE" "$ZIP" <<'PY'
 import os, sys, zipfile
@@ -115,17 +116,21 @@ else
 fi
 
 echo "5. Wait for READY (about 4 minutes)"
-READY=""
+# One line: the status when it changes, then a dot every 10 seconds.
+READY=""; LAST=""; START=$SECONDS
 for i in $(seq 1 60); do
   STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
   case "$STATUS" in
     READY) READY=1; break ;;
-    *FAILED*) echo "   $NAME status: $STATUS"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
+    *FAILED*) echo; echo "   $NAME status: $STATUS"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
   esac
-  echo "   $(date +%H:%M:%S)  $STATUS"
+  if [ "$STATUS" != "$LAST" ]; then printf '   %s ' "$STATUS"; LAST=$STATUS; else printf '.'; fi
   sleep 10
 done
-[ -n "$READY" ] || { echo "   Timed out waiting for READY (last status: $STATUS)"; exit 1; }
+E=$((SECONDS - START))
+[ -n "$READY" ] || { echo; echo "   Timed out waiting for READY (last status: $STATUS)"; exit 1; }
+[ -n "$LAST" ] && echo
+echo "   READY after $((E / 60))m $((E % 60))s"
 aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
   --query "{runtime: agentRuntimeName, version: agentRuntimeVersion, status: status, protocol: protocolConfiguration.serverProtocol, updated: lastUpdatedAt, guardrail: environmentVariables.BEDROCK_GUARDRAIL_ID, approvals: environmentVariables.APPROVAL_TABLE_NAME}" --output table
 

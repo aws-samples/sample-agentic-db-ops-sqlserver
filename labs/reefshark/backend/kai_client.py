@@ -223,7 +223,7 @@ def _memory_id():
 
 def delete_traveler_data(traveler_id):
     """Delete everything Atlas keeps about one traveler's chats. Returns what was deleted."""
-    done = {"memory_events": 0, "memory_sessions": 0, "audit_rows": 0, "jobs": 0}
+    done = {"memory_events": 0, "memory_sessions": 0, "audit_rows": 0, "jobs": 0, "saved_trips": 0}
     mem = _memory_id()
     if mem:
         agc = _client("bedrock-agentcore")
@@ -253,6 +253,14 @@ def delete_traveler_data(traveler_id):
                          "BEGIN DELETE FROM dbo.AgentAnswerAudit WHERE TravelerID = %s; SELECT @@ROWCOUNT AS n END",
                          (traveler_id,))
     done["audit_rows"] = int(rows[0]["n"]) if rows else 0
+    # Saved Trips (TravelAI dbo.SearchRequests): Kai's login can only INSERT there, so this delete runs
+    # as the app's admin login, like the audit rows above. The lab's own requests (traveler_id NULL) stay.
+    rows, _ = db._run_db("IF COL_LENGTH('dbo.SearchRequests', 'traveler_id') IS NOT NULL "
+                         "BEGIN DELETE FROM dbo.SearchRequests WHERE traveler_id = %s; SELECT @@ROWCOUNT AS n END",
+                         (traveler_id,), dbname=os.getenv("TRAVELAI_DB", "TravelAI"))
+    done["saved_trips"] = int(rows[0]["n"]) if rows else 0
     with _lock, _db() as c:
         done["jobs"] = c.execute("DELETE FROM jobs WHERE traveler_id = ?", (traveler_id,)).rowcount
+    import job_store  # Pattern 4 jobs and drafts: the traveler's trip requests, answers and packages
+    done["jobs"] += job_store.delete_traveler(traveler_id)
     return done

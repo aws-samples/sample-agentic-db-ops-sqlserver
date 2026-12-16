@@ -14,8 +14,8 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 // Requests that test what the graph knows. "tests" says which connection the graph has to follow.
 const EXAMPLES: { group: string; label: string; q: string; tests: string }[] = [
   { group: "Bob's trip", label: "Bob's request", q: "Family beach trip in Europe in July, flying direct from London. Thinking Barcelna, Lisbon or a Greek island. We'd love an oceanfront balcony, shallow water safe for our toddler, and a place within a 10-minute walk of the beach. Under $250 a night with 2+ bedrooms. Our dog comes too, so ideally near a dog-friendly beach cafe.",
-    tests: "Bob's whole sentence: a region, three loose ideas with a typo, a toddler, a dog, July and a direct London flight" },
-  { group: "Bob's trip", label: "Typo: Barcelna", q: "Beach holiday in Barcelna in July with a toddler",
+    tests: "The challenge: can Kai look past a typo (Barcelna), understand a toddler's and a dog's needs, check July and confirm a direct flight from London, all from one casual sentence?" },
+  { group: "Bob's trip", label: "Fuzzy edge case: Barcelna", q: "Beach holiday in Barcelna in July with a toddler",
     tests: "Fuzzy search fixes the typo: Barcelona comes first, with or without the graph" },
   { group: "Bob's trip", label: "Shallow water for a toddler", q: "Calm, shallow water for a toddler, somewhere in Europe in July",
     tests: "Meaning, not words: Mallorca's calm, shallow bay comes first, with or without the graph" },
@@ -35,7 +35,7 @@ const EXAMPLES: { group: string; label: string; q: string; tests: string }[] = [
     tests: "Kinds of things: canoeing is paddling, a water activity; mountains; July" },
   { group: "Connections", label: "Two kids, two interests", q: "Our 11-year-old loves ancient history and our 8-year-old only wants to be in the water. A family trip in July from London",
     tests: "Kinds of things: one place with both a culture and a water activity. Without the graph, Rome comes first" },
-  { group: "Control", label: "Typo: Reykjavk", q: "Northern lights in Reykjavk",
+  { group: "Control", label: "Fuzzy edge case: Reykjavk", q: "Northern lights in Reykjavk",
     tests: "Control: fuzzy search fixes the typo and the graph adds nothing" },
 ];
 const GROUPS = ["Bob's trip", "Seasons", "Connections", "Control"];
@@ -54,10 +54,10 @@ type Resp = {
 };
 
 const RETRIEVERS: { key: string; name: string; where: string; finds: string; score: string; color: string }[] = [
-  { key: "fuzzy", name: "Fuzzy", where: "usp_RetrieveFuzzy · JARO_WINKLER_SIMILARITY", finds: "destination names, even mistyped", score: "similarity", color: "sky" },
-  { key: "fulltext", name: "Full-text", where: "usp_RetrieveFulltext · FREETEXTTABLE", finds: "the words in the description", score: "rank", color: "amber" },
-  { key: "vector", name: "Vector", where: "usp_RetrieveVector · VECTOR_DISTANCE", finds: "the meaning of the request", score: "cosine distance", color: "purple" },
-  { key: "graph", name: "Graph", where: "Neptune · travel ontology (SPARQL)", finds: "facts: season, suitability, cars, flights", score: "graph score", color: "emerald" },
+  { key: "fuzzy", name: "Fuzzy", where: "usp_RetrieveFuzzy · JARO_WINKLER_SIMILARITY", finds: "the spelling detective: catches names even when misspelled, so Barcelna still finds Barcelona", score: "similarity", color: "sky" },
+  { key: "fulltext", name: "Full-text", where: "usp_RetrieveFulltext · FREETEXTTABLE", finds: "the keyword scanner: finds the exact words in destination descriptions, such as beach, island and coast", score: "rank", color: "amber" },
+  { key: "vector", name: "Vector", where: "usp_RetrieveVector · VECTOR_DISTANCE", finds: "the vibe reader: looks past the words to the meaning, such as a relaxed family trip by the sea", score: "cosine distance", color: "purple" },
+  { key: "graph", name: "Graph", where: "Amazon Neptune · travel ontology (SPARQL)", finds: "the fact checker: connects real travel facts, such as the best months, who a place suits and direct flights", score: "graph score", color: "emerald" },
 ];
 // line: the divider colour inside a retriever card, the same as its outline
 const COLOR: Record<string, { text: string; bg: string; border: string; line: string }> = {
@@ -72,7 +72,7 @@ function StageTitle({ n, title, children }: { n: number; title: string; children
   return (
     <div className="flex items-baseline gap-3 mb-3">
       <span className="w-6 h-6 shrink-0 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">{n}</span>
-      <h2 className="text-base font-bold text-slate-900">{title}</h2>
+      <h2 className="text-base font-bold text-slate-900 whitespace-nowrap shrink-0">{title}</h2>
       <span className="text-sm text-slate-500">{children}</span>
     </div>
   );
@@ -420,15 +420,28 @@ export default function HybridSearchPage() {
       <Header />
       <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
         <div>
-          <h1 className="text-2xl font-bold">Hybrid Search</h1>
-          <p className="text-slate-600 mt-1">
-            The Pattern 4 retrieval pipeline, run on your request: four retrievers, reciprocal rank fusion (RRF), then Cohere Rerank 3.5.
-            Agent Kai calls this same pipeline as its <code className="text-sm bg-slate-100 px-1 rounded">search_destinations</code> tool.
-          </p>
-          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
-            <b>For Bob&apos;s trip:</b> start with <b>Bob&apos;s request</b>, then turn <b>Include the graph</b> off and on.
-            Without the graph, Barcelona leads at about 0.31. With it, Crete (about 0.70) and Mallorca (about 0.59) move ahead, because
-            the graph adds the facts behind them: July, family stays and direct London flights.
+          <h1 className="text-2xl font-bold">How Kai Finds the Right Trip</h1>
+          <div className="mt-2 grid gap-4 md:grid-cols-2 items-start">
+          <div className="text-slate-600">
+            <p>
+              Real travel requests are messy. People pack typos, rough ideas, family needs and strict flight rules into one
+              sentence, and no single search method can handle all of that. Kai&apos;s{" "}
+              <code className="text-sm bg-slate-100 px-1 rounded">search_destinations</code> tool solves it in three acts:
+            </p>
+            <ol className="mt-1 list-decimal pl-5 space-y-0.5">
+              <li><b>Investigate:</b> four specialist searches read the request from different angles, three in SQL Server 2025 and one in Amazon Neptune.</li>
+              <li><b>Weigh the clues:</b> a formula (RRF) combines their results.</li>
+              <li><b>Judge:</b> a reranker (Cohere Rerank 3.5) reads the evidence and picks the best match.</li>
+            </ol>
+          </div>
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
+            <b>Follow Bob&apos;s story:</b> Bob&apos;s family wants a July beach trip from London with a toddler and a dog, and Bob
+            misspells one guess (&quot;Barcelna&quot;). Run <b>Bob&apos;s request</b>, then switch <b>Include the graph</b> off and on to see the turning point.
+            <ul className="mt-1 list-disc pl-5 space-y-0.5">
+              <li><b>Without the graph (guesswork):</b> Barcelona comes first (about 0.31). Text search follows the name Bob typed and the beach keywords, with no facts to check July, families or flights.</li>
+              <li><b>With the graph (the breakthrough):</b> Crete (about 0.70) and Mallorca (about 0.59) move to the front. The graph adds the facts behind them: right for July, suits families, direct flights from London.</li>
+            </ul>
+          </div>
           </div>
         </div>
 
@@ -514,7 +527,7 @@ export default function HybridSearchPage() {
         {data && <div className={loading ? "opacity-50 transition-opacity" : ""}>
           {/* 1 Retrieve */}
           <section id="retrieve" className="mb-6 scroll-mt-4">
-            <StageTitle n={1} title="Retrieve">Each retriever ranks destinations its own way. Each one misses something the others catch.</StageTitle>
+            <StageTitle n={1} title="Act 1: Four specialists investigate">Each search reads the request through a different lens, all at the same time. Each one misses something another catches.</StageTitle>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {RETRIEVERS.map(r => <RetrieverCard key={r.key} meta={r} data={data?.retrievers[r.key]} />)}
             </div>
@@ -522,8 +535,9 @@ export default function HybridSearchPage() {
 
           {/* 2 Fuse */}
           <section id="fuse" className="mb-6 scroll-mt-4">
-            <StageTitle n={2} title="Fuse with RRF">
-              score = &Sigma; 1 / ({k} + rank) over the lists that returned it{graphOn ? "" : " (graph left out)"}. Ranks count; raw scores don&apos;t.
+            <StageTitle n={2} title={`Act 2: Weighing the clues (RRF, k = ${k})`}>
+              score = &Sigma; 1 / ({k} + rank) over the lists that returned it{graphOn ? "" : " (graph left out)"}. No single loud signal wins: a destination that
+              several specialists find scores higher than one that tops just one list. Hover an RRF score to see how it adds up.
             </StageTitle>
             <div className="bg-white rounded-lg border border-slate-300 shadow-sm overflow-x-auto">
               <table className="w-full text-sm">
@@ -554,8 +568,8 @@ export default function HybridSearchPage() {
 
           {/* 3 Rerank */}
           <section id="rerank" className="scroll-mt-4">
-            <StageTitle n={3} title="Rerank with Cohere Rerank 3.5">
-              The reranker reads the request beside each candidate&apos;s card{graphOn ? " (description + graph facts)" : " (description)"} and reorders the top 20. It can&apos;t add a destination.
+            <StageTitle n={3} title="Act 3: The final verdict (Cohere Rerank 3.5)">
+              The reranker reads the full request beside each of the top 20 candidates&apos; cards{graphOn ? " (description + graph facts)" : " (description)"} and picks the winner. It only judges; it can&apos;t add a destination.
               {stage && <span className="text-slate-400"> {stage.rerank_ms.toLocaleString("en-US")} ms</span>}
             </StageTitle>
             {stage?.rerank_error && <div className="text-sm text-red-600 mb-2">Rerank failed: {stage.rerank_error}</div>}
@@ -584,7 +598,7 @@ export default function HybridSearchPage() {
                         <p className="text-slate-700 bg-slate-50 border border-slate-200 rounded p-2 text-xs leading-relaxed">{f.card}</p>
                         {graphOn && (
                           <div className="pt-1">
-                            <div className="text-xs text-slate-500 mb-1">{f.destination} in the travel graph</div>
+                            <div className="text-xs text-slate-500 mb-1">The evidence file for {f.destination}: facts from the travel graph that the reranker read</div>
                             <GraphPicture destination={f.destination} query={data!.query} />
                           </div>
                         )}
@@ -605,6 +619,7 @@ export default function HybridSearchPage() {
               <div className="mt-3 text-sm bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-emerald-900">
                 {graphOn ? "With" : "Without"} the graph, the top pick is <b>{stage.final[0].destination}</b> at relevance {stage.final[0].relevance.toFixed(3)}.{" "}
                 {graphOn ? "Without" : "With"} it: <b>{other.final[0].destination}</b> at {other.final[0].relevance.toFixed(3)}.
+                <div className="mt-1"><b>The takeaway:</b> text search alone follows keywords and names. The graph brings in real-world facts, which shows why a destination actually fits.</div>
               </div>
             )}
           </section>

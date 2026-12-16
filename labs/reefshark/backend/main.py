@@ -24,6 +24,8 @@ from agent import TravelAgent
 from console_auth import require_console_token
 import traveler_auth
 from traveler_auth import require_traveler
+import sre_auth
+from sre_auth import require_sre
 
 app = FastAPI(title="Atlas Adventures", version="3.0.0")
 
@@ -214,12 +216,42 @@ def api_approvals_generate():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# Approve or reject a pending request from the dashboard: console-token only, one time, not after expiry.
-@app.post("/app/api/approvals/{request_id}/{decision}", dependencies=[Depends(require_console_token)])
-def api_approvals_decide(request_id: str, decision: str):
+# SRE (DBA) sign-in (Amazon Cognito, sre_auth.py): who approves. Viewing the dashboard takes the
+# console token; approving and rejecting also take a signed-in DBA,
+# whose username is recorded as decided_by. The SRE cookies are on /app/api/sre only.
+class SRESignIn(BaseModel):
+    username: str = ""
+    password: str = ""
+    demo: Optional[str] = None  # "alice": the demo DBA that setup created
+
+
+@app.post("/app/api/sre/sign-in", dependencies=[Depends(require_console_token)])
+def sre_sign_in(body: SRESignIn, response: Response):
+    if body.demo:
+        who = sre_auth.demo_sign_in(response, body.demo)
+    else:
+        who = sre_auth.sign_in(response, body.username.strip(), body.password)
+    return {"username": who["username"], "name": who["name"]}
+
+
+@app.get("/app/api/sre/me", dependencies=[Depends(require_console_token)])
+def sre_me(operator: dict = Depends(require_sre)):
+    return {"username": operator["username"], "name": operator["name"]}
+
+
+@app.post("/app/api/sre/sign-out", dependencies=[Depends(require_console_token)])
+def sre_sign_out(response: Response, access: str = Cookie(default="", alias=sre_auth.ACCESS_COOKIE)):
+    sre_auth.sign_out(response, access)
+    return {"ok": True}
+
+
+# Approve or reject a pending request from the dashboard: console token and a signed-in operator,
+# one time, not after expiry.
+@app.post("/app/api/sre/approvals/{request_id}/{decision}", dependencies=[Depends(require_console_token)])
+def api_approvals_decide(request_id: str, decision: str, operator: dict = Depends(require_sre)):
     import agentops
     try:
-        return agentops.decide(request_id, decision)
+        return agentops.decide(request_id, decision, operator)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
@@ -452,16 +484,72 @@ def chat_result(job_id: str, traveler: dict = Depends(require_traveler)):
 # Pattern 4: Kai's ranked packages for the saved trip request (labs/hybrid_rag/ask_kai.py). Same gate as
 # the chat: it calls Amazon Bedrock in the participant's account, so it takes the Code Editor token and a
 # signed-in traveler, and each job belongs to that traveler.
+class KaiPackagesStart(BaseModel):
+    request_id: Optional[int] = None   # a Search history row; none: the newest saved request
+
+
 @app.post("/app/api/kai-packages", dependencies=[Depends(require_console_token)])
-def kai_packages_start(traveler: dict = Depends(require_traveler)):
+def kai_packages_start(body: Optional[KaiPackagesStart] = None, traveler: dict = Depends(require_traveler)):
     import kai_packages
-    return kai_packages.start(traveler["traveler_id"])
+    return kai_packages.start(traveler["traveler_id"], body.request_id if body else None)
+
+
+# Search history: the signed-in traveler's saved trip requests and the lab's, read as Kai's login
+@app.get("/app/api/kai-saved-trips", dependencies=[Depends(require_console_token)])
+def kai_saved_trips(traveler: dict = Depends(require_traveler)):
+    import kai_packages
+    try:
+        return kai_packages.saved_trips(traveler["traveler_id"])
+    except Exception as e:
+        return {"mine": [], "lab": [], "error": f"{type(e).__name__}: {str(e)[:300]}"}
 
 
 @app.get("/app/api/kai-packages/{job_id}", dependencies=[Depends(require_console_token)])
 def kai_packages_result(job_id: str, traveler: dict = Depends(require_traveler)):
     import kai_packages
     return kai_packages.result(traveler["traveler_id"], job_id[:64])
+
+
+# Pattern 4 intent mapping (kai_intent.py, the steps of labs/hybrid_rag/prepare_request.py): Kai asks
+# before it searches, the traveler agrees a contract, and "Search with this" saves the request and starts
+# the packages above for it. Same gate as the packages. The Claude steps are background jobs.
+class KaiIntentStart(BaseModel):
+    request: str = ""
+
+
+class KaiIntentAnswers(BaseModel):
+    intent_id: str = ""        # the job ID from POST /app/api/kai-intent
+    answers: List[str] = []    # one per question, in order
+    extra: List[str] = []      # "Add something to my trip": added to the request
+
+
+class KaiIntentConfirm(BaseModel):
+    draft_id: str = ""         # from the contract job's result
+
+
+@app.post("/app/api/kai-intent", dependencies=[Depends(require_console_token)])
+def kai_intent_start(body: KaiIntentStart, traveler: dict = Depends(require_traveler)):
+    import kai_intent
+    return kai_intent.clarify(traveler["traveler_id"], body.request)
+
+
+@app.post("/app/api/kai-intent/contract", dependencies=[Depends(require_console_token)])
+def kai_intent_contract(body: KaiIntentAnswers, traveler: dict = Depends(require_traveler)):
+    import kai_intent
+    return kai_intent.contract(traveler["traveler_id"], body.intent_id[:64], body.answers[:3], body.extra[:3])
+
+
+@app.post("/app/api/kai-intent/confirm", dependencies=[Depends(require_console_token)])
+def kai_intent_confirm(body: KaiIntentConfirm, traveler: dict = Depends(require_traveler)):
+    """Saves the agreed request and returns a package job: poll GET /app/api/kai-packages/{job_id}."""
+    import kai_intent
+    return kai_intent.confirm(traveler["traveler_id"], body.draft_id[:64])
+
+
+@app.get("/app/api/kai-intent/{job_id}", dependencies=[Depends(require_console_token)])
+def kai_intent_result(job_id: str, traveler: dict = Depends(require_traveler)):
+    import kai_intent
+    return kai_intent.result(traveler["traveler_id"], job_id[:64])
 
 
 # InvestigationURL (Event dashboard): redirect to the newest Flight lookup investigation

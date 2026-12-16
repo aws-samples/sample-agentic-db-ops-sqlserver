@@ -9,6 +9,10 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any
 
+import sys
+
+from action_hooks import ApprovalHook, AuditHook, AuditTable, OneActionHook, RequestContext
+
 # Configuration from environment variables
 DB_INSTANCE_ID = os.getenv('DB_INSTANCE_ID', 'dbops-infra-sqlserver')
 DB_SECRET_ID = os.getenv('DB_SECRET_ID', 'dbops-infra-sqlserver-secret')
@@ -101,29 +105,40 @@ def classify_action_risk(action_name: str, details: str = "") -> Dict[str, Any]:
     }
 
 
-# The newest approved request per action, so the action can record when it ran
-# (the "Ran" column of the SRE dashboard's Approval history).
-_APPROVED = {}
+# Who asked for the current request (requested_by, requested_identity, request_prompt on every
+# audit row). Through the Supervisor's actions tool the caller is the Supervisor Agent, and the
+# person's own prompt is the Supervisor's CURRENT_PROMPT.
+def _supervisor():
+    main = sys.modules.get('__main__')
+    if str(getattr(main, '__file__', '')).endswith('supervisor_agent_interactive.py'):
+        return main
+    return sys.modules.get('supervisor_agent_interactive')
 
 
-def _mark_ran(action_name: str, result: str) -> None:
-    request_id = _APPROVED.pop(action_name, None)
-    table_name = os.getenv('APPROVAL_TABLE_NAME', '')
-    if not (request_id and table_name):
-        return
-    try:
-        boto3.resource('dynamodb', region_name=AWS_REGION).Table(table_name).update_item(
-            Key={'request_id': request_id},
-            UpdateExpression='SET executed_at = :t, #r = :r',
-            ExpressionAttributeNames={'#r': 'result'},
-            ExpressionAttributeValues={':t': datetime.now(timezone.utc).isoformat(), ':r': result[:500]})
-    except Exception as e:
-        logger.warning("Could not record that %s ran: %s", request_id, e)
+def _caller() -> str:
+    return 'Supervisor Agent' if _supervisor() else 'Action Agent terminal'
+
+
+def _user_prompt() -> str:
+    sup = _supervisor()
+    return (getattr(sup, 'CURRENT_PROMPT', None) or {}).get('text', '') if sup else ''
+
+
+REQUEST_CONTEXT = RequestContext(_caller, _user_prompt)
 
 
 @tool
 def request_human_approval(action_name: str, risk_level: str, description: str, sql_statement: str = "") -> Dict[str, Any]:
     """Request human approval for a medium or high risk action.
+    You do not need to call this: approval for write tools is enforced by code (ApprovalHook).
+
+    Returns approval status: approved, rejected, expired, or timeout.
+    """
+    return _request_approval(action_name, risk_level, description, sql_statement)
+
+
+def _request_approval(action_name: str, risk_level: str, description: str, sql_statement: str = "") -> Dict[str, Any]:
+    """The approval flow, used by request_human_approval and by ApprovalHook.
     
     If APPROVAL_API_URL is configured: Sends email via SNS with approve/reject links,
     then polls DynamoDB for the response (timeout: APPROVAL_TIMEOUT_SECONDS, default 30 minutes;
@@ -157,7 +172,7 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
             'description': description,
             'sql_statement': sql_statement,
             'token': token,
-            'requested_by': 'Action Agent (Autonomous remediation)',
+            **REQUEST_CONTEXT.fields(),
             'created_at': datetime.now(timezone.utc).isoformat(),
             # Checked by the approval Lambda; the record itself is kept as the audit trail
             'expires_at': ttl
@@ -201,13 +216,13 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
             item = table.get_item(Key={'request_id': request_id}).get('Item', {})
             status = item.get('status', 'pending')
             if status != 'pending':
-                print(f"  {'✅' if status == 'approved' else '❌'} Response received: {status}")
-                if status == 'approved':
-                    _APPROVED[action_name] = request_id
+                by = f" by {item['decided_by']}" if item.get('decided_by') else ''
+                print(f"  {'✅' if status == 'approved' else '❌'} Response received: {status}{by}")
                 return {
                     'status': status,
                     'action': action_name,
-                    'decided_by': 'human_operator_via_email',
+                    'decided_by': item.get('decided_by', ''),
+                    'decided_via': item.get('decided_via', 'email'),
                     'request_id': request_id,
                     'timestamp': item.get('decided_at', '')
                 }
@@ -233,12 +248,11 @@ def request_human_approval(action_name: str, risk_level: str, description: str, 
                 item = table.get_item(Key={'request_id': request_id}).get('Item', {})
                 status = item.get('status', 'pending')
                 if status in ('approved', 'rejected'):
-                    if status == 'approved':
-                        _APPROVED[action_name] = request_id
                     return {
                         'status': status,
                         'action': action_name,
-                        'decided_by': 'human_operator_via_email',
+                        'decided_by': item.get('decided_by', ''),
+                    'decided_via': item.get('decided_via', 'email'),
                         'request_id': request_id,
                         'timestamp': item.get('decided_at', '')
                     }
@@ -454,31 +468,111 @@ def recompile_object(object_name: str) -> Dict[str, Any]:
         return {'status': 'error', 'error': msg}
 
 
+# update_statistics skips a table whose statistics are still fresh.
+STATS_STALE_PCT = 1.0            # stale when more than 1% of rows changed since the last update
+STATS_SAMPLED_ROWS = 1_000_000   # above this row count, a normal update samples instead of FULLSCAN
+STATS_SAMPLE_PCT = 10
+
+
+def _stats_summary(cursor, table_name: str) -> Dict[str, Any]:
+    """Freshness of a table's statistics, from sys.dm_db_stats_properties."""
+    cursor.execute("""
+        SELECT s.name, sp.last_updated, sp.rows, sp.rows_sampled, sp.modification_counter
+        FROM sys.stats s
+        OUTER APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) sp
+        WHERE s.object_id = OBJECT_ID(%s)
+    """, (table_name,))
+    rows = cursor.fetchall()
+    if not rows:
+        return {'stats_count': 0, 'rows': 0, 'pct_modified': None, 'pct_sampled': None,
+                'last_updated': None, 'never_updated': 0}
+    built = [r for r in rows if r[1] is not None]
+    total_rows = max((r[2] or 0) for r in built) if built else 0
+    pct_modified = max((r[4] or 0) * 100.0 / r[2] if r[2] else 0.0 for r in built) if built else None
+    pct_sampled = min((r[3] or 0) * 100.0 / r[2] if r[2] else 100.0 for r in built) if built else None
+    oldest = min(r[1] for r in built) if built else None
+    return {
+        'stats_count': len(rows),
+        'rows': int(total_rows),
+        'pct_modified': round(pct_modified, 2) if pct_modified is not None else None,
+        'pct_sampled': round(pct_sampled, 1) if pct_sampled is not None else None,
+        'last_updated': oldest.isoformat() if oldest else None,
+        'never_updated': len(rows) - len(built),
+    }
+
+
 @tool
-def update_statistics(table_name: str) -> Dict[str, Any]:
+def update_statistics(table_name: str, force: bool = False, fullscan: bool = False) -> Dict[str, Any]:
     """Update statistics for a table to help the query optimizer. LOW-RISK action, auto-approved.
-    
+
+    This tool checks freshness itself (sys.dm_db_stats_properties) before it changes anything.
+    If no statistic has more than STATS_STALE_PCT (1%) of rows modified, it skips the update and
+    says why. Tables over 1M rows get a 10 percent sampled update; smaller tables get FULLSCAN.
+
     Args:
-        table_name: Name of the table to update statistics for
+        table_name: Name of the table to update statistics for (for example SeatInventory or dbo.SeatInventory)
+        force: True only when the user explicitly asks to update even if statistics are fresh. Also uses FULLSCAN.
+        fullscan: True only when the user explicitly asks for FULLSCAN on a large table
     """
     try:
-        # Validate table name
-        if not all(c.isalnum() or c == '_' for c in table_name):
+        # Validate table name: name or schema.name, alphanumeric and underscore only
+        parts = table_name.split('.')
+        if len(parts) > 2 or not all(p and all(c.isalnum() or c == '_' for c in p) for p in parts):
             return {'status': 'error', 'error': 'Invalid table name. Use alphanumeric and underscore only.'}
 
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute(f'UPDATE STATISTICS {table_name} WITH FULLSCAN')
+        cursor.execute('SELECT OBJECT_ID(%s, %s)', (table_name, 'U'))
+        if cursor.fetchone()[0] is None:
+            cursor.close()
+            conn.close()
+            return {'status': 'error', 'error': f'Table {table_name} was not found.'}
+
+        before = _stats_summary(cursor, table_name)
+        fresh = (before['stats_count'] > 0 and before['never_updated'] == 0
+                 and before['pct_modified'] is not None and before['pct_modified'] < STATS_STALE_PCT)
+        if fresh and not force:
+            cursor.close()
+            conn.close()
+            return {
+                'status': 'skipped',
+                'action': 'update_statistics',
+                'risk_level': 'LOW',
+                'table': table_name,
+                'before': before,
+                'message': (f"No change made. Statistics on {table_name} are fresh: "
+                            f"{before['pct_modified']:.2f}% of rows modified since the last update "
+                            f"(the limit is {STATS_STALE_PCT:g}%), last updated {before['last_updated']}, "
+                            f"sampled {before['pct_sampled']:g}%. To update anyway, ask again and say 'force'."),
+                'timestamp': datetime.now(timezone.utc).isoformat()
+            }
+
+        if force or fullscan or before['rows'] <= STATS_SAMPLED_ROWS:
+            method = 'FULLSCAN'
+        else:
+            method = f'SAMPLE {STATS_SAMPLE_PCT} PERCENT'
+        cursor.execute(f'UPDATE STATISTICS {table_name} WITH {method}')
         conn.commit()
+        after = _stats_summary(cursor, table_name)
         cursor.close()
         conn.close()
 
+        reason = 'forced by request' if fresh else (
+            f"{before['pct_modified']}% of rows modified" if before['pct_modified'] is not None
+            else 'some statistics were never updated')
         return {
             'status': 'success',
             'action': 'update_statistics',
             'risk_level': 'LOW',
             'table': table_name,
-            'message': f'Statistics updated for {table_name} with FULLSCAN',
+            'method': method,
+            'before': before,
+            'after': after,
+            'message': (f"Statistics updated for {table_name} with {method} ({reason}). "
+                        f"Before: {before['pct_modified']}% modified, sampled {before['pct_sampled']}%, "
+                        f"last updated {before['last_updated']}. "
+                        f"After: {after['pct_modified']}% modified, sampled {after['pct_sampled']}%, "
+                        f"last updated {after['last_updated']}."),
             'timestamp': datetime.now(timezone.utc).isoformat()
         }
     except Exception as e:
@@ -796,7 +890,6 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
         conn.commit()
         cursor.close()
         conn.close()
-        _mark_ran('apply_procedure_fix', 'success')
 
         return {
             'status': 'success',
@@ -958,21 +1051,43 @@ Sent by Actions Agent (Autonomous DB Operations)
 
 # ===== AGENT CONFIGURATION =====
 
+# Safety rules enforced in code (action_hooks.py): approval for MEDIUM/HIGH risk, one change per
+# request, and an audit line per change. Every action in RISK_LEVELS is a write tool.
+WRITE_TOOLS = set(RISK_LEVELS)
+
+
+def _risk_of(action_name: str) -> str:
+    return RISK_LEVELS.get(action_name, 'HIGH')
+
+
+def _log_audit(record: Dict[str, Any]) -> None:
+    logger.info("AUDIT %s", json.dumps(record, default=str))
+
+
+approval_hook = ApprovalHook(WRITE_TOOLS, _risk_of, _request_approval, APPROVAL_TIMEOUT_MINUTES)
+# Every write tool call becomes one row in the approval table (dbops-approval-requests), and so
+# does a request the Bedrock guardrail blocked: the SRE dashboard's Approval history and alerts.
+ACTION_HOOKS = [REQUEST_CONTEXT, OneActionHook(WRITE_TOOLS), approval_hook,
+                AuditHook(WRITE_TOOLS, sink=_log_audit, approval_hook=approval_hook, table=AuditTable(),
+                          context=REQUEST_CONTEXT, risk_of=_risk_of, guardrail_id=GUARDRAIL_ID)]
+
 system_prompt = """You are the Actions Agent. You execute exactly ONE database optimization action.
 
 RULES:
 1. Execute ONLY the single action requested. Nothing more. Do not add extra indexes or stats updates.
    If the request contains a full CREATE OR ALTER PROCEDURE statement, pass it unchanged to apply_procedure_fix.
 2. DO NOT GUESS. Only act on what was explicitly requested.
-3. Workflow:
-   a. Classify risk level
-   b. If MEDIUM: request human approval, wait for response
-   c. If approved (or LOW risk): execute
-   d. Return the result
-4. Do NOT diagnose or analyze. You only execute.
+3. Approval is enforced by code. Just call the one tool requested, with the exact inputs.
+   Code classifies the risk: LOW runs at once; MEDIUM and HIGH wait until a person approves
+   that exact call. You do not need to call classify_action_risk or request_human_approval.
+   Return the result.
+4. Do NOT diagnose or analyze. You only execute. update_statistics checks freshness itself:
+   if the statistics are fresh it makes no change and says why. Report that message as is.
+   Pass force=True only if the user explicitly asks to update anyway or to force it.
+   Pass fullscan=True only if the user explicitly asks for FULLSCAN.
 5. Do NOT use DROP statements.
 6. Do NOT use WITH (ONLINE = ON) — Standard Edition.
-7. If approval is rejected, STOP and report back.
+7. If a tool result says "Not run", STOP and report that message as is.
 8. If action fails, report the error. Do not retry or try alternatives.
 
 Risk levels:
@@ -980,11 +1095,11 @@ Risk levels:
 - MEDIUM (needs approval): create_index, apply_procedure_fix, force_query_plan, rebuild_index
 
 Tools:
-- classify_action_risk
-- request_human_approval
+- classify_action_risk (optional; code checks risk anyway)
+- request_human_approval (optional; code asks for approval anyway)
 - create_index (MEDIUM)
 - apply_procedure_fix (MEDIUM) - replaces a stored procedure with a CREATE OR ALTER PROCEDURE rewrite; use it when the fix is a query rewrite, not an index
-- update_statistics (LOW)
+- update_statistics (LOW) - skips fresh statistics; force=True updates anyway; samples tables over 1M rows unless fullscan=True
 - recompile_object (LOW) — sp_recompile; discards cached plans so the next call recompiles
 - check_stale_statistics (read-only)
 - force_query_plan (MEDIUM)
@@ -1016,8 +1131,30 @@ agent = Agent(
         get_alarm_status,
         get_alarm_history,
         send_email_notification
-    ]
+    ],
+    hooks=ACTION_HOOKS
 )
+
+def _print_guardrail_block(turn_messages) -> None:
+    """Explain a Bedrock guardrail block: which control, what did not run, what to do instead."""
+    blocks = [b for m in turn_messages for b in (m.get('content') or []) if isinstance(b, dict)]
+    tools_used = [b['toolUse'].get('name') for b in blocks if 'toolUse' in b]
+    # Strands replaces the user message with this text when the guardrail blocks the input.
+    input_blocked = any(b.get('text') == '[User input redacted.]' for b in blocks)
+    side = 'input' if input_blocked else 'output'
+    print(f"Blocked by: Bedrock guardrail {GUARDRAIL_ID or '(id not set)'} "
+          f"(version {GUARDRAIL_VERSION}), {side} side.")
+    if tools_used:
+        print(f"Tools called before the block: {', '.join(tools_used)}.")
+    else:
+        print("No tool was called and no SQL ran. The database was not changed.")
+    if os.getenv('APPROVAL_TABLE_NAME'):
+        print("Recorded as a blocked request in Approval history on the SRE dashboard.")
+    print("What to do instead: this agent only fixes procedures, creates indexes, updates statistics "
+          "and manages query plans. To free up space, ask the Supervisor Agent which tables take "
+          "the most space, then decide on a safe fix.")
+    print()
+
 
 if __name__ == "__main__":
     print("Actions Agent - Execute database optimizations with safety guardrails.")
@@ -1031,5 +1168,8 @@ if __name__ == "__main__":
             break
 
         if prompt.strip():
-            agent(prompt)  # streams the answer to the terminal
+            turn_start = len(agent.messages)
+            result = agent(prompt)  # streams the answer to the terminal
             print()
+            if getattr(result, 'stop_reason', None) == 'guardrail_intervened':
+                _print_guardrail_block(agent.messages[turn_start:])

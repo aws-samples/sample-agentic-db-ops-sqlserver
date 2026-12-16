@@ -171,4 +171,16 @@ else
   echo "   No Atlas traveler pool on this stack: the chat stays closed until one exists."
 fi
 
+echo "11. SRE dashboard DBA (Amazon Cognito sign-in for Approve and Reject)"
+# The Code Editor stack creates the SRE operator pool and puts its ID in /etc/environment
+if [ -z "${SRE_USER_POOL_ID:-}" ] && [ -f /etc/environment ]; then
+  SRE_USER_POOL_ID=$(grep -E "^(export )?SRE_USER_POOL_ID=" /etc/environment | tail -1 | sed -E "s/^(export )?SRE_USER_POOL_ID=//")
+fi
+if [ -n "${SRE_USER_POOL_ID:-}" ]; then
+  SRE_USER_POOL_ID="$SRE_USER_POOL_ID" python3.11 "$SCRIPT_DIR/create_sre_operator.py" \
+    || echo "   DBA alice not created; rerun reefshark/create_sre_operator.py."
+else
+  echo "   No SRE operator pool on this stack: Approve and Reject on the SRE dashboard stay off."
+fi
+
 echo "TravelAI setup complete."

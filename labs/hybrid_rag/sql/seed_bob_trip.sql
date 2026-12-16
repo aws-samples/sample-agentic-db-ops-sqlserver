@@ -133,8 +133,16 @@ IF OBJECT_ID('dbo.SearchRequests') IS NULL
     CREATE TABLE dbo.SearchRequests (
         request_id INT IDENTITY(1,1) CONSTRAINT PK_SearchRequests PRIMARY KEY,
         request    JSON NOT NULL,                  -- {"queries": {...}, "facets": {...}, "original": "..."}
-        created_at DATETIME2 NOT NULL CONSTRAINT DF_SearchRequests_created DEFAULT SYSUTCDATETIME()
+        created_at DATETIME2 NOT NULL CONSTRAINT DF_SearchRequests_created DEFAULT SYSUTCDATETIME(),
+        traveler_id NVARCHAR(128) NULL             -- the Atlas traveler who agreed it; NULL from prepare_request.py
     );
+GO
+IF COL_LENGTH('dbo.SearchRequests', 'traveler_id') IS NULL
+    ALTER TABLE dbo.SearchRequests ADD traveler_id NVARCHAR(128) NULL;
+GO
+-- The Atlas chat saves the request a traveler agrees as Kai's login (create_kai_login.py): INSERT here, nothing else
+IF DATABASE_PRINCIPAL_ID(N'dbops_kai_agent') IS NOT NULL
+    GRANT INSERT ON OBJECT::dbo.SearchRequests TO [dbops_kai_agent];
 GO
 
 -- 7. Bob's booked trip (Flight delay 3/3): package 1, with the desk hours the delay is checked against

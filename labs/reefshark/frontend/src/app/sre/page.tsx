@@ -10,15 +10,17 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
 // ===== COMPONENT =====
 export default function DBOpsPage() {
-  const [cpuData, setCpuData] = useState([25, 28, 30, 32, 35, 42, 55, 72, 87, 42]);
+  const [cpuData, setCpuData] = useState<number[]>([]);
   const [metrics, setMetrics] = useState<any>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [alertsData, setAlertsData] = useState<any[]>([]);
+  const [alertsLoaded, setAlertsLoaded] = useState(false);
 
   // Poll live RDS/SQL metrics every 5s.
   useEffect(() => {
     let active = true;
-    const load = async () => {
+    // Metrics and alarms load in parallel, so the alarm list does not wait for the metrics call.
+    const loadMetrics = async () => {
       try {
         const res = await fetch(`${API_BASE}/api/metrics`);
         const d = await res.json();
@@ -26,15 +28,19 @@ export default function DBOpsPage() {
         setMetrics(d);
         setMetricsError(d?.error ?? null);
         if (Array.isArray(d?.cpu?.series) && d.cpu.series.length) setCpuData(d.cpu.series);
-        try {
-          const ra = await fetch(`${API_BASE}/api/alerts`);
-          const da = await ra.json();
-          if (active && Array.isArray(da?.alerts)) setAlertsData(da.alerts);
-        } catch {}
       } catch (e: any) {
         if (active) setMetricsError(e?.message || "fetch failed");
       }
     };
+    const loadAlerts = async () => {
+      try {
+        const ra = await fetch(`${API_BASE}/api/alerts`);
+        const da = await ra.json();
+        if (active && Array.isArray(da?.alerts)) setAlertsData(da.alerts);
+      } catch {}
+      if (active) setAlertsLoaded(true);
+    };
+    const load = () => { loadMetrics(); loadAlerts(); };
     load();
     const t = setInterval(load, 5000);
     return () => { active = false; clearInterval(t); };
@@ -50,15 +56,27 @@ export default function DBOpsPage() {
       : v > 40 ? "text-yellow-500"
       : "text-emerald-500";
 
+  // Light row tint plus a matching status badge; the agent is a neutral chip.
   const alertColor = (type: string) => {
     switch (type) {
-      case "warning": return "border-l-yellow-500 bg-yellow-900/10";
-      case "error": return "border-l-red-500 bg-red-900/10";
-      case "info": return "border-l-blue-500 bg-blue-900/10";
-      case "action": return "border-l-purple-500 bg-purple-900/10";
-      case "approval": return "border-l-indigo-500 bg-indigo-900/10";
-      case "success": return "border-l-emerald-500 bg-emerald-900/10";
-      default: return "border-l-slate-500";
+      case "warning": return "border-l-amber-400 bg-amber-50";
+      case "error": return "border-l-red-400 bg-red-50";
+      case "info": return "border-l-sky-400 bg-sky-50";
+      case "action": return "border-l-violet-400 bg-violet-50";
+      case "approval": return "border-l-emerald-400 bg-white";
+      case "success": return "border-l-emerald-400 bg-white";
+      default: return "border-l-slate-300 bg-white";
+    }
+  };
+  const badgeColor = (type: string) => {
+    switch (type) {
+      case "warning": return "bg-amber-100 text-amber-800";
+      case "error": return "bg-red-100 text-red-700";
+      case "info": return "bg-sky-100 text-sky-700";
+      case "action": return "bg-violet-100 text-violet-700";
+      case "approval":
+      case "success": return "bg-emerald-100 text-emerald-700";
+      default: return "bg-slate-100 text-slate-600";
     }
   };
 
@@ -141,16 +159,20 @@ export default function DBOpsPage() {
         {/* Middle: alerts, then the approval history, both the full width */}
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-bold text-slate-600">🔔 Real-time alerts</span>
-            <span className="text-sm text-slate-500">{alertsData.length} events</span>
+            <span className="text-sm font-bold text-slate-600">Alarm history</span>
+            <span className="text-sm text-slate-500">CloudWatch · last 24 hours · {alertsData.length} events</span>
           </div>
           <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
-            {alertsData.length === 0 && <p className="text-sm text-slate-500">No alerts.</p>}
+            {!alertsLoaded && <p className="text-sm text-slate-400">Loading alarms...</p>}
+            {alertsLoaded && alertsData.length === 0 && <p className="text-sm text-slate-500">No alarms.</p>}
             {alertsData.map((alert, idx) => (
-              <div key={idx} className={`border-l-2 px-3 py-2 rounded-r-lg text-sm ${alertColor(alert.type)}`}>
-                <span className="text-slate-500 font-mono mr-2">{alert.time}</span>
-                <span className="font-semibold text-slate-600 mr-1">[{alert.agent}]</span>
-                <span className="text-slate-600">{alert.msg}</span>
+              <div key={idx} className={`flex items-start gap-2 border-l-4 border border-slate-100 px-3 py-2 rounded-r-lg text-sm ${alertColor(alert.type)}`}>
+                <span className="text-slate-400 font-mono text-xs pt-0.5 shrink-0">{alert.time}</span>
+                <span className="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-100 text-slate-700">{alert.agent}</span>
+                {alert.status && (
+                  <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${badgeColor(alert.type)}`}>{alert.status}</span>
+                )}
+                <span className="text-slate-700">{alert.msg}</span>
               </div>
             ))}
           </div>

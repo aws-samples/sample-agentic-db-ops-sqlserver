@@ -26,8 +26,23 @@ BEGIN
             @pets     BIT           = CASE JSON_VALUE(@r, '$.facets.pet_friendly') WHEN 'true' THEN 1 ELSE 0 END,
             @family   BIT           = CASE JSON_VALUE(@r, '$.facets.family_allowed') WHEN 'true' THEN 1 ELSE 0 END,
             @region   NVARCHAR(40)  = JSON_VALUE(@r, '$.facets.region');
-    DECLARE @europe TABLE (cc CHAR(2) PRIMARY KEY);
-    INSERT @europe VALUES ('ES'),('PT'),('FR'),('IT'),('GR'),('HR'),('CH'),('IS'),('GB'),('IE'),('DE'),('NL'),('AT'),('MT'),('CY');
+    -- facets.region: one of the regions prepare_request.py allows; each country belongs to one
+    DECLARE @regions TABLE (cc CHAR(2) PRIMARY KEY, region NVARCHAR(20) NOT NULL);
+    INSERT @regions VALUES
+        ('ES',N'Europe'),('PT',N'Europe'),('FR',N'Europe'),('IT',N'Europe'),('GR',N'Europe'),('HR',N'Europe'),('CH',N'Europe'),
+        ('IS',N'Europe'),('GB',N'Europe'),('IE',N'Europe'),('DE',N'Europe'),('NL',N'Europe'),('AT',N'Europe'),('MT',N'Europe'),
+        ('CY',N'Europe'),('SE',N'Europe'),('NO',N'Europe'),('DK',N'Europe'),('FI',N'Europe'),('BE',N'Europe'),('CZ',N'Europe'),
+        ('PL',N'Europe'),('HU',N'Europe'),('ME',N'Europe'),('TR',N'Europe'),
+        ('JP',N'Asia'),('ID',N'Asia'),('TH',N'Asia'),('KR',N'Asia'),('IN',N'Asia'),('CN',N'Asia'),('VN',N'Asia'),('SG',N'Asia'),
+        ('MY',N'Asia'),('PH',N'Asia'),('LK',N'Asia'),('MV',N'Asia'),('NP',N'Asia'),('KH',N'Asia'),
+        ('MA',N'Africa'),('ZA',N'Africa'),('TZ',N'Africa'),('KE',N'Africa'),('EG',N'Africa'),('MU',N'Africa'),('SC',N'Africa'),
+        ('NA',N'Africa'),('BW',N'Africa'),
+        ('US',N'North America'),('CA',N'North America'),('MX',N'North America'),('CR',N'North America'),('CU',N'North America'),
+        ('JM',N'North America'),('BS',N'North America'),('DO',N'North America'),
+        ('BR',N'South America'),('PE',N'South America'),('AR',N'South America'),('CL',N'South America'),('CO',N'South America'),
+        ('EC',N'South America'),
+        ('AU',N'Oceania'),('NZ',N'Oceania'),('FJ',N'Oceania'),('PF',N'Oceania'),
+        ('AE',N'Middle East'),('QA',N'Middle East'),('OM',N'Middle East'),('JO',N'Middle East'),('IL',N'Middle East'),('SA',N'Middle East');
 
     -- Fuzzy: destination names close to a word in the query (typos)
     SELECT TOP (@TopK) destination_id, ROW_NUMBER() OVER (ORDER BY sim DESC) AS rank,
@@ -101,8 +116,8 @@ BEGIN
         ORDER BY CASE WHEN p.bedrooms IS NULL THEN 1 ELSE 0 END, p.nightly_price_usd) stay
     OUTER APPLY (   -- why a destination is dropped, with the records that show it
         SELECT CASE
-            WHEN @region = N'Europe' AND d.country_code NOT IN (SELECT cc FROM @europe)
-                THEN CONCAT(N'not in Europe (', d.country_code, N')')
+            WHEN @region <> N'' AND NOT EXISTS (SELECT 1 FROM @regions g WHERE g.cc = d.country_code AND g.region = @region)
+                THEN CONCAT(N'not in ', @region, N' (', d.country_code, N')')
             WHEN NOT EXISTS (SELECT 1 FROM dbo.Properties p WHERE p.destination_id = f.destination_id)
                 THEN N'no stays on record'
             WHEN stay.fit IS NULL
