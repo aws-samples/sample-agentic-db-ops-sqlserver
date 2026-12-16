@@ -1598,7 +1598,7 @@ export default function Home() {
         <div className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
           <p className="text-slate-500 text-base mb-6">
-            Search live travel inventory &mdash; destinations, flights, hotels &amp; activities &mdash; powered by full-text search over TravelHub on RDS SQL Server.
+            Search live travel inventory &mdash; destinations, flights, hotels &amp; activities &mdash; powered by SQL Server full-text search.
           </p>
 
           {/* Tabs */}
@@ -1739,7 +1739,7 @@ export default function Home() {
             </p>
             {traveler && (
               <div className="flex flex-wrap items-center justify-between gap-2 mt-3 text-sm">
-                <span className="text-slate-600">Signed in as <b className="text-slate-900">{traveler}</b></span>
+                <span className="text-slate-600">Signed in as <b className="text-slate-900">{traveler.charAt(0).toUpperCase() + traveler.slice(1)}</b></span>
                 <span className="flex items-center gap-3">
                   <button type="button" onClick={signOut} className="text-slate-500 hover:text-indigo-700">Sign out</button>
                 </span>
