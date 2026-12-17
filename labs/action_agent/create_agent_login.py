@@ -46,9 +46,9 @@ if "--show" in sys.argv[1:]:
         JOIN sys.database_principals p ON p.principal_id = dp.grantee_principal_id
         WHERE p.name = %s AND dp.permission_name <> 'CONNECT'
         ORDER BY dp.class, target, dp.permission_name""", (LOGIN,))
-    print(f"{'PERMISSION':<16}{'STATE':<8}{'ON':<14}TARGET")
+    print(f"{'PERMISSION':<20} {'STATE':<6} {'ON':<17} TARGET")
     for perm, state, cls, target in cur.fetchall():
-        print(f"{perm:<16}{state:<8}{cls:<14}{target}")
+        print(f"{perm:<20} {state:<6} {cls:<17} {target}")
     cur.execute("""SELECT r.name FROM sys.database_role_members m
                    JOIN sys.database_principals r ON r.principal_id = m.role_principal_id
                    JOIN sys.database_principals u ON u.principal_id = m.member_principal_id

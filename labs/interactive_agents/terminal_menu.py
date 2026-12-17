@@ -1,4 +1,4 @@
-"""A small menu for the interactive agents: arrow keys, Enter, number keys or a mouse click.
+"""A small menu for the interactive agents: arrow keys, Enter or number keys.
 
 Uses prompt_toolkit when it is installed and the terminal is interactive. Otherwise, or with
 --plain, it prints a numbered list and reads a number, so the agents never depend on it.
@@ -13,7 +13,6 @@ try:
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout import Layout, Window
     from prompt_toolkit.layout.controls import FormattedTextControl
-    from prompt_toolkit.mouse_events import MouseEventType
     _HAVE_PTK = True
 except Exception:  # not installed, or too old
     _HAVE_PTK = False
@@ -65,27 +64,17 @@ def choose(title, options, default=0):
         def _num(e, n=n):
             e.app.exit(result=n)
 
-    def clicked(n):
-        def handler(ev):
-            if ev.event_type == MouseEventType.MOUSE_UP:
-                app.exit(result=n)
-            elif ev.event_type == MouseEventType.MOUSE_MOVE:
-                state['i'] = n
-            else:
-                return NotImplemented
-        return handler
-
     def text():
         out = [('bold', f"{title}\n")]
         for n, o in enumerate(options):
             on = n == state['i']
-            out.append(('fg:ansicyan bold' if on else '', f"  {'❯' if on else ' '} {n + 1}. {o}\n", clicked(n)))
-        out.append(('fg:ansibrightblack', "  ↑/↓ or click, Enter to choose, q to go back"))
+            out.append(('fg:ansicyan bold' if on else '', f"  {'❯' if on else ' '} {n + 1}. {o}\n"))
+        out.append(('fg:ansibrightblack', "  ↑/↓, Enter to choose, q to go back"))
         return out
 
     app = Application(layout=Layout(Window(FormattedTextControl(text, focusable=True), height=len(options) + 2,
                                                  always_hide_cursor=True)),
-                      key_bindings=kb, mouse_support=True, full_screen=False, erase_when_done=True)
+                      key_bindings=kb, mouse_support=False, full_screen=False, erase_when_done=True)
     picked = app.run()
     print(f"{title} {options[picked]}")
     return picked

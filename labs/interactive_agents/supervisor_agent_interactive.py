@@ -1362,7 +1362,7 @@ if __name__ == "__main__":
     print(_c('1', "✈️  Supervisor Agent · TravelHub (Atlas Adventures)"))
     print("   I watch the database behind every seat map, flight search and booking,")
     print("   and bring in the right specialist for each question.")
-    print(_c('2', "   Pick a question with the arrow keys or a click." +
+    print(_c('2', "   Pick a question with the arrow keys and Enter." +
              ("" if VERBOSE else " Start with --verbose to see raw agent output, --plain for typed input.")))
     print()
 

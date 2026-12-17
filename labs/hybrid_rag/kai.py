@@ -10,7 +10,7 @@ import sys
 
 
 def main():
-    args = sys.argv[1:]
+    args = ["--layer" if a == "--layers" else a for a in sys.argv[1:]]
     if "--layer" not in args or args.index("--layer") + 1 >= len(args):
         sys.exit(__doc__)
     i = args.index("--layer")

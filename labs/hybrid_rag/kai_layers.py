@@ -522,23 +522,73 @@ def ask(question, keep_memory=False, context=None):
 # ---------------------------------------------------------------- printing
 
 def report(result):
+    """One layer's answer, in the same style as kai_compare.py. The answer text is printed as Kai wrote it."""
+    from datetime import datetime, timezone
+    import kai_compare as kc
     import kai_report
-    where = f"layer {result['layer']}: {LAYERS[result['layer']]}"
-    print(f"LAYER {result['layer']} ({LAYERS[result['layer']]}): {LAYER_INFO[result['layer']]}")
-    steps = kai.TRACE if kai else []
-    shown = [s for s in steps if s["tool"] not in ("check_claims", "submit_answer")]
-    check = result["status"]
-    if result["layer"] <= 1:
-        check = "off at this layer"
-    kai_report.report(result["question"], result["reply"], shown, check, where, result["revisions"])
+    L = result["layer"]
+    q = result["question"]
+    q = q if len(q) <= kc.WIDTH - 8 else q[:kc.WIDTH - 9] + "…"
+    print()
+    print(kc._c("1;36", f"━━ {q} " + "━" * max(3, kc.WIDTH - len(q) - 4)))
+    print(kc._c("2", f"  Kai · layer {L} · {datetime.now(timezone.utc).strftime('%H:%M UTC')}"))
+    print()
+    print(kc._section(f"Layer {L} · {kc.NAMES[L]}"))
+    print(kc._c("2", f"  {kc.INFO[L]}"))
+    word, color = kc.verdict(result)
+    tools = " → ".join(t["tool"] for t in result["tools"]) or "none"
+    print(f"  {kc._c('2', 'Tools used:')} {kc._c('36', tools)}   {kc._c('2', 'Check:')} {kc._c(color, word)}   "
+          f"{kc._c('2', 'Time:')} {result['secs']} s   {kc._c('2', 'Drafts:')} {result['drafts']}")
+    if L >= 3:
+        kc.print_guardrails(result)
+
+    print()
+    print(kc._section("Answer"))
+    kc.print_answer(result["reply"])
+
+    steps = [s for s in (kai.TRACE if kai else []) if s["tool"] not in ("check_claims", "submit_answer", "check_answer")]
+    print()
+    print(kc._section("Tool trace"))
+    if not steps:
+        print(kc._c("2", "  No tools at this layer." if L == 0 else "  No tool calls."))
+    for n, st in enumerate(steps, 1):
+        detail = ", ".join(str(v) for v in (st.get("args") or {}).values())
+        detail = detail if len(detail) <= 40 else detail[:39] + "…"
+        ms = f"{st['ms']:,} ms" if st.get("ms") else ""
+        refused = kc._c("31", "  refused") if st.get("state") == "refused" else ""
+        name = f"{st['tool']:<20}"
+        print(f"  {n:>2}  {kc._c('36', name)} {detail:<40} {kc._c('2', f'{ms:>9}')}{refused}")
+
+    by_table = {}
+    for rid in set(kai_report.RECORD.findall(result["reply"])):
+        table, key = rid.split("#")
+        by_table.setdefault(table, []).append(int(key))
+    if L >= 2 or by_table:
+        print()
+        print(kc._section("Citations"))
+        if not by_table:
+            print(kc._c("2", "  None."))
+        for table in sorted(by_table):
+            keys = ", ".join(f"#{k}" for k in sorted(by_table[table]))
+            src = kai_report.SOURCES.get(table, "")
+            for l in kc._wrap(kc._c("36", keys), f"  {table.split('.')[-1]:<14}{kc._c('2', f'{src:<11}')}", " " * 27):
+                print(l)
+
     if result["claims"]:
-        print("CLAIMS")
+        print()
+        print(kc._section("Claims"))
         for i, c in enumerate(result["claims"], 1):
-            g = "" if c.get("grounding") is None else f"grounding {c['grounding']:.2f}"
+            g = c.get("grounding")
+            gs = "" if g is None else kc._c("32" if g >= 0.5 else "31", f"grounding {g:.2f}")
             src = ", ".join(c["sources"]) or "no source"
-            print(f"  {i:>2}. {src:<34} {g}")
-        print("-" * kai_report.WIDTH)
+            print(f"  {i:>2}  {kc._c('36', f'{src:<34}')} {gs}")
+
     if result["plan"]:
-        print("TRIP PLAN  " + " · ".join(f"{k}={v}" for k, v in result["plan"].items()))
-        print("-" * kai_report.WIDTH)
-    print(f"{len(result['tools'])} tool calls · {result['drafts']} draft(s) · {result['secs']} s")
+        print()
+        print(kc._section("Trip plan"))
+        print("  " + " · ".join(f"{k}={v}" for k, v in result["plan"].items()))
+
+    for i, p in enumerate(result["revisions"], 1):
+        for l in kc._wrap(f"Draft {i} failed the check: " + "; ".join(p)[:300], "  " + kc._c("33", "⚠ "), "    "):
+            print(l)
+    print()

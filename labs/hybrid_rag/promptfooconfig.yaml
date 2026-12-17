@@ -1,0 +1,31 @@
+# Agent Kai in promptfoo (Lab 2, Pattern 3). Run from this folder:
+#   promptfoo eval --filter-first-n 10      10 tests, one from each group in turn
+#   promptfoo eval                          all 50
+# kai_promptfoo.py runs Kai, builds the tests from kai_layer_eval.yaml and holds the code check.
+description: Agent Kai, Layers 3 and 4
+
+env:
+  PROMPTFOO_PYTHON: python3.11
+
+prompts:
+  - "{{question}}"
+
+providers:
+  - id: file://kai_promptfoo.py
+    label: Layer 3
+    config: {layer: 3}
+  - id: file://kai_promptfoo.py
+    label: Layer 4
+    config: {layer: 4}
+
+tests: file://kai_promptfoo.py:tests
+
+defaultTest:
+  options:
+    # The llm-rubric grader: a different model from Kai's
+    provider:
+      id: bedrock:converse:us.anthropic.claude-sonnet-5-5
+      config: {region: us-west-2}
+
+evaluateOptions:
+  maxConcurrency: 4

@@ -172,7 +172,7 @@ export default function ApprovalAudit() {
           )}
         </span>
       </div>
-      {error && <p className="text-sm text-slate-500 mb-2">{error}</p>}
+      {operator && error && <p className="text-sm text-slate-500 mb-2">{error}</p>}
       {operator && (<>
       <div className="flex flex-wrap items-center gap-3 mb-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
         <button onClick={generate} className={BLUE_BUTTON}>

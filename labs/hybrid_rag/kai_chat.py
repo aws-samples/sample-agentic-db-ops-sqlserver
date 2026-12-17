@@ -10,7 +10,7 @@ Type 'exit' to quit, 'plan' to see the trip plan, 'new' to start over.
 """
 import getpass
 import sys
-import textwrap
+from datetime import datetime, timezone
 
 
 def main():
@@ -27,26 +27,44 @@ def main():
     kai = kai_layers.configure(layer)
     import kai_report
     kai.ON_STEP = kai_report.progress
-    print(f"Agent Kai, layer {layer} ({kai_layers.LAYERS[layer]}): {kai_layers.LAYER_INFO[layer]}")
+    import kai_compare as kc
+
+    def plan_text(plan):
+        return " · ".join(f"{k}={v}" for k, v in plan.items()) or "empty"
+
+    def print_plan(plan):
+        for l in kc._wrap(kc._c("36", plan_text(plan)), "  " + kc._c("2", "Trip plan: "), " " * 13):
+            print(l)
+
+    title = "Agent Kai · chat"
+    print()
+    print(kc._c("1;36", f"━━ {title} " + "━" * max(3, kc.WIDTH - len(title) - 4)))
+    print(kc._c("2", f"  Kai · layer {layer} · {datetime.now(timezone.utc).strftime('%H:%M UTC')}"))
+    print()
+    print(kc._section(f"Layer {layer} · {kc.NAMES[layer]}"))
+    print(kc._c("2", f"  {kc.INFO[layer]}"))
     memory = layer == 4 and not script
     resumed = kai_layers.use_memory(getpass.getuser()) if memory else 0
     if resumed:
-        plan = " · ".join(f"{k}={v}" for k, v in kai_layers.PLAN.items()) or "empty"
-        print(f"   Picking up your last conversation ({resumed} turn{'s' if resumed > 1 else ''}). PLAN: {plan}")
-        print("   (from AgentCore Memory) Type 'new' to start over, 'exit' to quit.\n")
+        print("  " + kc._c("32", f"Picking up your last conversation ({resumed} turn{'s' if resumed > 1 else ''})") +
+              kc._c("2", " from AgentCore Memory"))
+        print_plan(kai_layers.PLAN)
+    elif memory:
+        print(kc._c("2", "  Kai keeps this conversation in AgentCore Memory, so it remembers it even if you exit."))
     else:
-        print("   " + ("Kai keeps this conversation in AgentCore Memory, so it remembers it even if you exit." if memory
-                       else "Each turn starts from nothing.") + " Type 'exit' to quit.\n")
+        print(kc._c("2", "  Each chat starts from nothing."))
+    print(kc._c("2", "  Type 'exit' to quit" + (", 'plan' to see the trip plan, 'new' to start over." if memory else ".")))
+    print()
     turns = iter(script) if script else None
     while True:
         if turns is not None:
             text = next(turns, None)
             if text is None:
                 break
-            print(f"You: {text}")
+            print(kc._c("1", "You: ") + text)
         else:
             try:
-                text = input("You: ").strip()
+                text = input(kc._c("1", "You: ")).strip()
             except EOFError:
                 break
         if text.lower().startswith("you:"):  # pasted with the prompt
@@ -54,27 +72,35 @@ def main():
         if text.lower() in ("exit", "quit"):
             break
         if text.lower() == "plan":
-            print(f"Trip plan: {kai_layers.PLAN or 'empty'}\n")
+            print_plan(kai_layers.PLAN)
+            print()
             continue
         if text.lower() == "new":
             if memory:
                 kai_layers.use_memory(getpass.getuser(), new=True)
             else:
                 kai_layers.reset()
-            print("Started a new conversation.\n")
+            print(kc._c("2", "  Started a new conversation.") + "\n")
             continue
         if not text:
             continue
         r = kai_layers.ask(text, keep_memory=(layer == 4))
         kai_report.clear_progress()
-        print("Kai: " + "\n     ".join(textwrap.fill(p, 72, subsequent_indent="     ") for p in r["reply"].replace("**", "").split("\n") if p.strip()))
-        tools = " → ".join(t["tool"] for t in r["tools"]) or "no tools"
-        print(f"     [{tools} · {r['drafts']} draft(s) · {r['secs']} s · check: {r['status'][:60]}]")
+        print()
+        print(kc._section("Kai"))
+        kc.print_answer(r["reply"])
+        word, color = kc.verdict(r)
+        tools = " → ".join(t["tool"] for t in r["tools"]) or "none"
+        print()
+        for l in kc._wrap(kc._c('36', tools), "  " + kc._c('2', 'Tools used: '), " " * 14):
+            print(l)
+        print(f"  {kc._c('2', 'Check:')} {kc._c(color, word)}   {kc._c('2', 'Time:')} {r['secs']} s")
+        kc.print_guardrails(r)
         for i, problems in enumerate(r["revisions"], 1):
-            print(textwrap.fill(f"Draft {i} failed: " + "; ".join(problems), 72, initial_indent="     ",
-                                subsequent_indent="       ")[:400])
+            for l in kc._wrap(f"Draft {i} failed the check: " + "; ".join(problems)[:300], "  " + kc._c("33", "⚠ "), "    "):
+                print(l)
         if layer == 4:
-            print("     PLAN: " + (" · ".join(f"{k}={v}" for k, v in r["plan"].items()) or "empty"))
+            print_plan(r["plan"])
         print()
 
 

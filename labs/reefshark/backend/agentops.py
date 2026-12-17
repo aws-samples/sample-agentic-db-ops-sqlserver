@@ -37,7 +37,10 @@ def _hhmmss(iso):
 
 
 def approval_requests(limit=25):
-    r = _ddb().scan(TableName=APPROVAL_TABLE)
+    try:
+        r = _ddb().scan(TableName=APPROVAL_TABLE)
+    except _ddb().exceptions.ResourceNotFoundException:
+        return []  # the table is created in Pattern 1 (Set up safety infrastructure)
     reqs = []
     for it in r.get("Items", []):
         if _s(it, "kind") == "approval_id":
