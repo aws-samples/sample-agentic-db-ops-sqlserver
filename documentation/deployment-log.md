@@ -3,7 +3,7 @@
 > **Note:** This log captures the initial deployment and debugging process. Some values (ARNs, subnet IDs, secret ARNs) are from earlier deployments and may not match the current `.env`. Always refer to `.env` for current values.
 
 **Region**: us-east-1  
-**Account**: 857198250696  
+**Account**: 123456789012  
 **Date Started**: 2025-07-15  
 
 ---
@@ -26,7 +26,7 @@ aws cloudformation deploy \
 | Output | Value |
 |--------|-------|
 | DB_INSTANCE_ID | `dbops-infra-sqlserver` |
-| DB_SECRET_ID | `arn:aws:secretsmanager:us-east-1:857198250696:secret:dbops-infra-sqlserver-secret-cOLtZL` |
+| DB_SECRET_ID | `arn:aws:secretsmanager:us-east-1:123456789012:secret:dbops-infra-sqlserver-secret-AbCdEf` |
 | SECURITY_GROUP_ID | `sg-0357fe58bb40abf42` |
 | SUBNET1 | `subnet-013f0eccab9019aba` |
 | SUBNET2 | `subnet-0a1c406e0d801bf5b` |
@@ -110,7 +110,7 @@ aws cloudformation deploy \
 | Output | Value |
 |--------|-------|
 | RoleName | `AgentCoreDBOpsRole` |
-| RoleArn | `arn:aws:iam::857198250696:role/AgentCoreDBOpsRole` |
+| RoleArn | `arn:aws:iam::123456789012:role/AgentCoreDBOpsRole` |
 
 **Lesson learned**: Check for pre-existing IAM roles before deploying. If a role exists outside CloudFormation, delete it first (detach all policies, remove inline policies, then delete the role).
 
@@ -123,13 +123,13 @@ aws cloudformation deploy \
 ```bash
 source .venv/bin/activate
 export DB_INSTANCE_ID=dbops-infra-sqlserver
-export DB_SECRET_ID=arn:aws:secretsmanager:us-east-1:857198250696:secret:dbops-infra-sqlserver-secret-cOLtZL
+export DB_SECRET_ID=arn:aws:secretsmanager:us-east-1:123456789012:secret:dbops-infra-sqlserver-secret-AbCdEf
 export AWS_REGION=us-east-1
 export SNS_TOPIC_NAME=dbops-infra-alerts
 export SECURITY_GROUP_ID=sg-0357fe58bb40abf42
 export SUBNET1=subnet-013f0eccab9019aba
 export SUBNET2=subnet-0a1c406e0d801bf5b
-export AGENTCORE_ROLE_ARN=arn:aws:iam::857198250696:role/AgentCoreDBOpsRole
+export AGENTCORE_ROLE_ARN=arn:aws:iam::123456789012:role/AgentCoreDBOpsRole
 ```
 
 ### 3.2 — Created `.env` file
@@ -172,13 +172,13 @@ Namespaces: dbops (semantic), dbops/{sessionId} (summarization)
 
 | Agent | ARN | Status |
 |-------|-----|--------|
-| 📊 Database Health | `arn:aws:bedrock-agentcore:us-east-1:857198250696:runtime/database_health_agent-9Ci7YP85Zu` | ✅ Deployed |
-| ⚡ Query Performance | `arn:aws:bedrock-agentcore:us-east-1:857198250696:runtime/query_performance_agent-ZCB35gBAW6` | ✅ Deployed |
-| 🔒 Security Audit | `arn:aws:bedrock-agentcore:us-east-1:857198250696:runtime/security_audit_agent-QdGueA9WCE` | ✅ Deployed |
-| 💾 Data Lifecycle | `arn:aws:bedrock-agentcore:us-east-1:857198250696:runtime/data_lifecycle_agent-avH7i25Cq2` | ✅ Deployed |
-| 🎯 Supervisor | `arn:aws:bedrock-agentcore:us-east-1:857198250696:runtime/supervisor_agent-F14wHt6L7I` | ✅ Deployed |
+| 📊 Database Health | `arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/database_health_agent-EXAMPLE123` | ✅ Deployed |
+| ⚡ Query Performance | `arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/query_performance_agent-EXAMPLE123` | ✅ Deployed |
+| 🔒 Security Audit | `arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/security_audit_agent-EXAMPLE123` | ✅ Deployed |
+| 💾 Data Lifecycle | `arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/data_lifecycle_agent-EXAMPLE123` | ✅ Deployed |
+| 🎯 Supervisor | `arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/supervisor_agent-EXAMPLE123` | ✅ Deployed |
 
-**Deployment details**: Direct code deploy, Python 3.12, ARM64, VPC mode (single subnet `us-east-1a`), S3 bucket `bedrock-agentcore-codebuild-sources-857198250696-us-east-1`.
+**Deployment details**: Direct code deploy, Python 3.12, ARM64, VPC mode (single subnet `us-east-1a`), S3 bucket `bedrock-agentcore-codebuild-sources-123456789012-us-east-1`.
 
 ### 4.4 — Updated `.env` with all ARNs
 
