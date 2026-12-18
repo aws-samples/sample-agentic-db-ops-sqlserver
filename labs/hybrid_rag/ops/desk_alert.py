@@ -8,7 +8,8 @@
    time and every number of minutes in a line is in the records that line cites, and that every
    booking on the flight is covered.
 
-Usage:  python3 ops/desk_alert.py --flight $DISRUPTED_FLIGHT --delay 120
+Usage:  python3 ops/desk_alert.py              the flight seed_itineraries.py picked, 120 minutes late
+        python3 ops/desk_alert.py --delay 40
 """
 import argparse
 import json
@@ -22,11 +23,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boto3  # noqa: E402
 
 import disruption  # noqa: E402
+import kai_compare as kc  # noqa: E402
+from inject_delay import saved_flight  # noqa: E402
 from common import REGION, kai_sql  # noqa: E402
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
 _bedrock = boto3.client("bedrock-runtime", region_name=REGION)
 CITE = r"\[([A-Za-z.]+#\d+)\]"
+SHOW_BOOKINGS = 6   # booking lines shown on screen; --all shows every one
 
 SYSTEM = """You are Kai, the Atlas travel assistant, writing for the travel desk. Call assess_flight_delay once, then
 write the recovery plan from its result only:
@@ -34,9 +38,11 @@ write the recovery plan from its result only:
 - one line per booking on the flight: the connection it misses (or that it ends here), the hotel night and tour
   at risk, and the earliest rebooking option with its arrival;
 - one line per next rotation that inherits delay.
+Keep each line short, at most 20 words before the record ids, for example:
+"Bookings#800311 misses LH4954 to Santorini; hotel night and tour at risk; rebook DL4607 via Bali, arrives Jul 11 06:57"
 Every line ends with the record ids it relies on, each in its own brackets, such as [Bookings#800311] [Flights#73320].
 Use the record ids and times exactly as the tool gives them. Computed values (new arrival, minimum connection) cite
-the record named in the result's "record" field (Disruption#...). Do not change any booking: the last line asks the desk which rebookings to make.
+the record named in the result's "record" field (Disruption#...). Do not change any booking. "ask" is one short sentence asking the desk which rebookings to make.
 Return JSON only: {"plan": [str], "ask": str}"""
 
 TOOL = {"toolSpec": {"name": "assess_flight_delay",
@@ -84,12 +90,19 @@ def claim_check(lines, ev, r):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--flight", type=int, required=True)
-    ap.add_argument("--delay", type=int, required=True, help="minutes")
+    ap.add_argument("--flight", type=int, default=saved_flight())
+    ap.add_argument("--delay", type=int, default=120, help="minutes late (default 120)")
+    ap.add_argument("--all", action="store_true", help="show every booking line of the plan")
     a = ap.parse_args()
+    if not a.flight:
+        sys.exit("No flight picked yet. Run: cd /workshop/labs/hybrid_rag/ops && python3 seed_itineraries.py")
 
     alert = f"Operations alert: flight {a.flight} is delayed {a.delay} minutes. Who is affected and how do we recover?"
-    print("=" * 78 + f"\nAGENT KAI · travel desk\n  {alert}\n" + "=" * 78)
+    print(kc._section("Alert to Kai"))
+    print(kc._c("2", "  From: travel desk (sent by desk_alert.py)"))
+    print("  " + kc._c("1", alert))
+    print("  " + kc._c("1;33", "Kai calls assess_flight_delay, then writes the plan: about a minute..."))
+    print()
     messages = [{"role": "user", "content": [{"text": alert}]}]
     trace, result = [], None
     for _ in range(4):
@@ -114,20 +127,44 @@ def main():
 
     text = "".join(c.get("text", "") for c in msg["content"])
     ans = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
-    print("PLAN")
+    print(kc._section("Kai's recovery plan"))
+    shown, hidden = [], 0
     for line in ans["plan"]:
-        print(f"  - {line}")
-    print(f"\n  {ans['ask']}")
-    print("-" * 78 + "\nTOOL TRACE")
+        is_booking = re.sub(CITE, "", line).lstrip().startswith("Bookings#")
+        if is_booking and not a.all and sum(1 for x in shown if x[1]) >= SHOW_BOOKINGS:
+            hidden += 1
+            if hidden == 1:
+                shown.append((None, False))      # where the "more" note goes
+            continue
+        shown.append((line, is_booking))
+    for line, _ in shown:
+        if line is None:
+            print(kc._c("2", f"  … {hidden} more booking line{'s' if hidden > 1 else ''}, all checked below. To see them: --all"))
+            continue
+        n = len(re.findall(CITE, line))
+        text = re.sub(r"\s*" + CITE, "", line).strip()
+        text = re.sub(r"(Bookings#\d+)", lambda m: kc._c("36", m.group(1)), text)
+        text = re.sub(r"\b(misses|MISSED|late)\b", lambda m: kc._c("31", m.group(1)), text)
+        tag = kc._c("2", f"  · {n} record{'s' if n != 1 else ''}")
+        lines = kc._wrap(text + tag, "  • ", "    ")
+        for w in lines:
+            print(w)
+    print()
+    for w in kc._wrap(re.sub(r"\s*" + CITE, "", ans["ask"]), "  " + kc._c("1", "Kai: "), "        "):
+        print(w)
+    print()
+    print(kc._section("Tool trace"))
     for i, t in enumerate(trace, 1):
-        print(f"  {i}. {t}")
+        print(kc._c("2", f"  {i}. {t}"))
     problems, cites = claim_check(ans["plan"], evidence(result), result)
-    print("-" * 78)
-    print(f"CLAIM CHECK: {'passed' if not problems else 'FAILED'} ({len(cites)} citations, "
-          f"{len(result['bookings'])} of {len(result['bookings'])} bookings covered)" if not problems else
-          f"CLAIM CHECK: FAILED ({len(cites)} citations)")
+    print()
+    print(kc._section("Claim check"))
+    if not problems:
+        print("  " + kc._c("1;32", f"PASSED: {len(cites)} citations, {len(result['bookings'])} of {len(result['bookings'])} bookings covered"))
+    else:
+        print("  " + kc._c("1;31", f"FAILED: {len(problems)} problems in {len(cites)} citations"))
     for p in problems:
-        print(f"  - {p}")
+        print(kc._c("31", f"  - {p}"))
     audit_answer(alert, "\n".join(ans["plan"] + [ans["ask"]]), cites, evidence(result), problems)
 
 

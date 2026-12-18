@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
 from common import REGION, kai_sql as sql  # noqa: E402  (Kai reads as dbops_kai_agent)
 import run_search  # noqa: E402
+import kai_compare as kc  # noqa: E402
 from prepare_request import BOB  # noqa: E402  (Bob's request, the lab's worked example)
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
@@ -159,6 +160,13 @@ def heading(req, n):
     return f"{n} package{'' if n == 1 else 's'}{when}, ranked for {' and '.join(who) if who else 'your trip'}."
 
 
+def stay_tags(pid):
+    """Tags from the enrichment in the Improve phase. Before it runs, dbo.StayTags doesn't exist: no tags yet."""
+    if sql("SELECT OBJECT_ID('dbo.StayTags') AS o")[0]["o"] is None:
+        return []
+    return sql("SELECT tag, phrase FROM dbo.StayTags WHERE property_id = %s", (pid,))
+
+
 def evidence(request_id, f):
     """The records behind one finalist, keyed by record id."""
     pid = int(f["why"].split("#")[1].split(" ")[0])
@@ -170,7 +178,7 @@ def evidence(request_id, f):
     ev = {f"Properties#{pid}": {"name": p["name"], "price_usd": float(p["nightly_price_usd"]), "bedrooms": p["bedrooms"],
                                 "dogs_allowed": bool(p["pet_friendly"]), "description": p["description"],
                                 "amenities": json.loads(p["amenities"] or "{}"),
-                                "cited_tags": sql("SELECT tag, phrase FROM dbo.StayTags WHERE property_id = %s", (pid,))},
+                                "cited_tags": stay_tags(pid)},
           f"Destinations#{p['destination_id']}": {"name": f["destination"], "description": p["dest"]}}
     g = run_search.graph_facts(request_id).get(f["destination"], "")
     for rec in re.findall(r"\[(Flights#\d+)\]", g):
@@ -288,29 +296,54 @@ def build(request_id):
             "check": {"passed": not problems, "citations": cites, "problems": problems}}
 
 
+MARK = {"yes": ("32", "✓"), "no": ("31", "✗"), "?": ("33", "?")}
+
+
+def print_rows(k):
+    print(kc._section(f"Why {k['destination']} · {k['stay']}"))
+    for r in k["rows"]:
+        code, sym = MARK.get(r["status"], ("2", r["status"]))
+        print(f"  {kc._c(code, sym)} {r['need'][:20]:<20} {r['shows'][:46]:<46} {kc._c('36', '[' + r['cite'] + ']')}")
+    print()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--request", type=int, default=1)
+    ap.add_argument("--why", default="1", help="show the row per need for this package: its number or destination (default 1)")
+    ap.add_argument("--all", action="store_true", help="show the rows for every package")
     a = ap.parse_args()
+    print(kc._c("2", f"Asking Kai about request {a.request}: about half a minute..."))
     out = build(a.request)
-    print(f"Kai: {out['heading']}\n")
+    print()
+    print(kc._section("Kai's packages"))
+    print(kc._c("1", f"  Kai: {out['heading']}"))
+    print()
     for k in out["packages"]:
         fit = f"fits {k['fits']} of {k['needs']}" + (f", {k['unknown']} unknown" if k["unknown"] else "")
-        print(f" {k['rank']}. {k['destination']} · {k['stay']} · {k['flight']} · ${k['price_usd']:.0f}/night   {fit}")
-        print(f"    {k['summary']}")
-        print(f"    ▾ Why this one")
-        for r in k["rows"]:
-            print(f"      {r['need']:<19} {r['status']:<4} {r['shows'][:44]:<45} [{r['cite']}]")
-        print()
-    print("Ruled out: " + "; ".join(f"{r['destination']} ({r['why']})" for r in out["ruled_out"]))
-    print("-" * 78)
+        color = "32" if k["fits"] == k["needs"] else "33"
+        print(f"  {kc._c('1', str(k['rank']) + '. ' + k['destination'])} · {k['stay']} · {k['flight']} · "
+              f"${k['price_usd']:.0f}/night  {kc._c(color, fit)}")
+        for line in kc._wrap(k["summary"], "     ", "     "):
+            print(kc._c("2", line))
+    print()
+    for k in out["packages"]:
+        if a.all or a.why.lower() in (str(k["rank"]), k["destination"].lower()):
+            print_rows(k)
+    print(kc._section("Ruled out"))
+    for line in kc._wrap("; ".join(f"{r['destination']} ({r['why']})" for r in out["ruled_out"]), "  ", "  "):
+        print(kc._c("2", line))
+    print()
+    print(kc._section("Claim check"))
     c = out["check"]
     if c["problems"]:
-        print(f"CLAIM CHECK: FAILED ({len(c['problems'])} of {c['citations']} citations)")
+        print("  " + kc._c("1;31", f"FAILED: {len(c['problems'])} of {c['citations']} citations"))
         for x in c["problems"]:
             print(f"  - {x}")
     else:
-        print(f"CLAIM CHECK: passed ({c['citations']} citations)")
+        print("  " + kc._c("1;32", f"PASSED: all {c['citations']} citations match their records"))
+    if not a.all:
+        print(kc._c("2", "  Rows for another package: --why 2 or --why Barcelona. For all of them: --all."))
 
 
 if __name__ == "__main__":

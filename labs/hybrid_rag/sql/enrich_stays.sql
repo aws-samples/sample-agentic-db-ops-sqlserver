@@ -72,7 +72,9 @@ BEGIN
     END
     CLOSE stays; DEALLOCATE stays;
 
-    SELECT record, tag, [from] FROM @out ORDER BY CAST(SUBSTRING(record, 12, 10) AS INT), tag;
+    SELECT o.record, CAST(p.name AS NVARCHAR(30)) AS stay, o.tag, o.[from]
+    FROM @out o JOIN dbo.Properties p ON p.property_id = CAST(SUBSTRING(o.record, 12, 10) AS INT)
+    ORDER BY p.property_id, o.tag;
     PRINT CONCAT(@n, N' stays enriched in ', DATEDIFF(SECOND, @t0, SYSUTCDATETIME()), N' s; ',
                  @dropped, N' tags dropped: phrase not in the text');
 END;

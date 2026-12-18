@@ -22,6 +22,7 @@ import boto3  # noqa: E402
 import pymssql  # noqa: E402
 
 from common import DB_SECRET_ID, REGION  # noqa: E402
+import kai_compare as kc  # noqa: E402
 
 DAY = "2027-07-10"
 SENTINEL = "2027-06-15 10:10:10"
@@ -48,6 +49,7 @@ def connect():
 
 
 def main():
+    print(kc._section('Seed package trips in TravelHub'))
     conn = connect()
     cur = conn.cursor(as_dict=True)
 
@@ -59,7 +61,7 @@ def main():
         for t in ("BookingFlights", "BookingHotels", "BookingActivities"):
             cur.execute(f"DELETE FROM dbo.{t} WHERE BookingID IN ({ids})")
         cur.execute(f"DELETE FROM dbo.Bookings WHERE BookingID IN ({ids})")
-    print(f"1. Removed {len(old)} previously seeded bookings")
+    print("  " + kc._c("32", "✓") + " " + f"Removed {len(old)} previously seeded bookings")
     if "--remove" in sys.argv:
         conn.commit()
         conn.close()
@@ -80,7 +82,7 @@ def main():
     scenario = cur.fetchone()
     cur.execute(f"SELECT FlightNumber, Airline, OriginCity, DestCity, DepartTime, ArriveTime FROM dbo.Flights WHERE FlightID = {scenario['a_id']}")
     f = cur.fetchone()
-    print(f"2. Disrupted flight: Flights#{scenario['a_id']} {f['FlightNumber']} {f['Airline']}, "
+    print("  " + kc._c("32", "✓") + " " + f"Disrupted flight: Flights#{scenario['a_id']} {f['FlightNumber']} {f['Airline']}, "
           f"{f['OriginCity']} {str(f['DepartTime'])[:5]} -> {f['DestCity']} {str(f['ArriveTime'])[:5]} "
           f"({scenario['onward']} onward destinations)")
 
@@ -138,8 +140,8 @@ def main():
                        FROM dbo.Bookings b WHERE b.BookingID = %s""", (booking,))
     conn.commit()
     legs = sum(len(i["legs"]) for i in itineraries)
-    print(f"3. Seeded {len(itineraries)} bookings: {legs} flight legs, {hotel_rows} hotel stays, {act_rows} tours")
-    print(f"   {SCENARIO_CONNECTIONS} bookings connect from the disrupted flight; 2 end at {scenario['hub']}")
+    print("  " + kc._c("32", "✓") + " " + f"Seeded {len(itineraries)} bookings: {legs} flight legs, {hotel_rows} hotel stays, {act_rows} tours")
+    print(kc._c("2", f"    {SCENARIO_CONNECTIONS} bookings connect from the disrupted flight; 2 end at {scenario['hub']}"))
 
     # 5. Save the scenario for the lab commands: the flight to delay, and one rebooking to look up
     #    (the connection with the smallest buffer). Times are minutes after 00:00 on 10 July.
@@ -154,7 +156,7 @@ def main():
         out.write(f'export REBOOK_TO="{rebook_to}"\n')
         out.write(f"export REBOOK_EARLIEST={earliest}\n")
         out.write(f"export FIRST_BOOKING={first_booking}\n")
-    print(f"4. Saved to {env}: DISRUPTED_FLIGHT={scenario['a_id']} ({f['FlightNumber']} {f['OriginCity']} to {f['DestCity']}), "
+    print("  " + kc._c("32", "✓") + " " + f"Saved to {env}: DISRUPTED_FLIGHT={scenario['a_id']} ({f['FlightNumber']} {f['OriginCity']} to {f['DestCity']}), "
           f"rebooking {scenario['hub']} to {rebook_to} from minute {earliest}")
     conn.close()
 

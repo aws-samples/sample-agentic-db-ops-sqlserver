@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import sql  # noqa: E402
 import run_search  # noqa: E402
+import kai_compare as kc  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -49,23 +50,32 @@ STAGES = [("traditional (LIKE)", like), ("vector only", vector),
 
 def main():
     judged = json.load(open(os.path.join(HERE, "judged_requests.json")))
-    print(f"{len(judged)} judged requests. Right answer first:\n")
+    total = len(judged)
+    print(kc._section("Search quality"))
+    print(kc._c("2", f"  {total} judged requests. A request counts when the right destination comes first."))
+    print()
     misses = {}
     for name, fn in STAGES:
+        print(f"  {name:<28} " + kc._c("2", "running..."), end="\r", flush=True)
         hits = 0
         for j in judged:
             got = fn(j["query"])
             if got and got[0] in j["relevant"]:
                 hits += 1
             else:
-                misses.setdefault(name, []).append(f"{j['query'][:40]!r} -> {got[0] if got else 'nothing'}")
-        bar = "▓" * round(10 * hits / len(judged))
-        print(f"  {name:<28} {bar:<10} {hits:>2} of {len(judged)}")
+                misses.setdefault(name, []).append((j["query"], got[0] if got else "nothing"))
+        full = round(20 * hits / total)
+        color = "32" if hits == total else ("33" if hits * 2 >= total else "31")
+        bar = kc._c(color, "█" * full) + kc._c("2", "░" * (20 - full))
+        print(f"  {name:<28} {bar}  " + kc._c("1;" + color, f"{hits:>2} of {total}") + " " * 10)
     last = STAGES[-1][0]
     if misses.get(last):
-        print(f"\nStill wrong after {last}:")
-        for m in misses[last]:
-            print(f"  {m}")
+        print()
+        print(kc._section(f"Still wrong after {last}"))
+        for q, got in misses[last]:
+            for line in kc._wrap(f'"{q}"', "  ", "   "):
+                print(line)
+            print("    " + kc._c("31", f"first result: {got}"))
 
 
 if __name__ == "__main__":

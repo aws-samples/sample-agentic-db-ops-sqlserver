@@ -7,9 +7,10 @@
 #   ./lab_state.sh solve    Skip ahead: deploy the repaired versions. Your files in sql/ are not changed.
 #   ./lab_state.sh status   Show which parts are broken in what is deployed.
 #
-# The lab files, each with one bug between LAB_*_EDIT markers:
+# The lab files with bugs between LAB_*_EDIT markers:
 #   sql/app_search.sql        usp_App_SearchDestinations   fuzzy, full-text and vector (1.1 to 1.3)
 #   sql/graph_search.sql      usp_RetrieveGraph            graph (1.4)
+# Deployed in working order, with nothing to fix:
 #   sql/hybrid_search.sql     usp_RetrieveHybrid           hybrid (1.5)
 #   sql/rrf_contribution.sql  fn_RrfContribution           rank (Phase 2)
 set -euo pipefail

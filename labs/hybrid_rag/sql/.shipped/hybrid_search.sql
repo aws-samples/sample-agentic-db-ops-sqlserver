@@ -1,4 +1,4 @@
--- Pattern 4b: hybrid search, dbo.usp_RetrieveHybrid. Ships with one bug, between the LAB_RETRIEVE_EDIT markers.
+-- Pattern 4b: hybrid search, dbo.usp_RetrieveHybrid.
 -- Reads request @RequestId from dbo.SearchRequests (saved by prepare_request.py), runs four searches
 -- with their own query, fuses them with dbo.fn_RrfContribution (k = 60), then applies the rules:
 -- the facets on the stays, and a direct flight (from the graph). One row per destination.
@@ -83,8 +83,7 @@ BEGIN
               SELECT destination_id, 'fuzzy' AS channel, rank FROM #fuzzy
     UNION ALL SELECT destination_id, 'fulltext', rank FROM #fulltext
     UNION ALL SELECT destination_id, 'vector', rank FROM #vector
-    -- LAB_RETRIEVE_EDIT_START
-    -- LAB_RETRIEVE_EDIT_END
+    UNION ALL SELECT destination_id, 'graph', rank FROM #graph WHERE rank IS NOT NULL
     ),
     fused AS (
         SELECT destination_id,

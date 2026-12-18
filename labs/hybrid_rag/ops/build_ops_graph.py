@@ -21,6 +21,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common import opencypher, sql  # noqa: E402
+import kai_compare as kc  # noqa: E402
 
 DAY = "2027-07-10"
 SENTINEL = "2027-06-15 10:10:10"
@@ -37,10 +38,11 @@ def batched(rows, query, size=400):
 
 
 def main():
+    print(kc._section('Build the operations graph in Amazon Neptune'))
     for label in LABELS:
         # Leave the tiny starter graph (label Starter) alone
         opencypher(f"MATCH (n:{label}) WHERE NOT n:Starter DETACH DELETE n")
-    print("1. Cleared the previous operations graph")
+    print("  " + kc._c("32", "✓") + " " + "Cleared the previous operations graph")
 
     flights = hub(f"""
         SELECT f.FlightID AS id, f.FlightNumber AS number, f.Airline AS airline, f.OriginCity AS origin, f.DestCity AS dest,
@@ -66,7 +68,7 @@ def main():
     batched(flights, """UNWIND $rows AS r
         MATCH (f) WHERE id(f) = r.key MATCH (o) WHERE id(o) = 'city-' + r.origin MATCH (d) WHERE id(d) = 'city-' + r.dest
         CREATE (f)-[:DEPARTS_FROM]->(o), (f)-[:ARRIVES_AT]->(d)""")
-    print(f"2. {len(flights)} flights and {len(cities)} cities")
+    print("  " + kc._c("32", "✓") + " " + f"{len(flights)} flights and {len(cities)} cities")
 
     bookings = hub(f"SELECT BookingID AS id, UserID AS userId FROM dbo.Bookings WHERE BookingDate = '{SENTINEL}'")
     ids = ",".join(str(b["id"]) for b in bookings) or "0"
@@ -91,7 +93,7 @@ def main():
             "UNWIND $rows AS r CREATE (:Tour {`~id`: r.key, id: r.id, record: r.record, name: r.name, city: r.city})")
     batched([{"b": f"booking-{t['b']}", "t": f"tour-{t['id']}", "date": t["date"]} for t in tours],
             "UNWIND $rows AS r MATCH (b) WHERE id(b) = r.b MATCH (t) WHERE id(t) = r.t CREATE (b)-[:BOOKED_TOUR {date: r.date}]->(t)")
-    print(f"3. {len(bookings)} bookings, {len(legs)} flight legs, {len(hotels)} hotel stays, {len(tours)} tours")
+    print("  " + kc._c("32", "✓") + " " + f"{len(bookings)} bookings, {len(legs)} flight legs, {len(hotels)} hotel stays, {len(tours)} tours")
 
     # Inferred edges: legs booked together, and same-airline turnarounds at the same city
     by_id = {f["id"]: f for f in flights}
@@ -115,7 +117,7 @@ def main():
             if 45 <= gap <= 90 and a["id"] != b["id"]:
                 turn.append({"a": a["key"], "b": b["key"], "gap": gap})
     batched(turn, "UNWIND $rows AS r MATCH (a) WHERE id(a) = r.a MATCH (b) WHERE id(b) = r.b CREATE (a)-[:POTENTIAL_TURNAROUND {groundMinutes: r.gap}]->(b)")
-    print(f"4. {len(connects)} CONNECTS_TO edges, {len(turn)} POTENTIAL_TURNAROUND edges")
+    print("  " + kc._c("32", "✓") + " " + f"{len(connects)} CONNECTS_TO edges, {len(turn)} POTENTIAL_TURNAROUND edges")
 
 
 if __name__ == "__main__":

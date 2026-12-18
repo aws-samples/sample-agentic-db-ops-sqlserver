@@ -25,6 +25,5 @@ GO
 DECLARE @i INT = 0;
 WHILE FULLTEXTCATALOGPROPERTY('TravelFTCatalog', 'PopulateStatus') <> 0 AND @i < 60
 BEGIN WAITFOR DELAY '00:00:01'; SET @i += 1; END;
-SELECT CONCAT('Properties#', property_id) AS record, LEFT(enriched_description, 110) AS enriched_description
-FROM dbo.Properties WHERE property_id IN (5, 11) ORDER BY property_id;
+-- See the result: python3 enrich.py --show
 GO
