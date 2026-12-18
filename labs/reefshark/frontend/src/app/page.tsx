@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { Send, Sparkles, Loader2, Search, Plane, Hotel, MapPin, Ticket, Calendar, Star, Clock, Briefcase, Trash2, Plus, Car, RotateCcw, ShieldAlert, Info, ClipboardList } from "lucide-react";
 import Header from "./components/Header";
+import Scene, { sceneFor } from "./components/Scene";
 import { consoleHeaders, ensureConsoleSession } from "./components/consoleToken";
 
 // One tool call (or citation check) Kai made while answering.
@@ -128,10 +129,11 @@ const SAVED_BY_TAB: Record<"Flights" | "Hotels" | "Activities" | "Cars", SavedFi
 // repair (fuzzy, full-text, vector, then a data gap). "More to try" shows what each search can and
 // cannot find: misspellings (fuzzy), exact words (full-text), meaning (vector), and a false match.
 const SAVED_SEARCH_ROWS: { label: string; searches: string[] }[] = [
-  { label: "Bob's trip", searches: ["barcelna", "beaches", "beachfront", "shallow water safe for toddlers"] },
-  { label: "More to try", searches: ["santorni", "safary", "hikng in the mountains", "temples and markets",
-      "tapas and gothic quarter", "places where i can surf", "somewhere warm to learn to ride waves",
-      "beach in europe for the kids", "northern lights", "dog friendly"] },
+  { label: "Bob's trip", searches: ["barcelna", "beaches", "beachfront", "beachfront oceanfront", "shallow water safe for toddlers"] },
+  // "More to try", one group per search that finds them
+  { label: "Fuzzy: typos", searches: ["santorni", "safary", "hikng in the mountains"] },
+  { label: "Full-text: exact words", searches: ["temples and markets", "tapas and gothic quarter", "northern lights", "dog friendly"] },
+  { label: "Meaning: same idea, other words", searches: ["places where i can surf", "somewhere warm to learn to ride waves", "beach in europe for the kids"] },
 ];
 
 // Kai checks its answer with check_answer (citations, agent_kai.py) or check_claims (claims, kai_layers.py).
@@ -277,6 +279,8 @@ function TripCard({ sec, rank, onCite, onBook }: { sec: Section; rank: number; o
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="px-4 pt-3 pb-2 flex items-start justify-between gap-3 border-b border-slate-100">
+        <div className="flex items-center gap-3">
+        <Scene kind={sceneFor(name, d?.climate, sec.text)} seed={name} className="w-24 rounded-lg" />
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-slate-400">{rank}</span>
@@ -284,6 +288,7 @@ function TripCard({ sec, rank, onCite, onBook }: { sec: Section; rank: number; o
             {rank === 1 && <span className="text-[10px] font-semibold uppercase tracking-wide bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Best match</span>}
           </div>
           {d && <div className="text-xs text-slate-500 mt-0.5">Best season: {d.best_season}{d.climate ? ` \u00b7 ${d.climate}` : ""}</div>}
+        </div>
         </div>
         {fromPrice ? <div className="text-right"><div className="text-[10px] uppercase text-slate-400">Flights from</div><div className="text-lg font-bold text-indigo-700">{money(fromPrice)}</div></div> : null}
       </div>
@@ -437,7 +442,7 @@ function KaiOptions({ dests, rest, onCite, onAsk }: { dests: Claim[]; rest: Clai
           <section key={o.id + n} className={`rounded-xl border bg-white px-3 py-2.5 ${n === 0 ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200"}`}>
             <div className="flex items-center justify-between gap-2">
               <h5 className="flex items-center gap-1.5 font-semibold text-slate-800"><MapPin className="w-4 h-4 text-indigo-500" />{o.name}</h5>
-              <span className={`text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${n === 0 ? "bg-[#FDB813] text-slate-900" : "bg-slate-100 text-slate-600"}`}>{n === 0 ? "Top pick" : `Option ${n + 1}`}</span>
+              <span className={`text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${n === 0 ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>{n === 0 ? "Top pick" : `Option ${n + 1}`}</span>
             </div>
             <p className="mt-1 text-sm leading-snug text-slate-700"><ClaimLine c={o.claim} k={`d${n}`} onCite={onCite} /></p>
             <OptionRows ids={[...o.claim.sources, ...o.items.flatMap(c => c.sources)]} recs={recs} place={o.name} onAsk={onAsk} />
@@ -508,7 +513,7 @@ function KaiClaims({ claims, onCite, onAsk }: { claims: Claim[]; onCite?: (id: s
 // The check Kai ran on its own answer. A failure names the claim and why, in plain words.
 function CheckBadge({ kind, check, passed }: { kind: string; check: string; passed: string }) {
   if (check === "passed") {
-    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#FDB813] border border-[#FDB813] px-2.5 py-0.5 text-xs font-medium text-slate-900">{"\u2713"} {kind} passed <span className="font-normal text-slate-800">&middot; {passed}</span></div>;
+    return <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-indigo-600 border border-indigo-600 px-2.5 py-0.5 text-xs font-medium text-white">{"\u2713"} {kind} passed <span className="font-normal text-indigo-100">&middot; {passed}</span></div>;
   }
   const m = check.match(/grounding ([\d.]+) is below ([\d.]+):\s*"?(.*?)"?$/i);
   return (
@@ -575,20 +580,34 @@ function SavedTrips({ signedIn, busy, onShow }: { signedIn: boolean; busy: boole
   const label = (t: SavedTrip) => [t.contract.where, t.contract.when, t.contract.who].filter(Boolean).join(" \u00b7 ")
     || (t.request.length > 60 ? `${t.request.slice(0, 58).trim()}\u2026` : t.request) || `request ${t.request_id}`;
   const group = (title: string, note: string, trips: SavedTrip[], empty: string) => (
-    <div className="mt-4 first:mt-0">
-      <div className="text-sm font-semibold text-slate-800">{title} <span className="font-normal text-slate-500">&middot; {note}</span></div>
-      {trips.length === 0 ? <p className="mt-1.5 text-sm text-slate-400">{empty}</p> : (
-        <ul className="mt-1.5 divide-y divide-slate-100 rounded-xl border border-slate-200">
+    <section className="mt-5 first:mt-0">
+      <div className="flex items-center gap-2">
+        <h4 className="text-xs font-bold uppercase tracking-wide text-indigo-700">{title}</h4>
+        <span className="text-[11px] font-semibold rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5">{trips.length}</span>
+        <span className="text-xs text-slate-400">{note}</span>
+      </div>
+      {trips.length === 0 ? (
+        <div className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-sm text-slate-500">
+          <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" aria-hidden="true" />{empty}
+        </div>
+      ) : (
+        <ul className="mt-2 space-y-2">
           {trips.map(t => (
-            <li key={t.request_id} className="flex items-start gap-3 px-3 py-2.5">
-              <details className="flex-1 min-w-0">
-                <summary className="cursor-pointer select-none text-sm text-slate-900">
-                  <span className="font-medium">{label(t)}</span>
-                  <span className="ml-2 text-xs text-slate-500">{t.created_at} &middot; request {t.request_id}</span>
+            <li key={t.request_id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 hover:border-indigo-200 hover:shadow-sm transition-all">
+              <Scene kind={sceneFor(t.contract.where, t.request)} seed={String(t.request_id)} className="w-16 rounded-md mt-0.5" />
+              <details className="flex-1 min-w-0 group">
+                <summary className="cursor-pointer select-none list-none">
+                  <div className="text-sm font-semibold text-slate-900 truncate">{label(t)}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />{t.created_at}</span>
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600">request {t.request_id}</span>
+                    <span className="text-indigo-600 group-open:hidden">&#9656; details</span>
+                    <span className="text-indigo-600 hidden group-open:inline">&#9662; details</span>
+                  </div>
                 </summary>
                 <table className="mt-2 w-full text-sm"><tbody>
                   {CONTRACT_ROWS.map(([k, name]) => (
-                    <tr key={k} className="border-b border-slate-50 last:border-0 align-top">
+                    <tr key={k} className="border-b border-slate-100 last:border-0 align-top">
                       <td className="py-1 pr-3 whitespace-nowrap text-xs font-medium text-slate-500">{name}</td>
                       <td className="py-1 text-slate-800">{t.contract[k] || <span className="text-slate-400">not set</span>}</td>
                     </tr>))}
@@ -597,26 +616,29 @@ function SavedTrips({ signedIn, busy, onShow }: { signedIn: boolean; busy: boole
                 </tbody></table>
               </details>
               <button type="button" onClick={() => onShow(t.request_id, label(t))} disabled={busy}
-                className="shrink-0 inline-flex items-center gap-1.5 bg-[#FDB813] text-slate-900 font-semibold rounded-full px-3 py-1 text-sm shadow-sm hover:bg-[#f5ad00] disabled:opacity-40">
+                className="shrink-0 inline-flex items-center gap-1.5 bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 font-semibold rounded-full px-3 py-1 text-sm shadow-sm disabled:opacity-40">
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />Show packages</button>
             </li>))}
         </ul>)}
-    </div>
+    </section>
   );
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4">
-      <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><ClipboardList className="w-5 h-5 text-[#FDB813]" aria-hidden="true" />Search history</h3>
-      <p className="text-sm text-slate-500 mt-0.5">Trip requests you agreed with Kai. Select Show packages to see Kai&apos;s packages for one in the chat.</p>
-      <div className="mt-3">
-        {!signedIn ? <p className="text-sm text-slate-500">Sign in to Kai&apos;s chat to see your search history.</p>
-          : failed ? <p className="text-sm text-red-600">{failed}</p>
-          : !data ? <p className="text-sm text-slate-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading your search history&hellip;</p>
-          : <>
-              {data.error && <p className="text-sm text-red-600 mb-2">{data.error}</p>}
-              {group("Your searches", "newest first", data.mine, "None yet. Select Find Trip Packages in Kai's chat, then Search now.")}
-              {group("Lab requests", "saved by prepare_request.py", data.lab, "None yet.")}
-            </>}
+    <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4 shadow-sm">
+      <div className="flex items-start gap-3 pb-4 mb-4 border-b border-slate-100">
+        <div className="rounded-xl p-2 bg-gradient-to-br from-indigo-500 to-purple-600 shrink-0"><ClipboardList className="w-5 h-5 text-white" aria-hidden="true" /></div>
+        <div>
+          <h3 className="text-lg font-bold text-slate-900">Search history</h3>
+          <p className="text-sm text-slate-500">Trip requests you agreed with Kai. <b className="font-semibold text-slate-700">Show packages</b> opens Kai&apos;s picks in the chat.</p>
+        </div>
       </div>
+      {!signedIn ? <p className="text-sm text-slate-500">Sign in to Kai&apos;s chat to see your search history.</p>
+        : failed ? <p className="text-sm text-red-600">{failed}</p>
+        : !data ? <p className="text-sm text-slate-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading your search history&hellip;</p>
+        : <>
+            {data.error && <p className="text-sm text-red-600 mb-2">{data.error}</p>}
+            {group("Your searches", "newest first", data.mine, "None yet. In Kai's chat, select Find Trip Packages, then Search now.")}
+            {group("Lab requests", "saved by prepare_request.py", data.lab, "None yet. Run prepare_request.py in the lab.")}
+          </>}
     </div>
   );
 }
@@ -741,7 +763,7 @@ function TravelerSignIn({ onSignedIn }: { onSignedIn: (username: string) => void
       <h4 className="font-bold text-slate-900">Sign in to chat with Kai</h4>
       <p className="text-sm text-slate-500 mt-1">Kai remembers your conversation.</p>
       <button type="button" disabled={busy} onClick={() => signIn({ demo: "bob" })}
-        className="mt-4 w-full px-3 py-2 rounded-xl border border-indigo-200 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
+        className="mt-4 w-full px-3 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-sm font-semibold text-white shadow-sm hover:shadow-md transition-all disabled:opacity-50">
         Sign in as Bob
       </button>
       <div className="mt-1 text-[11px] text-slate-400 text-center">The demo traveler that setup created</div>
@@ -750,7 +772,7 @@ function TravelerSignIn({ onSignedIn }: { onSignedIn: (username: string) => void
           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-indigo-400" />
         <input value={password} onChange={e => setPassword(e.target.value)} type="password" autoComplete="current-password" placeholder="Password" maxLength={256}
           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-indigo-400" />
-        <button disabled={busy || !username.trim() || !password} className="w-full py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2">
+        <button disabled={busy || !username.trim() || !password} className="w-full py-2 rounded-lg bg-gradient-to-r from-indigo-500 to-purple-600 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2">
           {busy && <Loader2 className="w-4 h-4 animate-spin" />} Sign in
         </button>
       </form>
@@ -844,7 +866,7 @@ function ToolRows({ steps }: { steps: KaiStep[] }) {
               {s.state === "failed" && " · failed"}
             </span>
             <span className="h-1.5 rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
-              {s.ms != null && <span className={`block h-full rounded-full ${slow ? "bg-orange-500" : s.state === "failed" ? "bg-red-400" : "bg-[#FDB813]"}`} style={{ width: `${Math.max(4, Math.round((s.ms / max) * 100))}%` }} />}
+              {s.ms != null && <span className={`block h-full rounded-full ${slow ? "bg-orange-500" : s.state === "failed" ? "bg-red-400" : "bg-indigo-500"}`} style={{ width: `${Math.max(4, Math.round((s.ms / max) * 100))}%` }} />}
             </span>
             <span className={`text-right tabular-nums ${slow ? "text-amber-700 font-medium" : "text-slate-400"}`}>{s.ms != null ? secs(s.ms) : s.state === "running" ? "…" : ""}</span>
           </li>
@@ -901,6 +923,14 @@ function LiveProgress({ steps, start, showTools, label }: { steps: KaiStep[]; st
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
 
+// Shown on Home before the first search; selecting one runs a destination search.
+const POPULAR: { name: string; note: string }[] = [
+  { name: "Mallorca", note: "Beaches and coves" }, { name: "Santorini", note: "Greek island views" },
+  { name: "Barcelona", note: "City and beach" }, { name: "Kyoto", note: "Temples and gardens" },
+  { name: "Banff", note: "Mountain lakes" }, { name: "Zermatt", note: "Ski and snow" },
+  { name: "Serengeti", note: "Safari" }, { name: "Reykjavik", note: "Northern lights" },
+];
+
 type Tab = "Destinations" | "Flights" | "Hotels" | "Activities" | "Cars" | "Plan Trip" | "Search history";
 type SearchTab = Exclude<Tab, "Plan Trip" | "Search history">;
 type Component = "Flights" | "Hotels" | "Activities" | "Cars";
@@ -947,14 +977,14 @@ export default function Home() {
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState<string | null>(null);
   // Set when a search is missing a required field, or before the first search
-  const [hint, setHint] = useState<string | null>("Type a search or pick a saved search.");
+  const [hint, setHint] = useState<string | null>("");
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   useEffect(() => { scrollToBottom(); }, [messages]);
 
   // What each tab needs before it searches; an empty search returns nothing
   function missingField(kind: SearchTab, q?: string): string | null {
-    if (kind === "Destinations") return (q ?? destQ).trim() ? null : "Enter what you are looking for, for example: places where i can surf.";
+    if (kind === "Destinations") return (q ?? destQ).trim() ? null : "";  // empty: stay idle, no message
     if (kind === "Flights") {
       if (!flightFrom.trim() || !flightTo.trim()) return "Enter where you fly from and where you fly to.";
       if (!flightDate) return "Pick a departure date.";
@@ -975,7 +1005,7 @@ export default function Home() {
   async function runSearch(kind: SearchTab, q?: string) {
     const missing = missingField(kind, q);
     setSearchErr(null);
-    if (missing) {
+    if (missing !== null) {
       setResults([]);
       setMeta({ count: 0 });
       setHint(missing);
@@ -1136,7 +1166,7 @@ export default function Home() {
     setResults([]);
     setMeta({ count: 0 });
     setSearchErr(null);
-    setHint(tab === "Plan Trip" || tab === "Search history" ? null : "Fill in the search, then select Search.");
+    setHint(tab === "Plan Trip" || tab === "Search history" ? null : "");
   }
 
   function switchComponent(c: Component) {
@@ -1596,10 +1626,15 @@ export default function Home() {
       <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[1fr_var(--chat-w)] min-h-0 overflow-hidden">
         {/* Left: Search */}
         <div className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
-          <p className="text-slate-500 text-base mb-6">
-            Search live travel inventory &mdash; destinations, flights, hotels &amp; activities &mdash; powered by SQL Server full-text search.
-          </p>
+          <div className="flex items-center gap-6 bg-gradient-to-r from-indigo-50 to-amber-50 border border-slate-200 rounded-2xl p-4 sm:p-5 mb-6">
+            <div className="flex-1">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-1">Where to next?</h2>
+              <p className="text-slate-600 text-base">
+                Search live travel inventory &mdash; destinations, flights, hotels &amp; activities &mdash; powered by SQL Server.
+              </p>
+            </div>
+            <Scene kind="beach" seed="atlas-home" className="hidden sm:block w-56 md:w-64 rounded-xl shadow-sm" />
+          </div>
 
           {/* Tabs */}
           <div className="flex gap-0 border-b-2 border-slate-200 mb-5 overflow-x-auto">
@@ -1630,16 +1665,13 @@ export default function Home() {
               </div>
             )}
             {activeTab === "Destinations" && (
-              <div className="flex flex-col gap-2">
-                {SAVED_SEARCH_ROWS.map(row => (
-                  <div key={row.label} className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-slate-500 w-24">{row.label}:</span>
-                    {row.searches.map(q => (
-                      <button key={q} type="button" onClick={() => { setDestQ(q); runSearch("Destinations", q); }} disabled={searching}
-                        className="text-sm text-indigo-700 border border-indigo-200 rounded-full px-3 py-1 hover:bg-indigo-50">{q}</button>
-                    ))}
-                  </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-slate-500 mr-1">{SAVED_SEARCH_ROWS[0].label}:</span>
+                {SAVED_SEARCH_ROWS[0].searches.map(q => (
+                  <button key={q} type="button" onClick={() => { setDestQ(q); runSearch("Destinations", q); }} disabled={searching}
+                    className="text-xs text-indigo-700 border border-indigo-200 rounded-full px-2.5 py-0.5 hover:bg-indigo-50">{q}</button>
                 ))}
+                <MoreToTry disabled={searching} onPick={q => { setDestQ(q); runSearch("Destinations", q); }} />
               </div>
             )}
             {activeTab !== "Destinations" && activeTab !== "Plan Trip" && (
@@ -1656,11 +1688,11 @@ export default function Home() {
             {activeTab === "Activities" && ActivitiesForm()}
             {activeTab === "Cars" && CarsForm()}
 
-            {/* Contextual "+ Add" quick links (Expedia-style bundling) */}
-            <div className="flex flex-wrap gap-2 pt-1">
+            {/* "+ Add" links to build the rest of the trip */}
+            <div className="flex flex-wrap gap-3">
               {addLinks(activeTab).map(t => (
                 <button key={t} onClick={() => switchTab(t)}
-                  className="text-sm font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 px-3 py-1.5 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors">
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
                   <Plus className="w-3 h-3" /> Add {t === "Flights" ? "a flight" : t === "Hotels" ? "a hotel" : t === "Cars" ? "a car" : "activities"}
                 </button>
               ))}
@@ -1669,8 +1701,9 @@ export default function Home() {
             <div className="flex items-center gap-2 text-sm text-slate-500">
               {searching ? <><Loader2 className="w-3 h-3 animate-spin" /> Searching...</>
                 : searchErr ? <span className="text-red-500">Error: {searchErr}</span>
+                : hint === "" ? null
                 : hint ? <span className="text-amber-700">{hint}</span>
-                : <span>{meta.count} results{meta.ms != null ? ` \u00b7 ${meta.ms}ms` : ""}{meta.source ? ` \u00b7 ${meta.source}` : ""}</span>}
+                : <MetaLine count={meta.count} ms={meta.ms} source={meta.source} />}
             </div>
           </div>
 
@@ -1683,7 +1716,24 @@ export default function Home() {
               <ResultCard key={i} tab={cardKind} r={r}
                 onAdd={tabComponent ? () => addToTrip(tabComponent, r) : undefined} />
             ))}
-            {!searching && results.length === 0 && !searchErr && !hint && (
+            {!searching && results.length === 0 && !searchErr && hint === "" && activeTab === "Destinations" && (
+              <div className="sm:col-span-2">
+                <h3 className="text-lg font-bold text-slate-900 mb-3">Popular destinations</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {POPULAR.map(d => (
+                    <button key={d.name} type="button" onClick={() => { setDestQ(d.name); runSearch("Destinations", d.name); }}
+                      className="group text-left bg-white border border-slate-200 rounded-xl overflow-hidden hover:shadow-md hover:border-indigo-200 transition-all">
+                      <Scene kind={sceneFor(d.name, d.note)} seed={d.name} className="w-full" />
+                      <div className="px-3 py-2">
+                        <div className="font-semibold text-slate-900 text-sm">{d.name}</div>
+                        <div className="text-xs text-slate-500">{d.note}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!searching && results.length === 0 && !searchErr && hint === null && (
               <div className="text-base text-slate-400">No results &mdash; try a different search.</div>
             )}
           </div>
@@ -1732,7 +1782,7 @@ export default function Home() {
                 </span>
               </span>
             </h3>
-            <p className="text-base text-slate-600 mt-2 leading-relaxed">
+            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
               Agent Kai specializes in seamless island getaways, coastal escapes, and effortless global itineraries.
               Whether you are chasing hidden beaches, luxury resorts, or last-minute flight deals, Kai navigates the
               details so you can simply show up and explore.
@@ -1748,10 +1798,10 @@ export default function Home() {
             {traveler && (
               <div className="grid grid-cols-2 gap-2 mt-3" role="group" aria-label="Kai's trip packages">
                 <button type="button" onClick={startIntent} disabled={isLoading}
-                  className="inline-flex items-center justify-center gap-2 bg-[#FDB813] text-slate-900 font-semibold rounded-xl shadow-sm hover:shadow-md hover:bg-[#f5ad00] transition-all disabled:opacity-40 px-3 py-2 text-sm">
+                  className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 font-semibold rounded-xl shadow-sm hover:shadow-md transition-all disabled:opacity-40 px-3 py-2 text-sm">
                   <Sparkles className="w-4 h-4" aria-hidden="true" />Find Trip Packages</button>
                 <button type="button" onClick={() => switchTab("Search history")} aria-pressed={activeTab === "Search history"}
-                  className={`inline-flex items-center justify-center gap-2 border-2 border-[#FDB813] text-slate-900 font-semibold rounded-xl hover:bg-amber-50 transition-all px-3 py-1.5 text-sm ${activeTab === "Search history" ? "bg-amber-50" : "bg-white"}`}>
+                  className={`inline-flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 font-semibold rounded-xl shadow-sm hover:shadow-md transition-all px-3 py-2 text-sm ${activeTab === "Search history" ? "ring-2 ring-indigo-300 ring-offset-1" : ""}`}>
                   <ClipboardList className="w-4 h-4" aria-hidden="true" />Search history</button>
               </div>
             )}
@@ -1781,7 +1831,7 @@ export default function Home() {
                 <p className="text-sm text-slate-500 mb-5">Kai will guide you step by step &mdash; destination, flights, hotels, activities, and booking.</p>
                 <div className="flex flex-wrap justify-center gap-3">
                   <button onClick={startWizard} className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105">{"\u2708\ufe0f"} Start Planning My Trip</button>
-                  <button onClick={startIntent} className="inline-flex items-center gap-2 bg-[#FDB813] text-slate-900 px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg hover:bg-[#f5ad00] transition-all hover:scale-105"><Sparkles className="w-4 h-4" aria-hidden="true" />Find Trip Packages</button>
+                  <button onClick={startIntent} className="inline-flex items-center gap-2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 px-6 py-3 rounded-full text-base font-semibold hover:shadow-lg transition-all hover:scale-105"><Sparkles className="w-4 h-4" aria-hidden="true" />Find Trip Packages</button>
                 </div>
               </div>
             ) : (
@@ -1791,8 +1841,8 @@ export default function Home() {
                     {msg.role === "assistant" && showTools && msg.steps && msg.steps.length > 0 && (
                       <div className="max-w-[85%] mb-1.5"><ToolChips steps={msg.steps} /></div>
                     )}
-                    <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-base leading-relaxed ${msg.role === "user" ? "bg-[#F3F4F6] text-slate-900 rounded-br-md" : "bg-[#FFFFFF] text-slate-800 rounded-bl-md border border-[#F3F4F6] border-l-4 border-l-[#FDB813] shadow-sm"}`}>
-                      {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-800 mb-1 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#FDB813]" aria-hidden="true" />Kai</div>}
+                    <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${msg.role === "user" ? "bg-[#F3F4F6] text-slate-900 rounded-br-md" : "bg-[#FFFFFF] text-slate-800 rounded-bl-md border border-[#F3F4F6] border-l-4 border-l-indigo-500 shadow-sm"}`}>
+                      {msg.role === "assistant" && <div className="text-xs font-semibold text-slate-800 mb-1 flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-indigo-500" aria-hidden="true" />Kai - Your travel planner</div>}
                       {msg.role === "user" ? <div className="whitespace-pre-wrap">{msg.content}</div>
                         : msg.blocked ? <BlockedNotice kind={msg.blocked} text={msg.content} />
                         : msg.packages ? <KaiPackages result={msg.packages} onCite={openRecord} />
@@ -1828,7 +1878,7 @@ export default function Home() {
                         {msg.chips.map(c => c === TYPE_OWN ? (
                           <button key={c} type="button" onClick={() => inputRef.current?.focus()} className="text-sm border border-dashed border-slate-300 text-slate-600 rounded-full px-3 py-1 hover:bg-slate-50">{c}</button>
                         ) : (
-                          <button key={c} type="button" onClick={() => sendMessage(c)} className={`text-sm rounded-full px-3 py-1 border ${c === ADD_MORE ? "border-dashed border-[#FDB813] text-slate-800 hover:bg-amber-50" : "border-[#FDB813] bg-amber-50 text-slate-900 hover:bg-[#FDB813]"}`}>{c}</button>
+                          <button key={c} type="button" onClick={() => sendMessage(c)} className={`text-sm rounded-full px-3 py-1 border ${c === ADD_MORE ? "border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50" : "border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"}`}>{c}</button>
                         ))}
                       </div>
                     )}
@@ -1852,6 +1902,76 @@ export default function Home() {
         </div>
       </div>
     </main>
+  );
+}
+
+// "6 results · 142ms · TravelAI.usp_App_SearchDestinations (fuzzy + full-text + vector, RRF)"
+// shown as a count, a timing chip, the procedure name and one colored chip per search.
+const METHOD_CLS: [RegExp, string][] = [
+  [/fuzzy/i, "bg-amber-50 border-amber-200 text-amber-800"],
+  [/full-?text/i, "bg-sky-50 border-sky-200 text-sky-800"],
+  [/vector|meaning/i, "bg-violet-50 border-violet-200 text-violet-800"],
+  [/graph/i, "bg-emerald-50 border-emerald-200 text-emerald-800"],
+  [/rrf/i, "bg-indigo-50 border-indigo-200 text-indigo-800"],
+];
+// "More to try": one colored group per search, the same colors as the "Found by" chips.
+const TRY_STYLE: Record<string, { head: string; chip: string; dot: string }> = {
+  Fuzzy: { head: "text-amber-700 bg-amber-50", chip: "border-amber-300 hover:bg-amber-50", dot: "bg-amber-400" },
+  "Full-text": { head: "text-sky-700 bg-sky-50", chip: "border-sky-300 hover:bg-sky-50", dot: "bg-sky-400" },
+  Meaning: { head: "text-violet-700 bg-violet-50", chip: "border-violet-300 hover:bg-violet-50", dot: "bg-violet-400" },
+};
+function MoreToTry({ disabled, onPick }: { disabled?: boolean; onPick: (q: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" disabled={disabled} onClick={() => setOpen(!open)} aria-expanded={open}
+        className="inline-flex items-center gap-1 text-xs font-semibold text-white rounded-full px-3 py-0.5 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 shadow-sm hover:shadow-md hover:brightness-110 transition-all disabled:opacity-50">
+        <Sparkles className="w-3 h-3" aria-hidden="true" />More to try {open ? "\u25b4" : "\u25be"}
+      </button>
+      {open && (
+        <div role="listbox" className="absolute left-0 top-full mt-1 z-30 w-64 bg-white border border-slate-200 rounded-lg shadow-lg py-1 text-xs">
+          {SAVED_SEARCH_ROWS.slice(1).map(r => {
+            const [name, what] = r.label.split(":").map(t => t.trim());
+            const st = TRY_STYLE[name] ?? TRY_STYLE.Meaning;
+            return (
+              <div key={r.label} role="group" aria-label={r.label}>
+                <div className={`flex items-center gap-1.5 px-2.5 py-1 font-bold ${st.head}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} aria-hidden="true" />{name}
+                  <span className="font-normal text-slate-500">{what}</span>
+                </div>
+                {r.searches.map(q => (
+                  <button key={q} type="button" role="option" aria-selected={false} onClick={() => { setOpen(false); onPick(q); }}
+                    className={`block w-full text-left pl-5 pr-2.5 py-1 text-slate-700 border-l-2 ml-2.5 ${st.chip}`}>{q}</button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MetaLine({ count, ms, source }: { count?: number; ms?: number | null; source?: string }) {
+  const m = source?.match(/^\s*([^(]+?)\s*(?:\((.*)\))?\s*$/);
+  const proc = m?.[1] ?? source;
+  const methods = (m?.[2] ?? "").split(/[+,]/).map(t => t.trim()).filter(Boolean);
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="font-semibold text-slate-800">{count ?? 0} result{count === 1 ? "" : "s"}</span>
+      {ms != null && <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600"><Clock className="w-3 h-3" />{ms} ms</span>}
+      {proc && <code className="text-xs px-2 py-0.5 rounded-md bg-slate-900 text-slate-100 font-mono">{proc}</code>}
+      {methods.map(t => (
+        <span key={t} className={`text-xs px-2 py-0.5 rounded-md border font-medium ${(METHOD_CLS.find(([re]) => re.test(t)) ?? [null, "bg-slate-50 border-slate-200 text-slate-700"])[1]}`}>{t}</span>
+      ))}
+    </span>
   );
 }
 
@@ -1975,12 +2095,19 @@ function ResultCard({ tab, r, onAdd }: { tab: SearchTab; r: Row; onAdd?: () => v
       </>
     );
   }
+  const kind = tab === "Destinations" ? sceneFor(r.title, r.climate, r.tags)
+    : tab === "Flights" ? "flight" : tab === "Hotels" ? "hotel" : tab === "Cars" ? "road"
+    : sceneFor(r.name, r.tags, r.city);
+  const seed = String(r.title ?? r.name ?? r.flightNumber ?? r.model ?? "");
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-5 hover:border-indigo-200 hover:shadow-md transition-all flex flex-col">
-      <div className="flex-1">{body}</div>
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-indigo-200 hover:shadow-md transition-all flex flex-col">
+      <div className="flex-1 p-5 flex gap-4 items-start">
+        <Scene kind={kind} seed={seed} className={`${tab === "Destinations" ? "w-32" : "w-24"} rounded-lg`} />
+        <div className="flex-1 min-w-0">{body}</div>
+      </div>
       {onAdd && (
         <button onClick={onAdd}
-          className="mt-3 w-full py-2 text-sm font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors flex items-center justify-center gap-1.5">
+          className="mx-5 mb-5 py-2 text-sm font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors flex items-center justify-center gap-1.5">
           <Plus className="w-3.5 h-3.5" /> Add to trip
         </button>
       )}

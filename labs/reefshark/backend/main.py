@@ -369,7 +369,11 @@ def graph_neighborhood(destination: str = Query(..., max_length=100), q: str = Q
     """One destination's corner of the Lab 3 travel graph, for the picture on Hybrid Search."""
     import hybrid_view
     if destination not in hybrid_view.rank.destination_descriptions():
-        raise HTTPException(status_code=404, detail="Unknown destination")
+        # The list is cached on first use; destinations seeded later (Pattern 4 adds
+        # Mallorca, Crete...) are missing until it is reloaded.
+        hybrid_view.rank._descriptions = None
+        if destination not in hybrid_view.rank.destination_descriptions():
+            raise HTTPException(status_code=404, detail="Unknown destination")
     return hybrid_view.neighborhood(destination, q)
 
 

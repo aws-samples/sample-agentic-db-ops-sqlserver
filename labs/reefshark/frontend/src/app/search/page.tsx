@@ -5,8 +5,9 @@
 // Every value on the page comes from the run; nothing is scripted.
 
 import { useState, useEffect, useCallback, type ReactNode } from "react";
-import { Loader2, Search, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronRight, X } from "lucide-react";
+import { Loader2, Search, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronRight, X, Zap, Sparkles } from "lucide-react";
 import Header from "../components/Header";
+import Scene, { sceneFor } from "../components/Scene";
 import { consoleHeaders, ensureConsoleSession } from "../components/consoleToken";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/app";
@@ -54,8 +55,8 @@ type Resp = {
 };
 
 const RETRIEVERS: { key: string; name: string; where: string; finds: string; score: string; color: string }[] = [
-  { key: "fuzzy", name: "Fuzzy", where: "usp_RetrieveFuzzy · JARO_WINKLER_SIMILARITY", finds: "the spelling detective: catches names even when misspelled, so Barcelna still finds Barcelona", score: "similarity", color: "sky" },
-  { key: "fulltext", name: "Full-text", where: "usp_RetrieveFulltext · FREETEXTTABLE", finds: "the keyword scanner: finds the exact words in destination descriptions, such as beach, island and coast", score: "rank", color: "amber" },
+  { key: "fuzzy", name: "Fuzzy", where: "usp_RetrieveFuzzy · JARO_WINKLER_SIMILARITY", finds: "the spelling detective: catches names even when misspelled, so Barcelna still finds Barcelona", score: "similarity", color: "amber" },
+  { key: "fulltext", name: "Full-text", where: "usp_RetrieveFulltext · FREETEXTTABLE", finds: "the keyword scanner: finds the exact words in destination descriptions, such as beach, island and coast", score: "rank", color: "sky" },
   { key: "vector", name: "Vector", where: "usp_RetrieveVector · VECTOR_DISTANCE", finds: "the vibe reader: looks past the words to the meaning, such as a relaxed family trip by the sea", score: "cosine distance", color: "purple" },
   { key: "graph", name: "Graph", where: "Amazon Neptune · travel ontology (SPARQL)", finds: "the fact checker: connects real travel facts, such as the best months, who a place suits and direct flights", score: "graph score", color: "emerald" },
 ];
@@ -71,7 +72,7 @@ const SHORT: Record<string, string> = { fuzzy: "F", fulltext: "T", vector: "V", 
 function StageTitle({ n, title, children }: { n: number; title: string; children?: ReactNode }) {
   return (
     <div className="flex items-baseline gap-3 mb-3">
-      <span className="w-6 h-6 shrink-0 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">{n}</span>
+      <span className="w-6 h-6 shrink-0 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-xs font-bold flex items-center justify-center shadow-sm">{n}</span>
       <h2 className="text-base font-bold text-slate-900 whitespace-nowrap shrink-0">{title}</h2>
       <span className="text-sm text-slate-500">{children}</span>
     </div>
@@ -88,12 +89,12 @@ function RankBadge({ retriever, rank }: { retriever: string; rank?: number }) {
 function RetrieverCard({ meta, data }: { meta: typeof RETRIEVERS[number]; data?: Retriever }) {
   const c = COLOR[meta.color];
   return (
-    <div className={`bg-white rounded-lg border border-t-4 shadow-sm ${c.border} p-3 flex flex-col`}>
+    <div className={`bg-white rounded-2xl border border-t-4 shadow-sm ${c.border} p-4 flex flex-col`}>
       <div className="flex items-center justify-between">
         <h3 className={`text-sm font-bold ${c.text}`}>{meta.name}</h3>
-        {data && data.state === "ok" && <span className="text-xs text-slate-400">{data.ms.toLocaleString("en-US")} ms</span>}
+        {data && data.state === "ok" && <span className="text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 tabular-nums">{data.ms.toLocaleString("en-US")} ms</span>}
       </div>
-      <div className="text-[11px] text-slate-500 font-mono mt-0.5">{meta.where}</div>
+      <code className="block text-[11px] text-indigo-700 mt-0.5 truncate" title={meta.where}>{meta.where}</code>
       <div className={`text-xs text-slate-600 mt-1 pb-2 border-b ${c.line}`}>Finds {meta.finds}</div>
       {meta.key === "graph" && data?.linked && data.linked.length > 0 && (
         <div className={`mt-2 pb-2 border-b ${c.line}`}>
@@ -419,41 +420,51 @@ export default function HybridSearchPage() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <Header />
       <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold">How Kai Finds the Right Trip</h1>
-          <div className="mt-2 grid gap-4 md:grid-cols-2 items-start">
-          <div className="text-slate-600">
-            <p>
-              Real travel requests are messy. People pack typos, rough ideas, family needs and strict flight rules into one
-              sentence, and no single search method can handle all of that. Kai&apos;s{" "}
-              <code className="text-sm bg-slate-100 px-1 rounded">search_destinations</code> tool solves it in three acts:
-            </p>
-            <ol className="mt-1 list-decimal pl-5 space-y-0.5">
-              <li><b>Investigate:</b> four specialist searches read the request from different angles, three in SQL Server 2025 and one in Amazon Neptune.</li>
-              <li><b>Weigh the clues:</b> a formula (RRF) combines their results.</li>
-              <li><b>Judge:</b> a reranker (Cohere Rerank 3.5) reads the evidence and picks the best match.</li>
+        <div className="flex items-center gap-3 bg-gradient-to-r from-indigo-50 to-white border border-slate-200 rounded-2xl px-5 py-4 shadow-sm">
+          <div className="rounded-xl p-2.5 bg-gradient-to-br from-indigo-500 to-purple-600 shrink-0"><Zap className="w-5 h-5 text-white" aria-hidden="true" /></div>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">How Kai Finds the Right Trip</h1>
+            <p className="text-sm text-slate-500">Kai&apos;s <code className="text-xs bg-white border border-slate-200 px-1 rounded text-indigo-700">search_destinations</code> tool, one stage at a time. Every value comes from the run.</p>
+          </div>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 items-stretch">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm text-sm text-slate-600">
+            <p>Real travel requests are messy: typos, rough ideas, family needs and flight rules in one sentence. No single search handles all of that, so Kai works in three acts:</p>
+            <ol className="mt-2 space-y-1.5">
+              {[
+                ["Investigate", "four specialist searches read the request from different angles: three in SQL Server 2025, one in Amazon Neptune."],
+                ["Weigh the clues", "a formula (RRF) combines their results."],
+                ["Judge", "a reranker (Cohere Rerank 3.5) reads the evidence and picks the best match."],
+              ].map(([t, d], i) => (
+                <li key={t} className="flex gap-2">
+                  <span className="w-5 h-5 shrink-0 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold flex items-center justify-center">{i + 1}</span>
+                  <span><b className="text-slate-800">{t}:</b> {d}</span>
+                </li>
+              ))}
             </ol>
           </div>
-          <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm text-indigo-900">
-            <b>Follow Bob&apos;s story:</b> Bob&apos;s family wants a July beach trip from London with a toddler and a dog, and Bob
-            misspells one guess (&quot;Barcelna&quot;). Run <b>Bob&apos;s request</b>, then switch <b>Include the graph</b> off and on to see the turning point.
-            <ul className="mt-1 list-disc pl-5 space-y-0.5">
-              <li><b>Without the graph (guesswork):</b> Barcelona comes first (about 0.31). Text search follows the name Bob typed and the beach keywords, with no facts to check July, families or flights.</li>
-              <li><b>With the graph (the breakthrough):</b> Crete (about 0.70) and Mallorca (about 0.59) move to the front. The graph adds the facts behind them: right for July, suits families, direct flights from London.</li>
-            </ul>
-          </div>
+          <div className="flex gap-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 text-sm text-indigo-950 shadow-sm">
+            <Scene kind="beach" seed="bob" className="hidden sm:block w-28 rounded-xl self-start" />
+            <div>
+              <b>Follow Bob&apos;s story:</b> a July beach trip from London with a toddler and a dog, and one misspelled guess (&quot;Barcelna&quot;).
+              Run <b>Bob&apos;s request</b>, then switch <b>Include the graph</b> off and on.
+              <ul className="mt-2 space-y-1">
+                <li className="flex gap-2"><span className="mt-1 w-2 h-2 rounded-full bg-slate-400 shrink-0" /><span><b>Without the graph:</b> Barcelona comes first (about 0.31). Text search follows the name Bob typed and the beach words.</span></li>
+                <li className="flex gap-2"><span className="mt-1 w-2 h-2 rounded-full bg-emerald-500 shrink-0" /><span><b>With the graph:</b> Crete (about 0.70) and Mallorca (about 0.59) move to the front: right for July, suits families, direct from London.</span></li>
+              </ul>
+            </div>
           </div>
         </div>
 
         {/* Request */}
-        <div className="bg-white rounded-lg border border-slate-300 shadow-sm p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
           <form onSubmit={e => { e.preventDefault(); remember(query); run(query); }} className="flex gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input value={query} onChange={e => setQuery(e.target.value)} maxLength={500}
-                className="w-full pl-9 pr-3 py-2.5 border-2 border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400" placeholder="Describe a trip" />
+                className="w-full pl-9 pr-3 py-2.5 border-2 border-slate-200 rounded-xl focus:outline-none focus:border-indigo-400" placeholder="Describe a trip" />
             </div>
-            <button disabled={loading || !query.trim()} className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg font-semibold disabled:opacity-50 inline-flex items-center gap-2">
+            <button disabled={loading || !query.trim()} className="px-5 py-2.5 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white rounded-xl font-semibold shadow-sm disabled:opacity-50 inline-flex items-center gap-2">
               {loading && <Loader2 className="w-4 h-4 animate-spin" />} Search
             </button>
           </form>
@@ -461,37 +472,37 @@ export default function HybridSearchPage() {
             {[...GROUPS.map(g => ({ g, list: examples.filter(e => e.group === g) as Saved[] })), { g: "Your searches", list: mine }]
               .filter(r => r.list.length).map(r => (
               <div key={r.g} className="flex flex-wrap items-center gap-1.5">
-                <span className="w-28 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{r.g}</span>
+                <span className="w-28 shrink-0 text-[11px] font-bold uppercase tracking-wide text-indigo-700">{r.g}</span>
                 {r.list.map(e => {
                   const on = query.trim() === e.q;
                   const own = !e.group;
                   return (
                     <span key={e.q} title={e.tests ? `${e.q}\n\nTests: ${e.tests}` : e.q}
-                      className={`group inline-flex items-center rounded-full border text-sm transition-colors ${on ? "bg-purple-600 border-purple-600 text-white" : own ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50" : "bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100"}`}>
+                      className={`group inline-flex items-center rounded-full border text-sm transition-colors ${on ? "bg-gradient-to-r from-indigo-500 to-purple-600 border-transparent text-white shadow-sm" : own ? "bg-white border-slate-300 text-slate-700 hover:bg-slate-50" : "bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100"}`}>
                       <button type="button" disabled={loading} onClick={() => setQuery(e.q)} title="Fill the search box; then select Search" className="pl-3 pr-1 py-1">{e.label}</button>
                       <button type="button" aria-label={own ? `Delete ${e.label}` : `Hide ${e.label}`} title={own ? "Delete" : "Hide this example"}
                         onClick={() => own ? store(mine.filter(x => x.q !== e.q), hidden) : store(mine, [...hidden, e.q])}
-                        className={`mr-1 rounded-full p-0.5 opacity-40 group-hover:opacity-100 ${on ? "hover:bg-purple-700" : "hover:bg-purple-200"}`}><X className="w-3 h-3" /></button>
+                        className={`mr-1 rounded-full p-0.5 opacity-40 group-hover:opacity-100 ${on ? "hover:bg-white/20" : "hover:bg-indigo-200"}`}><X className="w-3 h-3" /></button>
                     </span>
                   );
                 })}
               </div>
             ))}
             {hidden.length > 0 && (
-              <button type="button" onClick={() => store(mine, [])} className="ml-[7.5rem] text-xs text-slate-500 hover:text-purple-700 underline">
+              <button type="button" onClick={() => store(mine, [])} className="ml-[7.5rem] text-xs text-slate-500 hover:text-indigo-700 underline">
                 Show {hidden.length} hidden example{hidden.length > 1 ? "s" : ""}
               </button>
             )}
           </div>
-          {selected?.tests && <div className="mt-2.5 rounded-md bg-purple-50/60 border border-purple-100 px-3 py-1.5 text-xs text-slate-600"><span className="font-semibold text-purple-800">What it tests:</span> {selected.tests}</div>}
-          <div className="flex items-center mt-3">
-            <label className={`ml-auto flex items-center gap-2 text-sm ${data && !data.graph_ready ? "text-slate-400" : "text-slate-700"}`}
+          {selected?.tests && <div className="mt-2.5 rounded-lg bg-indigo-50/60 border border-indigo-100 px-3 py-1.5 text-xs text-slate-600"><span className="font-semibold text-indigo-800">What it tests:</span> {selected.tests}</div>}
+          <div className="flex items-center gap-3 mt-3 pt-3 border-t border-slate-100">
+            {data && <span className="inline-flex items-center gap-1 text-xs rounded-full bg-slate-100 text-slate-600 px-2.5 py-1 tabular-nums">Whole run {data.total_ms.toLocaleString("en-US")} ms</span>}
+            <label className={`ml-auto flex items-center gap-2 text-sm font-semibold rounded-full border px-3 py-1 ${data && !data.graph_ready ? "text-slate-400 border-slate-200" : graphOn ? "text-emerald-800 border-emerald-300 bg-emerald-50" : "text-slate-600 border-slate-300 bg-white"}`}
               title={data && !data.graph_ready ? "Build the graph in Lab 2, Pattern 4, step 1.3 Graph search" : "Compare the pipeline with and without the graph retriever"}>
               <input type="checkbox" role="switch" checked={graphOn} disabled={!!data && !data.graph_ready} onChange={e => setUseGraph(e.target.checked)} className="accent-emerald-600" />
               Include the graph
             </label>
           </div>
-          {data && <div className="text-xs text-slate-400 mt-2">Whole run {data.total_ms.toLocaleString("en-US")} ms</div>}
           {error && <div className="text-sm text-red-600 mt-2">{error}</div>}
         </div>
 
@@ -504,9 +515,9 @@ export default function HybridSearchPage() {
               { n: 3, href: "#rerank", title: "Rerank", line: `Cohere Rerank 3.5 · ${stage.rerank_ms.toLocaleString("en-US")} ms`,
                 sub: stage.final[0] ? `top pick: ${stage.final[0].destination} (${stage.final[0].relevance.toFixed(2)})` : (stage.rerank_error ?? "no result") },
             ].map((c, i) => (
-              <a key={c.n} href={c.href} className="relative bg-white rounded-lg border border-slate-200 px-4 py-2.5 hover:border-indigo-300">
+              <a key={c.n} href={c.href} className="relative bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm hover:border-indigo-300 hover:shadow-md transition-all">
                 <div className="flex items-center gap-2 font-semibold text-slate-900">
-                  <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[11px] flex items-center justify-center">{c.n}</span>{c.title}
+                  <span className="w-5 h-5 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[11px] flex items-center justify-center">{c.n}</span>{c.title}
                   {i < 2 && <span className="hidden md:block absolute -right-2 top-1/2 -translate-y-1/2 text-slate-300 z-10" aria-hidden="true">&#9654;</span>}
                 </div>
                 <div className="text-xs text-slate-600 mt-1">{c.line}</div>
@@ -517,8 +528,8 @@ export default function HybridSearchPage() {
         )}
 
         {!data && !loading && (
-          <div className="bg-white rounded-lg border border-dashed border-slate-300 p-6 text-center text-slate-600">
-            Pick a request above, or type your own and press <b>Search</b>. Each search calls Amazon Bedrock and Neptune, so it runs only when you ask.
+          <div className="flex items-center justify-center gap-2 bg-white rounded-2xl border border-dashed border-indigo-200 p-6 text-center text-slate-600">
+            <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" aria-hidden="true" />Pick a request above, or type your own and press <b>Search</b>. Each search calls Amazon Bedrock and Neptune, so it runs only when you ask.
           </div>
         )}
         {!data && loading && (
@@ -539,9 +550,9 @@ export default function HybridSearchPage() {
               score = &Sigma; 1 / ({k} + rank) over the lists that returned it{graphOn ? "" : " (graph left out)"}. No single loud signal wins: a destination that
               several specialists find scores higher than one that tops just one list. Hover an RRF score to see how it adds up.
             </StageTitle>
-            <div className="bg-white rounded-lg border border-slate-300 shadow-sm overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-indigo-200 shadow-sm overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-xs text-slate-700 bg-slate-100 border-b-2 border-slate-900">
+                <thead className="text-xs uppercase tracking-wide text-indigo-900 bg-indigo-50 border-b-2 border-indigo-500">
                   <tr>
                     <th className="text-left font-medium px-3 py-2 w-10">#</th>
                     <th className="text-left font-medium px-3 py-2">Destination</th>
@@ -551,12 +562,12 @@ export default function HybridSearchPage() {
                 </thead>
                 <tbody>
                   {stage?.fused.map((f, i) => (
-                    <tr key={f.destination} className="border-b border-slate-900 last:border-0">
+                    <tr key={f.destination} className="border-b border-indigo-200 last:border-0 hover:bg-indigo-50/50">
                       <td className="px-3 py-1.5 text-slate-400">{i + 1}</td>
-                      <td className="px-3 py-1.5 font-medium">{f.destination}</td>
+                      <td className="px-3 py-1.5 font-medium"><span className="flex items-center gap-2"><Scene kind={sceneFor(f.destination)} seed={f.destination} className="w-10 rounded" />{f.destination}</span></td>
                       {used.map(u => <td key={u} className="px-2 py-1.5 text-center"><RankBadge retriever={u} rank={f.parts[u]} /></td>)}
-                      <td className="px-3 py-1.5 text-right font-mono text-xs"
-                        title={Object.values(f.parts).map(r => `1/(${k}+${r})`).join(" + ")}>{f.score.toFixed(4)}</td>
+                      <td className="px-3 py-1.5 text-right"
+                        title={Object.values(f.parts).map(r => `1/(${k}+${r})`).join(" + ")}><span className="font-mono text-xs font-semibold rounded-md bg-indigo-50 text-indigo-800 px-2 py-0.5">{f.score.toFixed(4)}</span></td>
                     </tr>
                   ))}
                   {stage && stage.fused.length === 0 && <tr><td colSpan={used.length + 3} className="px-3 py-3 text-slate-500">No retriever returned a destination.</td></tr>}
@@ -578,13 +589,14 @@ export default function HybridSearchPage() {
                 const key = `${graphOn}-${f.destination}`;
                 const isOpen = open === key || (open === null && i === 0);  // the top pick starts open
                 return (
-                  <div key={key} className={`bg-white rounded-lg border shadow-sm ${isOpen ? "border-indigo-300" : "border-slate-300"}`}>
+                  <div key={key} className={`bg-white rounded-2xl border shadow-sm transition-all ${isOpen ? "border-indigo-300 ring-1 ring-indigo-100" : "border-slate-200 hover:border-indigo-200"}`}>
                     <button onClick={() => setOpen(isOpen ? "none" : key)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left">
                       {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                       <span className="w-5 text-slate-400 text-sm">{i + 1}</span>
-                      <span className="font-semibold w-36">{f.destination}</span>
+                      <Scene kind={sceneFor(f.destination)} seed={f.destination} className="w-14 rounded-md" />
+                      <span className="font-semibold w-32 flex items-center gap-1.5">{f.destination}{i === 0 && <span className="text-[10px] font-semibold uppercase tracking-wide bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">Top</span>}</span>
                       <span className="flex-1 flex items-center gap-2">
-                        <span className="h-2 rounded bg-indigo-500" style={{ width: `${Math.max(4, f.relevance * 100) * 2}px` }} />
+                        <span className="h-2 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500" style={{ width: `${Math.max(4, f.relevance * 100) * 2}px` }} />
                         <span className="text-xs font-mono text-slate-600">{f.relevance.toFixed(3)}</span>
                       </span>
                       <span className="text-xs text-slate-500 w-32 text-right">fusion rank {f.fused_rank} <Move from={f.fused_rank} to={i + 1} /></span>
@@ -595,7 +607,7 @@ export default function HybridSearchPage() {
                     {isOpen && (
                       <div className="px-11 pb-3 text-sm space-y-2">
                         <div className="text-xs text-slate-500">What the reranker read for {f.destination} [{f.record}]</div>
-                        <p className="text-slate-700 bg-slate-50 border border-slate-200 rounded p-2 text-xs leading-relaxed">{f.card}</p>
+                        <p className="text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs leading-relaxed">{f.card}</p>
                         {graphOn && (
                           <div className="pt-1">
                             <div className="text-xs text-slate-500 mb-1">The evidence file for {f.destination}: facts from the travel graph that the reranker read</div>
@@ -616,7 +628,7 @@ export default function HybridSearchPage() {
               })}
             </div>
             {stage && other && stage.final[0] && other.final[0] && (
-              <div className="mt-3 text-sm bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-emerald-900">
+              <div className="mt-3 text-sm bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-emerald-900 shadow-sm">
                 {graphOn ? "With" : "Without"} the graph, the top pick is <b>{stage.final[0].destination}</b> at relevance {stage.final[0].relevance.toFixed(3)}.{" "}
                 {graphOn ? "Without" : "With"} it: <b>{other.final[0].destination}</b> at {other.final[0].relevance.toFixed(3)}.
                 <div className="mt-1"><b>The takeaway:</b> text search alone follows keywords and names. The graph brings in real-world facts, which shows why a destination actually fits.</div>
