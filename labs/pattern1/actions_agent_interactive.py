@@ -11,7 +11,7 @@ from typing import Dict, Any
 
 import sys
 
-from action_hooks import ApprovalHook, AuditHook, AuditTable, OneActionHook, RequestContext
+from action_hooks import ApprovalHook, AuditHook, AuditTable, OneActionHook, PrecheckHook, RequestContext
 
 # Configuration from environment variables
 DB_INSTANCE_ID = os.getenv('DB_INSTANCE_ID', 'dbops-infra-sqlserver')
@@ -320,6 +320,59 @@ def _table_from_create_index(statement: str):
     return '.'.join(parts[-2:])
 
 
+def _parse_create_index(statement: str):
+    """(index name, table, [key columns], [include columns]) from a CREATE INDEX, or None."""
+    m = re.search(r'INDEX\s+\[?([A-Za-z_][A-Za-z0-9_]*)\]?\s+ON\s+((?:\[?[A-Za-z_][A-Za-z0-9_]*\]?\.){0,2}'
+                  r'\[?[A-Za-z_][A-Za-z0-9_]*\]?)\s*\(([^)]*)\)(?:\s*INCLUDE\s*\(([^)]*)\))?', statement, re.IGNORECASE)
+    if not m:
+        return None
+    cols = lambda txt: [re.sub(r'\s+(ASC|DESC)$', '', c.strip(), flags=re.IGNORECASE).strip('[] ')
+                        for c in (txt or '').split(',') if c.strip()]
+    parts = [p.strip('[]') for p in m.group(2).split('.')]
+    table = '.'.join(parts[-2:]) if len(parts) > 1 else 'dbo.' + parts[0]
+    return m.group(1), table, cols(m.group(3)), cols(m.group(4))
+
+
+def index_precheck(statement: str):
+    """Is this CREATE INDEX needed? Returns (verdict, message) with verdict 'skip', 'warn' or 'ok'.
+
+    skip: an index with this name, or with the same key columns in the same order, already exists.
+    warn: the key columns are already carried by another index (as keys or INCLUDE columns).
+    """
+    parsed = _parse_create_index(statement)
+    if not parsed:
+        return 'ok', ''
+    name, table, keys, _ = parsed
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT i.name, c.name AS col, ic.key_ordinal, ic.is_included_column
+            FROM sys.indexes i
+            JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+            JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+            WHERE i.object_id = OBJECT_ID(%s) AND i.name IS NOT NULL
+            ORDER BY i.name, ic.key_ordinal""", (table,))
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+    indexes = {}
+    for ix, col, ordinal, included in rows:
+        entry = indexes.setdefault(ix, {'keys': [], 'include': []})
+        (entry['include'] if included else entry['keys']).append(col)
+    lower = lambda xs: [x.lower() for x in xs]
+    if any(ix.lower() == name.lower() for ix in indexes):
+        return 'skip', f'Index {name} already exists on {table}. No change made.'
+    for ix, entry in indexes.items():
+        if lower(entry['keys']) == lower(keys):
+            return 'skip', f'{table} already has {ix} on ({", ".join(entry["keys"])}). No change made.'
+    carriers = [ix for ix, e in indexes.items() if set(lower(keys)) <= set(lower(e['keys'] + e['include']))]
+    if carriers:
+        return 'warn', (f'({", ".join(keys)}) is already carried by {", ".join(carriers)}; '
+                        'a new index adds write cost on every insert and update for little benefit.')
+    return 'ok', ''
+
+
 @tool
 def create_index(create_index_statement: str, reason: str = "") -> Dict[str, Any]:
     """Create an index on the database. MEDIUM-RISK action requiring approval.
@@ -345,6 +398,14 @@ def create_index(create_index_statement: str, reason: str = "") -> Dict[str, Any
                 return {'status': 'error', 'error': f'Dangerous operation detected: {d.strip()}. Rejected.'}
 
         # Note: ONLINE=ON requires Enterprise Edition. Do not auto-add.
+
+        # The same check the pre-check hook runs before approval, for callers without the hook.
+        try:
+            verdict, message = index_precheck(create_index_statement)
+        except Exception:
+            verdict, message = 'ok', ''
+        if verdict == 'skip':
+            return {'status': 'no_change', 'message': message}
 
         # Execute
         conn = get_db_connection()
@@ -1067,7 +1128,9 @@ def _log_audit(record: Dict[str, Any]) -> None:
 approval_hook = ApprovalHook(WRITE_TOOLS, _risk_of, _request_approval, APPROVAL_TIMEOUT_MINUTES)
 # Every write tool call becomes one row in the approval table (dbops-approval-requests), and so
 # does a request the Bedrock guardrail blocked: the SRE dashboard's Approval history and alerts.
-ACTION_HOOKS = [REQUEST_CONTEXT, OneActionHook(WRITE_TOOLS), approval_hook,
+# Pre-check: an index that already exists is refused before anyone is asked to approve it.
+precheck_hook = PrecheckHook({'create_index': lambda i: index_precheck(str(i.get('create_index_statement', '')))})
+ACTION_HOOKS = [REQUEST_CONTEXT, OneActionHook(WRITE_TOOLS), precheck_hook, approval_hook,
                 AuditHook(WRITE_TOOLS, sink=_log_audit, approval_hook=approval_hook, table=AuditTable(),
                           context=REQUEST_CONTEXT, risk_of=_risk_of, guardrail_id=GUARDRAIL_ID)]
 

@@ -367,6 +367,47 @@ class ApprovalHook(HookProvider):
         return f'Not run: the approval request failed ({detail}). No change was made.'
 
 
+PRECHECK_PREFIX = 'Pre-check: '
+
+
+class PrecheckHook(HookProvider):
+    """Deterministic checks before a write tool asks anyone to approve it.
+
+    checks maps a tool name to check(tool_input) -> (verdict, message):
+      'skip'  no change is needed (for example the index already exists): the call is cancelled
+              before approval, so nobody is asked to approve a no-op
+      'warn'  the change is allowed but doubtful: the message is added to the request's reason,
+              so the approver sees it next to the SQL
+      'ok'    nothing to add
+    A check that fails (database unreachable) never blocks: the call goes on as before.
+    """
+
+    def __init__(self, checks: Dict[str, Callable[[Dict[str, Any]], Any]]):
+        self.checks = dict(checks)
+
+    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
+        # After OneActionHook (also SDK_FIRST, registered earlier), before ApprovalHook.
+        registry.add_callback(BeforeToolCallEvent, self._before_tool, order=HookOrder.SDK_FIRST)
+
+    def _before_tool(self, event: BeforeToolCallEvent) -> None:
+        check = self.checks.get(event.tool_use.get('name'))
+        if not check or event.cancel_tool:
+            return
+        tool_input = event.tool_use.get('input') or {}
+        try:
+            verdict, message = check(tool_input)
+        except Exception as e:
+            print(f"  [Pre-check] skipped: {type(e).__name__}", flush=True)
+            return
+        if verdict == 'skip':
+            print(f"  [Pre-check] {message}", flush=True)
+            event.cancel_tool = PRECHECK_PREFIX + message
+        elif verdict == 'warn':
+            print(f"  [Pre-check] {message}", flush=True)
+            reason = str(tool_input.get('reason', '')).strip()
+            tool_input['reason'] = (reason + ' | ' if reason else '') + 'Pre-check warning: ' + message
+
+
 class OneActionHook(HookProvider):
     """At most one write tool call per request. The first write call attempted takes the slot."""
 
@@ -483,6 +524,7 @@ class AuditHook(HookProvider):
         name, outcome = record['tool'], record['outcome']
         aid, astatus = record['approval_id'], record['approval_status']
         one_change = event.cancel_message == OneActionHook.MESSAGE
+        precheck = str(event.cancel_message or '').startswith(PRECHECK_PREFIX)
         ran = outcome != 'cancelled'
 
         if aid.startswith('REQ-') and not one_change:
@@ -496,7 +538,9 @@ class AuditHook(HookProvider):
         sql_key = SQL_INPUTS.get(name)
         sql = str(tool_input.get(sql_key, '')) if sql_key else ''
         risk = self.risk_of(name)
-        if one_change:
+        if precheck:
+            status, via, by = 'blocked', 'pre-check (no change needed)', 'pre-check'
+        elif one_change:
             status, via, by = 'blocked', 'one-change hook', 'one-change hook'
         elif aid == 'terminal':
             status = 'cancelled' if (not ran and astatus == 'approved') else (astatus or 'approved')
