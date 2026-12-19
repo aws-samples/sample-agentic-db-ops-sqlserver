@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import boto3  # noqa: E402
 
 from common import REGION, kai_sql, sql  # noqa: E402
-import kai_compare as kc  # noqa: E402
+import lab_style as kc  # noqa: E402
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")
 _bedrock = boto3.client("bedrock-runtime", region_name=REGION)

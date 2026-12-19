@@ -4,7 +4,7 @@
 # The workshop runs this once when your environment starts, so Kai is already deployed.
 # Run it again after you change Kai's code (kai_layers.py, agent_kai.py or their tools):
 #
-#   bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh
+#   bash /workshop/labs/pattern3/agentcore/deploy_kai.sh
 #
 # Kai is built from kai_layers.py (Pattern 3) with agentcore/main_layers.py. KAI_LAYER=4, the
 # default, is the Kai the workshop deploys: the guardrails and the conversation, kept in AgentCore
@@ -22,7 +22,11 @@ set -euo pipefail
 
 NAME="${KAI_RUNTIME_NAME:-agent_kai}"
 AGENTCORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Kai is pattern3 (agent_kai.py, kai_layers.py); its search tools are pattern4;
+# common.py and lab_style.py are shared.
 SRC="$(cd "$AGENTCORE_DIR/.." && pwd)"
+P4="$(cd "$SRC/../pattern4" && pwd)"
+SHARED="$(cd "$SRC/../shared" && pwd)"
 
 # Settings come from the environment; /etc/environment has them when run at boot.
 for v in AWS_REGION AGENTCORE_ROLE_ARN SUBNET1 SUBNET2 SECURITY_GROUP_ID DB_SECRET_ID NEPTUNE_ENDPOINT; do
@@ -49,7 +53,7 @@ KAI_USE_ADMIN_LOGIN="${KAI_USE_ADMIN_LOGIN:-0}"
 if [ "$KAI_USE_ADMIN_LOGIN" != "1" ] && ! aws secretsmanager describe-secret --region "$AWS_REGION" \
      --secret-id dbops-infra-sqlserver-secret-kai >/dev/null 2>&1; then
   echo "Kai's login secret dbops-infra-sqlserver-secret-kai is missing, so Kai is not deployed."
-  echo "Run: python3 /workshop/labs/hybrid_rag/create_kai_login.py"
+  echo "Run: python3 /workshop/labs/pattern3/create_kai_login.py"
   exit 1
 fi
 
@@ -69,8 +73,8 @@ echo "2. Package"
 STAGE="$BUILD/stage"; ZIP="$BUILD/agent_kai.zip"
 rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
 cp -r "$BUILD/deps/." "$STAGE/"
-cp "$SRC"/common.py "$SRC"/graph_search.py "$SRC"/rank.py "$SRC"/agent_kai.py "$SRC"/stay_rules.py "$STAGE/"
-cp -r "$SRC/ops" "$SRC/queries" "$STAGE/"
+cp "$SHARED"/common.py "$SHARED"/lab_style.py "$P4"/graph_search.py "$P4"/rank.py "$P4"/stay_rules.py "$SRC"/agent_kai.py "$STAGE/"
+cp -r "$P4/ops" "$P4/queries" "$STAGE/"
 if [ -n "$KAI_LAYER" ]; then
   cp "$SRC/kai_layers.py" "$STAGE/"
   cp "$AGENTCORE_DIR/main_layers.py" "$STAGE/main.py"

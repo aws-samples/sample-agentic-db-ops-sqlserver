@@ -485,7 +485,7 @@ def chat_result(job_id: str, traveler: dict = Depends(require_traveler)):
     return kai_client.result(traveler["traveler_id"], job_id)
 
 
-# Pattern 4: Kai's ranked packages for the saved trip request (labs/hybrid_rag/ask_kai.py). Same gate as
+# Pattern 4: Kai's ranked packages for the saved trip request (labs/pattern4/ask_kai.py). Same gate as
 # the chat: it calls Amazon Bedrock in the participant's account, so it takes the Code Editor token and a
 # signed-in traveler, and each job belongs to that traveler.
 class KaiPackagesStart(BaseModel):
@@ -514,7 +514,7 @@ def kai_packages_result(job_id: str, traveler: dict = Depends(require_traveler))
     return kai_packages.result(traveler["traveler_id"], job_id[:64])
 
 
-# Pattern 4 intent mapping (kai_intent.py, the steps of labs/hybrid_rag/prepare_request.py): Kai asks
+# Pattern 4 intent mapping (kai_intent.py, the steps of labs/pattern4/prepare_request.py): Kai asks
 # before it searches, the traveler agrees a contract, and "Search with this" saves the request and starts
 # the packages above for it. Same gate as the packages. The Claude steps are background jobs.
 class KaiIntentStart(BaseModel):

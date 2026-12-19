@@ -45,7 +45,7 @@ if os.getenv("KAI_USE_ADMIN_LOGIN") != "1":
             SecretId=KAI_SECRET_ID)
     except Exception as e:
         raise SystemExit(f"Kai's login secret {KAI_SECRET_ID} cannot be read ({type(e).__name__}), so Kai will not "
-                         "start. Run: python3 /workshop/labs/hybrid_rag/create_kai_login.py") from e
+                         "start. Run: python3 /workshop/labs/pattern3/create_kai_login.py") from e
     os.environ["DB_SECRET_ID"] = KAI_SECRET_ID
 from common import GRAPH, REGION, local, sparql, sql
 from stay_rules import amenity_set, stay_fit

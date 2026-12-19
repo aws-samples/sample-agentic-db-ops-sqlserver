@@ -6,7 +6,7 @@
 # The workshop runs this once when your environment starts. Run it again after you change the
 # agent (agent.py), for example after you add execute_sql in Lab 1:
 #
-#   bash /workshop/labs/action_agent/deploy_action_agent.sh
+#   bash /workshop/labs/pattern2/deploy_action_agent.sh
 #
 # What it does:
 #   1. Installs the agent's Python dependencies for the runtime (Python 3.12, arm64), once.
@@ -55,8 +55,8 @@ echo "2. Package"
 STAGE="$BUILD/stage"; ZIP="$BUILD/action_agent.zip"
 rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
 cp -r "$BUILD/deps/." "$STAGE/"
-cp "$HERE/agent.py" "$HERE/main.py" "$LABS/interactive_agents/actions_agent_interactive.py" \
-   "$LABS/interactive_agents/action_hooks.py" "$STAGE/"
+cp "$HERE/agent.py" "$HERE/main.py" "$LABS/pattern1/actions_agent_interactive.py" \
+   "$LABS/pattern1/action_hooks.py" "$STAGE/"
 find "$STAGE" -name "__pycache__" -prune -exec rm -rf {} +
 "$PY" - "$STAGE" "$ZIP" <<'PY'
 import os, sys, zipfile

@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import sql  # noqa: E402
 import run_search  # noqa: E402
-import kai_compare as kc  # noqa: E402
+import lab_style as kc  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 

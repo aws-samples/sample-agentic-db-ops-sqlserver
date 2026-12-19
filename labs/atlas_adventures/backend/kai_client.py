@@ -75,7 +75,7 @@ def _init_jobs():
 _init_jobs()
 
 NOT_DEPLOYED = ("Agent Kai isn't ready yet. Your environment deploys it as `agent_kai` when it starts. "
-                "If Kai still doesn't answer, run `bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh` "
+                "If Kai still doesn't answer, run `bash /workshop/labs/pattern3/agentcore/deploy_kai.sh` "
                 "in Code Editor (**Lab 3, page 4.1 Agent Kai**), then ask me again.")
 GREETING = ("Hi, I'm **Agent Kai**, the Atlas Adventures travel planner. Tell me about your trip: where or "
             "what kind of place, when, who is travelling, where you fly from, and anything you need, such as "

@@ -56,7 +56,7 @@ def _run(secret_id, query, params, as_dict, database):
     except Exception as e:
         if secret_id == KAI_SECRET_ID:
             raise RuntimeError(f"Kai's login secret {KAI_SECRET_ID} cannot be read ({type(e).__name__}), so Kai will not "
-                               "query. Run: python3 /workshop/labs/hybrid_rag/create_kai_login.py") from e
+                               "query. Run: python3 /workshop/labs/pattern3/create_kai_login.py") from e
         raise
     conn = pymssql.connect(server=secret["host"], user=secret["username"], password=secret["password"],
                            port=int(secret["port"]), database=database, login_timeout=15, timeout=120)

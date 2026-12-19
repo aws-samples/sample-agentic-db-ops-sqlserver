@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
 from common import REGION, kai_sql as sql  # noqa: E402  (Kai reads as dbops_kai_agent)
 import run_search  # noqa: E402
-import kai_compare as kc  # noqa: E402
+import lab_style as kc  # noqa: E402
 from prepare_request import BOB  # noqa: E402  (Bob's request, the lab's worked example)
 
 MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-opus-5")

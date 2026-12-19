@@ -22,7 +22,7 @@ import boto3  # noqa: E402
 import pymssql  # noqa: E402
 
 from common import DB_SECRET_ID, REGION  # noqa: E402
-import kai_compare as kc  # noqa: E402
+import lab_style as kc  # noqa: E402
 
 DAY = "2027-07-10"
 SENTINEL = "2027-06-15 10:10:10"

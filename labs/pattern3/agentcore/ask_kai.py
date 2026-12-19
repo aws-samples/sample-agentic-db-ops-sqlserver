@@ -37,7 +37,7 @@ def invoke(prompt):
         time.sleep(15)
     if not runtime or runtime["status"] != "READY":
         state = runtime["status"] if runtime else "not deployed"
-        sys.exit(f"{NAME} is {state}. Run: bash /workshop/labs/hybrid_rag/agentcore/deploy_kai.sh")
+        sys.exit(f"{NAME} is {state}. Run: bash /workshop/labs/pattern3/agentcore/deploy_kai.sh")
     client = boto3.client("bedrock-agentcore", region_name=REGION, config=Config(read_timeout=300))
     response = client.invoke_agent_runtime(agentRuntimeArn=runtime["agentRuntimeArn"], qualifier="DEFAULT",
                                            runtimeSessionId=f"ask-kai-{uuid.uuid4()}",

@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boto3  # noqa: E402
 
 import disruption  # noqa: E402
-import kai_compare as kc  # noqa: E402
+import lab_style as kc  # noqa: E402
 from inject_delay import saved_flight  # noqa: E402
 from common import REGION, kai_sql  # noqa: E402
 
@@ -95,7 +95,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="show every booking line of the plan")
     a = ap.parse_args()
     if not a.flight:
-        sys.exit("No flight picked yet. Run: cd /workshop/labs/hybrid_rag/ops && python3 seed_itineraries.py")
+        sys.exit("No flight picked yet. Run: cd /workshop/labs/pattern4/ops && python3 seed_itineraries.py")
 
     alert = f"Operations alert: flight {a.flight} is delayed {a.delay} minutes. Who is affected and how do we recover?"
     print(kc._section("Alert to Kai"))

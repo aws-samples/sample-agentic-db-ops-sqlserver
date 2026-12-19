@@ -9,7 +9,7 @@ Create the procedures first: sql -i sql/enrich_stays.sql
 import argparse
 import time
 
-import kai_compare as kc
+import lab_style as kc
 from common import sql
 
 

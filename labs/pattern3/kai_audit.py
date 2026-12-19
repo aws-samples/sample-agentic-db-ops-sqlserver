@@ -12,7 +12,7 @@ import json
 import re
 import sys
 
-import kai_compare as kc
+import lab_style as kc
 from common import sql
 
 

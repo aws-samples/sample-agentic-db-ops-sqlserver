@@ -14,7 +14,7 @@ one minute without data and nobody approves an email that fast:
   2. execute_sql           runs the stored SQL of an approved request, exactly as approved.
 
 execute_sql is written below but not in TOOLS: in Lab 1 you add it and push the change with
-  bash /workshop/labs/action_agent/deploy_action_agent.sh
+  bash /workshop/labs/pattern2/deploy_action_agent.sh
 """
 import json
 import os

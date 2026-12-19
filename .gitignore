@@ -40,7 +40,7 @@ _test_stage/
 !labs/layers/*.zip
 
 # Lab 3 eval runs
-labs/hybrid_rag/eval_results/
+labs/pattern3/eval_results/
 
 # Atlas chat jobs (kai_client.py)
 labs/atlas_adventures/backend/kai_jobs.sqlite*

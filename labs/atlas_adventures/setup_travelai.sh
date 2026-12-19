@@ -17,7 +17,14 @@
 
 set -u
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-HYBRID_DIR="$SCRIPT_DIR/../hybrid_rag"
+LAB2_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+HYBRID_DIR="$LAB2_DIR/pattern4"   # Pattern 4: hybrid search
+KAI_DIR="$LAB2_DIR/pattern3"       # Pattern 3: Agent Kai
+# Lab 2 scripts import each other by name across the two pattern folders and shared/, so put all
+# three on Python's path (a .pth file in site-packages). Safe to write again.
+SITE_DIR="$(python3.11 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+mkdir -p "$SITE_DIR" && printf '%s\n' "$LAB2_DIR/shared" "$KAI_DIR" "$HYBRID_DIR" > "$SITE_DIR/atlas_lab2.pth" \
+  && echo "Lab 2 folders on the Python path ($SITE_DIR/atlas_lab2.pth)"
 TRAVELAI="$SCRIPT_DIR/load_generator/travelai"
 PY=python3.11
 if [ -z "${AWS_REGION:-}" ]; then
@@ -127,36 +134,36 @@ aws logs put-resource-policy --region "$AWS_REGION" --policy-name XRaySpansLogGr
   || echo "   Transaction Search not enabled; Lab 2 Deploy agents enables it."
 # Kai's least-privilege SQL login (schema-level read access), created before Kai is deployed
 # Fails closed: without this login, Kai is not deployed (it never falls back to the admin login).
-if python3.11 "$HYBRID_DIR/create_kai_login.py"; then KAI_LOGIN_OK=1; else
+if python3.11 "$KAI_DIR/create_kai_login.py"; then KAI_LOGIN_OK=1; else
   KAI_LOGIN_OK=0
   echo "   ERROR: Kai login not created, so Kai is not deployed. Fix the cause above, then run"
-  echo "   hybrid_rag/create_kai_login.py and agentcore/deploy_kai.sh."
+  echo "   pattern3/create_kai_login.py and agentcore/deploy_kai.sh."
 fi
 # Kai's safety guardrail: created now, off until the participant turns it on in agent_kai.py
 if id participant >/dev/null 2>&1; then
-  sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
+  sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$KAI_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
 else
-  python3.11 "$HYBRID_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
+  python3.11 "$KAI_DIR/create_safety_guardrail.py" || echo "   Safety guardrail not created; rerun create_safety_guardrail.py."
 fi
 # Pattern 3 Kai (kai_layers.py): the input guardrail and the grounding check its layers apply, and
 # the AgentCore Memory that keeps its Layer 4 conversations. All three are safe to create again.
 for script in create_layer_guardrails.py create_kai_memory.py; do
   if id participant >/dev/null 2>&1; then
-    sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$HYBRID_DIR/$script" || echo "   $script failed; rerun it."
+    sudo -u participant -H env AWS_REGION="$AWS_REGION" python3.11 "$KAI_DIR/$script" || echo "   $script failed; rerun it."
   else
-    python3.11 "$HYBRID_DIR/$script" || echo "   $script failed; rerun it."
+    python3.11 "$KAI_DIR/$script" || echo "   $script failed; rerun it."
   fi
 done
 # The Atlas site's Kai runs Pattern 3's Layer 4 with the travel graph. KAI_LAYER= (empty) deploys
 # agent_kai.py on its own (with main.py) instead.
 KAI_LAYER="${KAI_LAYER-4}"
-chmod 755 "$HYBRID_DIR/agentcore/deploy_kai.sh"
+chmod 755 "$KAI_DIR/agentcore/deploy_kai.sh"
 if [ "$KAI_LOGIN_OK" != "1" ]; then
   echo "   Kai not deployed: its least-privilege login is missing (see the error above)."
 elif id participant >/dev/null 2>&1; then
-  sudo -u participant -H env AWS_REGION="$AWS_REGION" KAI_LAYER="$KAI_LAYER" bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+  sudo -u participant -H env AWS_REGION="$AWS_REGION" KAI_LAYER="$KAI_LAYER" bash "$KAI_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
 else
-  KAI_LAYER="$KAI_LAYER" bash "$HYBRID_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
+  KAI_LAYER="$KAI_LAYER" bash "$KAI_DIR/agentcore/deploy_kai.sh" || echo "   Kai deploy failed; rerun agentcore/deploy_kai.sh."
 fi
 
 echo "10. Atlas demo travelers (Amazon Cognito sign-in for the chat)"

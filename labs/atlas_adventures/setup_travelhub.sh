@@ -96,17 +96,17 @@ python3 $SCRIPT_DIR/run_sql_file.py $SCRIPT_DIR/load_generator/travelhub/09_cars
 
 # The least-privilege SQL login the Action Agent runs as (object-level permissions only)
 echo "Creating the Action Agent's SQL login (dbops_action_agent)..."
-python3 $SCRIPT_DIR/../action_agent/create_agent_login.py || echo "   Login not created; the Action Agent will use the admin login. Rerun labs/action_agent/create_agent_login.py."
+python3 $SCRIPT_DIR/../pattern2/create_agent_login.py || echo "   Login not created; the Action Agent will use the admin login. Rerun labs/pattern2/create_agent_login.py."
 
 # The Action Agent (Lab 1) on AgentCore Runtime, registered as a remote agent in the
 # sql-server-dbops Agent Space so AWS Ops Agent can hand it fixes (Lab 2).
 echo "Deploying the Action Agent (dbops_action_agent) and registering it with the Agent Space..."
-ACTION_AGENT_DEPLOY="$SCRIPT_DIR/../action_agent/deploy_action_agent.sh"
+ACTION_AGENT_DEPLOY="$SCRIPT_DIR/../pattern2/deploy_action_agent.sh"
 chmod 755 "$ACTION_AGENT_DEPLOY"
 if id participant >/dev/null 2>&1; then
-  sudo -u participant -H bash "$ACTION_AGENT_DEPLOY" || echo "   Action Agent deploy failed; rerun labs/action_agent/deploy_action_agent.sh."
+  sudo -u participant -H bash "$ACTION_AGENT_DEPLOY" || echo "   Action Agent deploy failed; rerun labs/pattern2/deploy_action_agent.sh."
 else
-  bash "$ACTION_AGENT_DEPLOY" || echo "   Action Agent deploy failed; rerun labs/action_agent/deploy_action_agent.sh."
+  bash "$ACTION_AGENT_DEPLOY" || echo "   Action Agent deploy failed; rerun labs/pattern2/deploy_action_agent.sh."
 fi
 
 echo "TravelHub setup complete. Start load from the Atlas console."

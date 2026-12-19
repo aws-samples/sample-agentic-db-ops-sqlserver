@@ -425,7 +425,7 @@ def size_plan(n):
 
 
 def menu():
-    sys.path.insert(0, os.path.join(HERE, "..", "interactive_agents"))
+    sys.path.insert(0, os.path.join(HERE, "..", "pattern1"))
     import terminal_menu
     options = []
     for n in SIZES:

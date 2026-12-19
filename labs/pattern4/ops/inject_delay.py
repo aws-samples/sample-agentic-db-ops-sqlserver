@@ -15,7 +15,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
-import kai_compare as kc  # noqa: E402
+import lab_style as kc  # noqa: E402
 from disruption import MIN_CONNECTION, PARTY, assess  # noqa: E402
 
 
@@ -40,7 +40,7 @@ def main():
     ap.add_argument("--delay", type=int, default=120, help="minutes late (default 120)")
     a = ap.parse_args()
     if not a.flight:
-        sys.exit("No flight picked yet. Run: cd /workshop/labs/hybrid_rag/ops && python3 seed_itineraries.py")
+        sys.exit("No flight picked yet. Run: cd /workshop/labs/pattern4/ops && python3 seed_itineraries.py")
 
     print(kc._c("2", f"Running three graph queries in Amazon Neptune with delay={a.delay}..."))
     r = assess(a.flight, a.delay)

@@ -14,7 +14,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "interactive_agents"))
+sys.path.insert(0, os.path.join(HERE, "..", "pattern1"))
 import terminal_menu as menu  # noqa: E402
 import kai_compare as kc  # noqa: E402
 

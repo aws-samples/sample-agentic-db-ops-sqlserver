@@ -1,6 +1,6 @@
 """Pattern 4 intent mapping in the Atlas chat: agree the traveler's intent with Kai before any search runs.
 
-The same steps as labs/hybrid_rag/prepare_request.py, one chat turn at a time:
+The same steps as labs/pattern4/prepare_request.py, one chat turn at a time:
 1. POST /app/api/kai-intent {request}: Kai's questions (up to 3) and data warnings (up to 2).
 2. POST /app/api/kai-intent/contract {intent_id, answers}: the contract (where, when, who, must, want).
    The request JSON Kai drafted stays here, under a draft ID, until the traveler agrees.
@@ -20,7 +20,7 @@ import time
 import uuid
 
 import job_store
-import kai_packages  # puts labs/hybrid_rag on sys.path
+import kai_packages  # puts labs/pattern4 on sys.path
 
 MAX_REQUEST, MAX_ANSWER = 1000, 300
 EXPIRED = "That trip request has expired. Please tell Kai about your trip again."

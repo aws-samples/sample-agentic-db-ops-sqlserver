@@ -1,6 +1,6 @@
 """Hybrid Search page: the Lab 3 retrieval pipeline, one stage at a time.
 
-It runs the same code attendees run in Lab 3 (labs/hybrid_rag): the three SQL Server
+It runs the same code attendees run in Lab 3 (labs/pattern4): the three SQL Server
 retrievers (sql/retrievers.sql), the Neptune graph retriever (graph_search.py), reciprocal
 rank fusion and Cohere Rerank 3.5 (rank.py). It returns every stage, so the page can show
 what each retriever found, how RRF fused the lists, and how the reranker reordered them,
@@ -11,9 +11,12 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-HYBRID_DIR = os.getenv("HYBRID_RAG_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hybrid_rag"))
-if HYBRID_DIR not in sys.path:
-    sys.path.insert(0, HYBRID_DIR)
+# Lab 2 code: Pattern 4 (search), Pattern 3 (Kai) and the files they share.
+LAB2_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+HYBRID_DIR = os.getenv("HYBRID_RAG_DIR", os.path.join(LAB2_DIR, "pattern4"))
+for _d in (os.path.join(LAB2_DIR, "shared"), os.path.join(LAB2_DIR, "pattern3"), HYBRID_DIR):
+    if _d not in sys.path:
+        sys.path.insert(0, _d)
 
 import common  # noqa: E402  (Lab 3 helpers: sql(), sparql())
 import graph_search  # noqa: E402

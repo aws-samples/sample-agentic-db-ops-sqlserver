@@ -20,7 +20,7 @@ import kai_layers
 import kai_compare as kc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "interactive_agents"))
+sys.path.insert(0, os.path.join(HERE, "..", "pattern1"))
 kai_layers.kai = kai  # kai_layers needs the agent module for the region
 ACTOR = getpass.getuser()
 

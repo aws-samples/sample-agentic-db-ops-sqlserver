@@ -1,6 +1,6 @@
 """Pattern 4 in the Atlas chat: Kai's ranked packages for the traveler's saved trip request.
 
-The same code as labs/hybrid_rag/ask_kai.py (build()): hybrid search, rerank, one Claude call per
+The same code as labs/pattern4/ask_kai.py (build()): hybrid search, rerank, one Claude call per
 package that fills one row per need from the records, and the claim check in code. It takes about
 half a minute, longer than CloudFront waits for one request, so it runs as a background job:
 POST /app/api/kai-packages returns a job ID and the page polls GET /app/api/kai-packages/{job_id}.
@@ -16,9 +16,12 @@ import threading
 import time
 import uuid
 
-HYBRID_DIR = os.getenv("HYBRID_RAG_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hybrid_rag"))
-if HYBRID_DIR not in sys.path:
-    sys.path.insert(0, HYBRID_DIR)
+# Lab 2 code: Pattern 4 (search), Pattern 3 (Kai) and the files they share.
+LAB2_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+HYBRID_DIR = os.getenv("HYBRID_RAG_DIR", os.path.join(LAB2_DIR, "pattern4"))
+for _d in (os.path.join(LAB2_DIR, "shared"), os.path.join(LAB2_DIR, "pattern3"), HYBRID_DIR):
+    if _d not in sys.path:
+        sys.path.insert(0, _d)
 
 import job_store  # noqa: E402
 
