@@ -73,6 +73,23 @@ def show(memory_id):
         print(f"  {kc._c('36', s.get('name', ''))}  {s.get('type', '')}  {', '.join(s.get('namespaces', []))}")
 
 
+def _answer_text(blocks):
+    """The answer Kai submitted (submit_answer's claims), as one line of text."""
+    for b in blocks:
+        use = b.get("toolUse") if isinstance(b, dict) else None
+        if not use or use.get("name") != "submit_answer":
+            continue
+        claims = (use.get("input") or {}).get("claims", "")
+        if isinstance(claims, str):
+            try:
+                claims = json.loads(claims)
+            except ValueError:
+                return claims
+        items = claims if isinstance(claims, list) else [claims]
+        return " ".join(str(c.get("text", "")) if isinstance(c, dict) else str(c) for c in items).strip()
+    return ""
+
+
 def list_conversations(memory_id):
     c = _data()
     sessions = _sessions(c, memory_id)
@@ -83,9 +100,8 @@ def list_conversations(memory_id):
         return
     for s in sessions:
         events = _events(c, memory_id, s["sessionId"])
-        print()
-        print(f"  {kc._c('1', s['sessionId'])}  {kc._c('2', s['createdAt'].strftime('%Y-%m-%d %H:%M UTC'))}"
-              f"  {kc._c('2', str(len(events)) + ' events')}")
+        # Only what you and Kai said. Tool calls and tool results are counted, not printed.
+        lines, tools = [], 0
         for e in events:
             for p in e.get("payload", []):
                 conv = p.get("conversational")
@@ -96,17 +112,24 @@ def list_conversations(memory_id):
                     msg = json.loads(text).get("message", {})
                     blocks = msg.get("content", [])
                     role = msg.get("role", conv.get("role", "")).lower()
-                    text = next((b["text"] for b in blocks if "text" in b), "")
-                    if not text:
-                        kinds = [k for b in blocks for k in b if k in ("toolUse", "toolResult")]
-                        text = kc._c("2", f"[{', '.join(kinds) or 'no text'}]")
+                    tools += sum(1 for b in blocks if "toolUse" in b and b["toolUse"].get("name") != "submit_answer")
+                    text = " ".join(b["text"] for b in blocks if "text" in b and b["text"].strip() != "DONE")
+                    # Kai's answer is the input of submit_answer; the text after it is only "DONE"
+                    answer = _answer_text(blocks)
+                    if answer:
+                        text = answer
                 except (ValueError, AttributeError):
                     role = conv.get("role", "").lower()
-                if text.startswith("Your answer failed"):
+                text = " ".join(text.split("\n\n(Trip plan so far")[0].split())
+                if not text or text.startswith("Your answer failed"):
                     continue
                 who = kc._c("1", "You:") if role == "user" else kc._c("36", "Kai:")
-                line = " ".join(text.split("\n\n(Trip plan so far")[0].split())
-                print(f"    {who} {line[:110] + ('…' if len(line) > 110 else '')}")
+                lines.append(f"    {who} {text[:110] + ('…' if len(text) > 110 else '')}")
+        turns = sum(1 for l in lines if "You:" in l)
+        print()
+        print(f"  {kc._c('1', s['sessionId'])}  {kc._c('2', s['createdAt'].strftime('%Y-%m-%d %H:%M UTC'))}"
+              f"  {kc._c('2', f'{turns} questions · {tools} tool calls')}")
+        print("\n".join(lines) if lines else kc._c("2", "    (no messages)"))
 
 
 def clear(memory_id):
