@@ -113,7 +113,9 @@ def list_conversations(memory_id):
                     blocks = msg.get("content", [])
                     role = msg.get("role", conv.get("role", "")).lower()
                     tools += sum(1 for b in blocks if "toolUse" in b and b["toolUse"].get("name") != "submit_answer")
-                    text = " ".join(b["text"] for b in blocks if "text" in b and b["text"].strip() != "DONE")
+                    # Text next to a tool call is Kai thinking aloud ("I'll start by searching"), not an answer
+                    calls_tool = any("toolUse" in b for b in blocks)
+                    text = "" if calls_tool else " ".join(b["text"] for b in blocks if "text" in b and b["text"].strip() != "DONE")
                     # Kai's answer is the input of submit_answer; the text after it is only "DONE"
                     answer = _answer_text(blocks)
                     if answer:
@@ -124,7 +126,12 @@ def list_conversations(memory_id):
                 if not text or text.startswith("Your answer failed"):
                     continue
                 who = kc._c("1", "You:") if role == "user" else kc._c("36", "Kai:")
-                lines.append(f"    {who} {text[:110] + ('…' if len(text) > 110 else '')}")
+                line = f"    {who} {text[:110] + ('…' if len(text) > 110 else '')}"
+                # Kai may submit several drafts for one question; keep only the last one
+                if role != "user" and lines and lines[-1].startswith("    " + who):
+                    lines[-1] = line
+                else:
+                    lines.append(line)
         turns = sum(1 for l in lines if "You:" in l)
         print()
         print(f"  {kc._c('1', s['sessionId'])}  {kc._c('2', s['createdAt'].strftime('%Y-%m-%d %H:%M UTC'))}"
