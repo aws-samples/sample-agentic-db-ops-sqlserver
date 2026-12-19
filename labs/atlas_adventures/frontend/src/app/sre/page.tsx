@@ -94,7 +94,7 @@ export default function DBOpsPage() {
           <div className="rounded-xl p-2.5 bg-gradient-to-br from-indigo-500 to-purple-600 shrink-0"><Server className="w-5 h-5 text-white" aria-hidden="true" /></div>
           <div className="flex-1 min-w-0">
             <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">SRE Dashboard</h2>
-            <p className="text-sm text-slate-500">TravelHub on Amazon RDS for SQL Server: live load, alarms and approved changes.</p>
+            <p className="text-sm text-slate-500">TravelHub on SQL Server: live load, alarms and approved changes.</p>
           </div>
           <span className={`inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-2.5 py-1 ${metricsError ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
             <span className={`w-2 h-2 rounded-full ${metricsError ? "bg-red-500" : "bg-emerald-500 animate-pulse"}`} />
