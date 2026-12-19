@@ -174,12 +174,14 @@ class FareSearchRelease(BaseModel):
 
 @app.get("/app/api/faresearch/status")
 def faresearch_status():
+    import db
     import faresearch
     return faresearch.status()
 
 
 @app.post("/app/api/faresearch/{scenario}/start", dependencies=[Depends(require_console_token)])
 def faresearch_start(scenario: str, req: FareSearchStart):
+    import db
     import faresearch
     try:
         return faresearch.start(scenario, req.workers)
@@ -189,6 +191,7 @@ def faresearch_start(scenario: str, req: FareSearchStart):
 
 @app.post("/app/api/faresearch/{scenario}/stop", dependencies=[Depends(require_console_token)])
 def faresearch_stop(scenario: str):
+    import db
     import faresearch
     try:
         return faresearch.stop(None if scenario == "all" else scenario)
@@ -198,6 +201,7 @@ def faresearch_stop(scenario: str):
 
 @app.post("/app/api/faresearch/{scenario}/release", dependencies=[Depends(require_console_token)])
 def faresearch_release(scenario: str, req: FareSearchRelease):
+    import db
     import faresearch
     try:
         return faresearch.ship(scenario, req.kind)
@@ -638,8 +642,10 @@ if os.path.isdir(_FRONTEND_OUT):
 @app.on_event("startup")
 def _default_load():
     import threading
+    import db
     import faresearch
     threading.Thread(target=faresearch.start_default_load_on_boot, daemon=True).start()
+    threading.Thread(target=db.sample_cpu_forever, daemon=True).start()  # SRE chart history
 
 
 if __name__ == "__main__":

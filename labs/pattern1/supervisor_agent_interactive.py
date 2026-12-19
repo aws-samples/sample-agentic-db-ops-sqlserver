@@ -380,8 +380,50 @@ def _print_recap(question: str, answer: str, elapsed: float) -> None:
     print(f"{cyan}└{'─' * width}{reset}")
 
 
-def invoke_agent_runtime(agent_name: str, prompt: str, detail: str = '') -> Dict[str, Any]:
-    """Invoke local agent directly for testing. detail is shown on the step line, e.g. "session 95"."""
+# Data-gathering phases ask the specialist to CALL its tools, not to repeat their output.
+# Having the model re-type every result as output tokens was most of a step's time (about
+# 100 s for 3 to 6 tools); the results are taken from its conversation instead.
+RAW_SUFFIX = """
+
+Call every tool listed above in ONE turn, all at once. When the results are back, reply with
+the single word DONE. Do not repeat or summarize the results; they are passed on as they are."""
+RAW_RESULT_CHARS = int(os.getenv('RAW_RESULT_CHARS', '12000'))  # per tool, keeps the Supervisor's context small
+
+
+def _tool_results(messages) -> Dict[str, Any]:
+    """Map tool name -> result text from a Strands conversation (toolUse / toolResult blocks)."""
+    names, out = {}, {}
+    for m in messages or []:
+        for b in m.get('content', []) or []:
+            if not isinstance(b, dict):
+                continue
+            if 'toolUse' in b:
+                names[b['toolUse'].get('toolUseId')] = b['toolUse'].get('name', 'tool')
+            elif 'toolResult' in b:
+                r = b['toolResult']
+                parts = []
+                for c in r.get('content', []) or []:
+                    if 'text' in c:
+                        parts.append(c['text'])
+                    elif 'json' in c:
+                        parts.append(json.dumps(c['json'], default=str))
+                text = '\n'.join(parts)
+                if len(text) > RAW_RESULT_CHARS:
+                    text = text[:RAW_RESULT_CHARS] + f'... [{len(text) - RAW_RESULT_CHARS} more characters]'
+                name = names.get(r.get('toolUseId'), 'tool')
+                key, n = name, 2
+                while key in out:  # the same tool called twice
+                    key, n = f'{name}#{n}', n + 1
+                out[key] = text if r.get('status', 'success') == 'success' else f'ERROR: {text}'
+    return out
+
+
+def invoke_agent_runtime(agent_name: str, prompt: str, detail: str = '', raw: bool = False) -> Dict[str, Any]:
+    """Invoke local agent directly for testing. detail is shown on the step line, e.g. "session 95".
+
+    raw=True: a data-gathering phase. The agent calls its tools and the tool results are
+    returned as they are, in tool_results, instead of the model repeating them.
+    """
     import inspect, time as _time
     agents = _sub_agents()
     caller, label, started = '', agent_name, _time.perf_counter()
@@ -410,9 +452,12 @@ def invoke_agent_runtime(agent_name: str, prompt: str, detail: str = '') -> Dict
             _phase(caller)
             print(_c('2', f"  …     {label:<24} → {what[:40]:<40} → running"), flush=True)
         started = _time.perf_counter()
-        response = agent(prompt)
+        response = agent(prompt + RAW_SUFFIX if raw else prompt)
         seconds = _time.perf_counter() - started
         text = _extract_text(response)
+        results = _tool_results(getattr(agent, 'messages', [])) if raw else {}
+        if results:
+            text = json.dumps(results, indent=1, default=str)
         with _PRINT_LOCK:
             RUN_LOG.append({'agent': label, 'tool': caller, 'seconds': seconds})
         _step(label, caller, detail, seconds)
@@ -421,6 +466,8 @@ def invoke_agent_runtime(agent_name: str, prompt: str, detail: str = '') -> Dict
             more = f"\n… {len(raw) - 40} more lines" if len(raw) > 40 else ''
             with _PRINT_LOCK:
                 print(_c('2', textwrap.indent('\n'.join(raw[:40]) + more, '        │ ')), flush=True)
+        if results:
+            return {'tool_results': results}
         return {'response': text}
     except Exception as e:
         seconds = _time.perf_counter() - started
@@ -549,17 +596,15 @@ def invoke_wait_analysis() -> Dict[str, Any]:
     This is the fork point of the whole investigation and must run before any drill-down.
     Returns wait events by type plus load and CPU for context.
     """
-    prompt = """Return raw tool output only, for these tools, in this order. Use the last 60
-    minutes (minutes_back=60) where a tool takes a time window:
+    prompt = """Call these tools. Use the last 60 minutes (minutes_back=60) where a tool
+    takes a time window:
     1. get_cpu_utilization - CPU timeline
     2. get_freeable_memory - free memory
     3. get_free_storage and get_read_write_latency - free disk space and disk latency
     4. get_wait_events - wait event breakdown by type
-    5. get_database_load - Active Average Sessions timeline
+    5. get_database_load - Active Average Sessions timeline"""
 
-    Do not interpret. Return the numbers."""
-
-    return invoke_agent_runtime('database_health_agent', prompt)
+    return invoke_agent_runtime('database_health_agent', prompt, raw=True)
 
 @tool
 def invoke_performance_analysis() -> Dict[str, Any]:
@@ -584,14 +629,12 @@ def invoke_triage_scan() -> Dict[str, Any]:
     alarm watches, not simply the busiest session).
     Call get_memory_grants too when wait analysis showed RESOURCE_SEMAPHORE.
     """
-    prompt = """PHASE 1. Return raw tool output only:
+    prompt = """PHASE 1. Call these tools:
     1. get_active_requests - all live requests with wait_type, granted_memory_mb, elapsed_seconds
     2. get_memory_grants - grant queue state and per-query grants
-    3. get_blocking_sessions - blocking chains
+    3. get_blocking_sessions - blocking chains"""
 
-    Include every session_id. Do not interpret or rank."""
-
-    return invoke_agent_runtime('query_performance_agent', prompt)
+    return invoke_agent_runtime('query_performance_agent', prompt, raw=True)
 
 @tool
 def invoke_plan_analysis(session_id: int) -> Dict[str, Any]:
@@ -604,11 +647,9 @@ def invoke_plan_analysis(session_id: int) -> Dict[str, Any]:
     Args:
         session_id: session_id from invoke_triage_scan
     """
-    prompt = f"""PHASE 2. Call get_live_execution_plan with session_id={session_id}.
-    Return the raw tool output including every operator, the estimate/actual ratios,
-    all plan warnings and the memory grant detail. Do not interpret."""
+    prompt = f"""PHASE 2. Call get_live_execution_plan with session_id={session_id}."""
 
-    return invoke_agent_runtime('query_performance_agent', prompt, detail=f"session {session_id}")
+    return invoke_agent_runtime('query_performance_agent', prompt, detail=f"session {session_id}", raw=True)
 
 @tool
 def invoke_schema_analysis(table_name: str) -> Dict[str, Any]:
@@ -621,15 +662,13 @@ def invoke_schema_analysis(table_name: str) -> Dict[str, Any]:
     Args:
         table_name: table to inspect, e.g. "Flights"
     """
-    prompt = f"""PHASE 3. Return raw tool output only, for table '{table_name}':
+    prompt = f"""PHASE 3. Call these tools for table '{table_name}':
     1. get_table_schema('{table_name}')
     2. get_existing_indexes('{table_name}')
     3. get_statistics_health('{table_name}')
-    4. suggest_indexes('{table_name}')
+    4. suggest_indexes('{table_name}')"""
 
-    Do not interpret."""
-
-    return invoke_agent_runtime('query_performance_agent', prompt, detail=table_name)
+    return invoke_agent_runtime('query_performance_agent', prompt, detail=table_name, raw=True)
 
 @tool
 def verify_action_outcome(baseline_aas: float,
@@ -771,12 +810,9 @@ def invoke_plan_change_check(object_name: str = None,
     if baseline_plan_hash:
         args.append(f"baseline_plan_hash='{baseline_plan_hash}'")
 
-    prompt = (f"PHASE 5. Call verify_plan_changed({', '.join(args)}). "
-              "Return the raw tool output including the verdict, plan ages, "
-              "plan_generation_num, query_plan_hash values and the per-execution averages. "
-              "Do not interpret.")
+    prompt = f"PHASE 5. Call verify_plan_changed({', '.join(args)})."
 
-    return invoke_agent_runtime('query_performance_agent', prompt)
+    return invoke_agent_runtime('query_performance_agent', prompt, raw=True)
 
 
 @tool
@@ -1335,7 +1371,8 @@ def browse_answer(prompt: str, answer: str, seconds: float) -> str:
             [n for n in parts if n not in FIRST_SECTIONS and n not in SECTION_ORDER]
     fixable = 'Recommended fix' in parts
     while True:
-        options = extra + ['Assessment recap', 'Show everything']
+        # Show all output comes first: it is the most used choice and needs no scrolling.
+        options = ['Show all output'] + extra + ['Assessment recap']
         options += ['Apply the fix (needs approval)'] if fixable else []
         options += ['Ask another question', 'Exit']
         print()
@@ -1348,7 +1385,7 @@ def browse_answer(prompt: str, answer: str, seconds: float) -> str:
             return 'fix'
         if pick == 'Assessment recap':
             _print_recap(prompt, answer, seconds)
-        elif pick == 'Show everything':
+        elif pick == 'Show all output':
             _show(parts, list(parts))
             _print_recap(prompt, answer, seconds)
         else:

@@ -39,19 +39,62 @@ BUILD="${ACTION_AGENT_BUILD_DIR:-$HOME/.action_agent_build}"
 PY=$(command -v python3.11 || command -v python3)
 mkdir -p "$BUILD"
 
-echo "1. Dependencies"
+# ===== Output style (same look as the Supervisor) =====
+B=$'\e[1m'; D=$'\e[2m'; G=$'\e[32m'; Y=$'\e[33m'; C=$'\e[36m'; R=$'\e[31m'; N=$'\e[0m'
+T0=$SECONDS
+step() { printf "  ${G}✓${N}  %s  %-16s → %-44s → %4ss\n" "$1" "$2" "$3" "$4"; }
+run()  { printf "  ${D}…     %-16s → %s${N}\n" "$1" "$2"; }
+# The runtime as a small table: name, id, status, version (the account ID stays out of it)
+runtime_table() {
+  local title="$1" rid="$2" st ver gr ap
+  if [ -n "$rid" ]; then
+    read -r st ver gr ap < <(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$rid" \
+      --query "[status, agentRuntimeVersion, environmentVariables.BEDROCK_GUARDRAIL_ID, environmentVariables.APPROVAL_TABLE_NAME]" --output text)
+  else
+    st="not created yet"; ver="-"; gr="None"; ap="None"
+  fi
+  [ "$gr" = "None" ] && gr="not set (Lab 1 adds it)"
+  [ "$ap" = "None" ] && ap="not set (Lab 1 adds it)"
+  local stc="$Y"; [ "$st" = "READY" ] && stc="$G"
+  echo
+  echo "  ${B}${title}${N}"
+  echo "  ┌──────────────┬──────────────────────────────────────────────────┐"
+  printf "  │ %-12s │ ${C}%-48s${N} │\n" "runtime" "$NAME"
+  printf "  │ %-12s │ %-48s │\n" "id" "${rid:--}"
+  printf "  │ %-12s │ ${stc}%-48s${N} │\n" "status" "$st"
+  printf "  │ %-12s │ %-48s │\n" "version" "$ver"
+  printf "  │ %-12s │ %-48s │\n" "protocol" "A2A on AgentCore Runtime"
+  printf "  │ %-12s │ %-48s │\n" "guardrail" "$gr"
+  printf "  │ %-12s │ %-48s │\n" "approvals" "$ap"
+  echo "  └──────────────┴──────────────────────────────────────────────────┘"
+}
+
+ID=$(aws bedrock-agentcore-control list-agent-runtimes --region "$AWS_REGION" \
+  --query "agentRuntimes[?agentRuntimeName=='$NAME'].agentRuntimeId | [0]" --output text)
+[ "$ID" = "None" ] && ID=""
+
+echo
+printf "${C}${B}Action Agent deploy${N} ${D}%s${N}\n" "────────────────────────────────────────────────────────────────────"
+echo "  Packages agent.py, deploys it to AgentCore Runtime and registers it with AWS DevOps Agent."
+runtime_table "Before" "$ID"
+echo
+
+S=$SECONDS
 DEPS_KEY=$(sha256sum "$HERE/pyproject.toml" | cut -c1-16)
 if [ ! -f "$BUILD/deps/.built-$DEPS_KEY" ]; then
+  run "Dependencies" "installing Python 3.12 arm64 packages (first run only)"
   rm -rf "$BUILD/deps"
   mapfile -t DEPS < <("$PY" -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]))' "$HERE/pyproject.toml")
   "$PY" -m pip install --quiet --disable-pip-version-check --target "$BUILD/deps" --platform manylinux2014_aarch64 \
     --implementation cp --python-version 3.12 --only-binary=:all: "${DEPS[@]}"
   touch "$BUILD/deps/.built-$DEPS_KEY"
+  DEPS_NOTE="installed"
 else
-  echo "   Cached."
+  DEPS_NOTE="cached"
 fi
+step 1 "Dependencies" "$DEPS_NOTE" $((SECONDS - S))
 
-echo "2. Package"
+S=$SECONDS
 STAGE="$BUILD/stage"; ZIP="$BUILD/action_agent.zip"
 rm -rf "$STAGE" "$ZIP"; mkdir -p "$STAGE"
 cp -r "$BUILD/deps/." "$STAGE/"
@@ -67,14 +110,15 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             p = os.path.join(root, f)
             z.write(p, os.path.relpath(p, stage))
 PY
-echo "   $(du -h "$ZIP" | cut -f1)"
+step 2 "Package" "agent.py + main.py + hooks · $(du -h "$ZIP" | cut -f1) .zip" $((SECONDS - S))
 
-echo "3. Upload"
+S=$SECONDS
 KEY="action_agent/$(date -u +%Y%m%dT%H%M%SZ).zip"
 # S3-managed encryption: the bucket's default KMS key is only for CDK's own roles.
-aws s3 cp --no-progress --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
+aws s3 cp --no-progress --only-show-errors --sse AES256 "$ZIP" "s3://$BUCKET/$KEY"
+step 3 "Upload" "CDK staging bucket · $KEY" $((SECONDS - S))
 
-echo "4. Deploy"
+S=$SECONDS
 ARTIFACT=$(printf '{"codeConfiguration":{"code":{"s3":{"bucket":"%s","prefix":"%s"}},"runtime":"PYTHON_3_12","entryPoint":["opentelemetry-instrument","main.py"]}}' "$BUCKET" "$KEY")
 NETWORK=$(printf '{"networkMode":"VPC","networkModeConfig":{"subnets":["%s","%s"],"securityGroups":["%s"]}}' "$SUBNET1" "$SUBNET2" "$SECURITY_GROUP_ID")
 # The agent runs as the least-privilege login dbops_action_agent when create_agent_login.py has made it
@@ -92,49 +136,46 @@ env.update({"DB_NAME": "TravelHub", "BEDROCK_MODEL_ID": os.environ.get("ACTION_A
 print(json.dumps(env))
 PY
 )
-ID=$(aws bedrock-agentcore-control list-agent-runtimes --region "$AWS_REGION" \
-  --query "agentRuntimes[?agentRuntimeName=='$NAME'].agentRuntimeId | [0]" --output text)
-if [ "$ID" = "None" ] || [ -z "$ID" ]; then
+if [ -z "$ID" ]; then
   ID=$(aws bedrock-agentcore-control create-agent-runtime --region "$AWS_REGION" --agent-runtime-name "$NAME" \
     --description "Action Agent: applies approved SQL Server fixes for AWS Ops Agent (A2A)" \
     --agent-runtime-artifact "$ARTIFACT" --role-arn "$AGENTCORE_ROLE_ARN" \
     --network-configuration "$NETWORK" --protocol-configuration serverProtocol=A2A \
     --environment-variables "$ENVVARS" --query agentRuntimeId --output text)
-  aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
-    --query "{runtime: agentRuntimeName, id: agentRuntimeId, version: agentRuntimeVersion, status: status, protocol: protocolConfiguration.serverProtocol}" --output table
+  DEPLOY_NOTE="created $ID"
 else
   # Another deploy may still be running; update only once the runtime is READY again.
   for i in $(seq 1 60); do
     STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
-    case "$STATUS" in CREATING|UPDATING) echo "   $NAME is $STATUS; waiting..."; sleep 10 ;; *) break ;; esac
+    case "$STATUS" in CREATING|UPDATING) [ "$i" = 1 ] && run "Deploy" "another deploy is $STATUS; waiting"; sleep 10 ;; *) break ;; esac
   done
-  aws bedrock-agentcore-control update-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
+  DEPLOY_NOTE=$(aws bedrock-agentcore-control update-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
     --agent-runtime-artifact "$ARTIFACT" --role-arn "$AGENTCORE_ROLE_ARN" \
     --network-configuration "$NETWORK" --protocol-configuration serverProtocol=A2A \
     --environment-variables "$ENVVARS" \
-    --query "{runtime: agentRuntimeArn, version: agentRuntimeVersion, status: status}" --output table
+    --query agentRuntimeVersion --output text)
+  DEPLOY_NOTE="updated to version $DEPLOY_NOTE"
 fi
+step 4 "Deploy" "$DEPLOY_NOTE" $((SECONDS - S))
 
-echo "5. Wait for READY (about 4 minutes)"
 # One line: the status when it changes, then a dot every 10 seconds.
 READY=""; LAST=""; START=$SECONDS
+printf "  ${D}…     %-16s → about 4 minutes ${N}" "Wait for READY"
 for i in $(seq 1 60); do
   STATUS=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query status --output text)
   case "$STATUS" in
     READY) READY=1; break ;;
-    *FAILED*) echo; echo "   $NAME status: $STATUS"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
+    *FAILED*) echo; echo "  ${R}✗  $NAME status: $STATUS${N}"; aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query failureReason --output text; exit 1 ;;
   esac
-  if [ "$STATUS" != "$LAST" ]; then printf '   %s ' "$STATUS"; LAST=$STATUS; else printf '.'; fi
+  if [ "$STATUS" != "$LAST" ]; then printf "${D}%s ${N}" "$STATUS"; LAST=$STATUS; else printf "${D}.${N}"; fi
   sleep 10
 done
 E=$((SECONDS - START))
-[ -n "$READY" ] || { echo; echo "   Timed out waiting for READY (last status: $STATUS)"; exit 1; }
-[ -n "$LAST" ] && echo
-echo "   READY after $((E / 60))m $((E % 60))s"
-aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" \
-  --query "{runtime: agentRuntimeName, version: agentRuntimeVersion, status: status, protocol: protocolConfiguration.serverProtocol, updated: lastUpdatedAt, guardrail: environmentVariables.BEDROCK_GUARDRAIL_ID, approvals: environmentVariables.APPROVAL_TABLE_NAME}" --output table
+echo
+[ -n "$READY" ] || { echo "  ${R}✗  Timed out waiting for READY (last status: $STATUS)${N}"; exit 1; }
+step 5 "Wait for READY" "READY after $((E / 60))m $((E % 60))s" "$E"
 
-echo "6. Remote agent in the Agent Space"
+S=$SECONDS
 ARN=$(aws bedrock-agentcore-control get-agent-runtime --region "$AWS_REGION" --agent-runtime-id "$ID" --query agentRuntimeArn --output text)
 CARD="https://bedrock-agentcore.$AWS_REGION.amazonaws.com/runtimes/$("$PY" -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$ARN")/invocations/.well-known/agent-card.json"
 SPACE_ID=$(aws devops-agent list-agent-spaces --region "$AWS_REGION" --query "agentSpaces[?name=='sql-server-dbops'].agentSpaceId | [0]" --output text)
@@ -147,20 +188,21 @@ if [ "$SERVICE_ID" = "None" ] || [ -z "$SERVICE_ID" ]; then
     "authorizationConfig": {"region": r, "service": "bedrock-agentcore", "roleArn": role}}}))' "$NAME" "$CARD" "$AWS_REGION" "$INVOKE_ROLE")
   SERVICE_ID=$(aws devops-agent register-service --region "$AWS_REGION" --service remoteagentsigv4 --name "$NAME" \
     --service-details "$DETAILS" --query serviceId --output text)
-  echo "   Registered $NAME as remote agent $SERVICE_ID"
+  REG_NOTE="registered as a remote agent"
 else
-  echo "   $NAME already registered ($SERVICE_ID)"
+  REG_NOTE="already a remote agent"
 fi
-aws devops-agent list-services --region "$AWS_REGION" --filter-service-type remoteagentsigv4 \
-  --query "services[?serviceId=='$SERVICE_ID'].{remoteAgent: name, serviceId: serviceId, endpoint: additionalServiceDetails.remoteagentsigv4.endpoint}" --output table
 ASSOC=$(aws devops-agent list-associations --region "$AWS_REGION" --agent-space-id "$SPACE_ID" --filter-service-types remoteagentsigv4 \
   --query "associations[?serviceId=='$SERVICE_ID'].associationId | [0]" --output text)
 if [ "$ASSOC" = "None" ] || [ -z "$ASSOC" ]; then
   aws devops-agent associate-service --region "$AWS_REGION" --agent-space-id "$SPACE_ID" --service-id "$SERVICE_ID" \
     --configuration '{"remoteagentsigv4": {}}' >/dev/null
-  echo "   Associated with sql-server-dbops"
+  REG_NOTE="$REG_NOTE · associated with sql-server-dbops"
 else
-  echo "   Already associated with sql-server-dbops"
+  REG_NOTE="$REG_NOTE · in sql-server-dbops"
 fi
-aws devops-agent list-associations --region "$AWS_REGION" --agent-space-id "$SPACE_ID" \
-  --query "associations[].{serviceId: serviceId, status: status}" --output table
+step 6 "AWS DevOps Agent" "$REG_NOTE" $((SECONDS - S))
+
+runtime_table "After" "$ID"
+echo
+echo "  ${G}✓${N} ${B}Deployed in $(( (SECONDS - T0) / 60 ))m $(( (SECONDS - T0) % 60 ))s.${N} AWS DevOps Agent now calls this version of the Action Agent."

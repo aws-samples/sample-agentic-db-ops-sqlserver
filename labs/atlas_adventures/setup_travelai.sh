@@ -101,6 +101,7 @@ run_sql "$TRAVELAI/07_create_hybrid_search.sql"
 
 echo "7. Lab 3 retrievers"
 run_sql "$HYBRID_DIR/sql/retrievers.sql"
+$PY "$SCRIPT_DIR/run_sql_file.py" "$HYBRID_DIR/setup/search_requests.sql" || echo "   Search requests table not created; Search history fills in after sql/seed_bob_trip.sql."
 
 echo "7b. Atlas Destinations search (fuzzy + full-text + vector, fused with RRF)"
 run_sql "$TRAVELAI/08_app_destination_search.sql"

@@ -345,12 +345,42 @@ def sql_activity():
 # kept for the last 10 minutes. CloudWatch CPUUtilization is 1-minute data that
 # arrives 1 to 2 minutes late, so it is shown separately as the alarm's view.
 LIVE_WINDOW_SEC = 600
-_live = []  # (time, cpu)
+_live = []  # (time, cpu, source): source is "enhanced_monitoring" or "sql_estimate"
 
 
 def live_cpu_series():
     now = time.time()
-    return [c for t, c in _live if now - t <= LIVE_WINDOW_SEC]
+    return [c for t, c, _ in _live if now - t <= LIVE_WINDOW_SEC]
+
+
+def live_cpu_samples():
+    """The same samples with their time and source, for the SRE chart."""
+    from datetime import datetime, timezone
+    now = time.time()
+    return [{"timestamp": datetime.fromtimestamp(t, timezone.utc).isoformat(), "cpu": c, "source": src}
+            for t, c, src in _live if now - t <= LIVE_WINDOW_SEC]
+
+
+def _record_cpu(cpu, source):
+    now = time.time()
+    if cpu is not None and (not _live or now - _live[-1][0] >= 4):
+        _live.append((now, cpu, source))
+    while _live and now - _live[0][0] > LIVE_WINDOW_SEC:
+        _live.pop(0)
+
+
+def sample_cpu_forever(every_sec=5):
+    """Background sampler (started by main.py), so the SRE chart keeps its last 10 minutes
+    whether or not the page is open. Enhanced Monitoring first, else the resource pool estimate."""
+    while True:
+        try:
+            cpu, source = os_cpu(), "enhanced_monitoring"
+            if cpu is None:
+                cpu, source = sql_activity().get("cpu"), "sql_estimate"
+            _record_cpu(cpu, source)
+        except Exception:
+            pass
+        time.sleep(every_sec)
 
 
 def metrics():
@@ -364,22 +394,19 @@ def metrics():
         act = sql_activity()
     except Exception as e:
         act["error"] = str(e)
+    source = "sql_estimate"
     try:
         cpu = os_cpu()
         if cpu is not None:
-            act["cpu"] = cpu
+            act["cpu"], source = cpu, "enhanced_monitoring"
     except Exception:
         pass  # Enhanced Monitoring unavailable: keep the resource pool estimate
-    now = time.time()
-    if act.get("cpu") is not None and (not _live or now - _live[-1][0] >= 4):
-        _live.append((now, act["cpu"]))
-    while _live and now - _live[0][0] > LIVE_WINDOW_SEC:
-        _live.pop(0)
+    _record_cpu(act.get("cpu"), source)
     series = live_cpu_series() or cw_series
     current = act.get("cpu") if act.get("cpu") is not None else cw_current
     return {
         "instance": RDS_INSTANCE_ID,
-        "cpu": {"current": current, "series": series, "cloudwatch": cw_current},
+        "cpu": {"current": current, "series": series, "samples": live_cpu_samples(), "cloudwatch": cw_current},
         "qps": act.get("qps"), "blocking": act.get("blocking"),
         "workers": act.get("sessions"), "error": act.get("error"),
     }

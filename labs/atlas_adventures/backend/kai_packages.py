@@ -78,6 +78,8 @@ def saved_trips(traveler_id, limit=20):
     Read as Kai's login."""
     from common import kai_sql
     cols = "request_id, created_at, CAST(request AS NVARCHAR(MAX)) AS r"
+    if kai_sql("SELECT OBJECT_ID('dbo.SearchRequests') AS o")[0]["o"] is None:  # no requests saved yet
+        return {"mine": [], "lab": []}
     if not _has_traveler_column(kai_sql):  # before sql/seed_bob_trip.sql adds the column: every request is a lab request
         return {"mine": [], "lab": [_trip(r) for r in kai_sql(f"SELECT TOP (%s) {cols} FROM dbo.SearchRequests ORDER BY request_id DESC", (limit,))]}
     mine = kai_sql(f"SELECT TOP (%s) {cols} FROM dbo.SearchRequests WHERE traveler_id = %s ORDER BY request_id DESC", (limit, traveler_id))

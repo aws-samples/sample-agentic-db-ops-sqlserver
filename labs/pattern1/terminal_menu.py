@@ -6,6 +6,10 @@ Uses prompt_toolkit when it is installed and the terminal is interactive. Otherw
 import os
 import sys
 
+# The menu never needs the cursor position. Without this, prompt_toolkit prints
+# "WARNING: your terminal doesn't support cursor position requests (CPR)" in the Code Editor terminal.
+os.environ.setdefault('PROMPT_TOOLKIT_NO_CPR', '1')
+
 PLAIN = '--plain' in sys.argv or os.getenv('MENU_PLAIN', '').lower() in ('1', 'true', 'yes')
 
 try:

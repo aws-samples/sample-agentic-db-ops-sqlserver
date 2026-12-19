@@ -1990,13 +1990,19 @@ function TagList({ tags, max = 4 }: { tags?: string; max?: number }) {
   return <div className="flex gap-1.5 flex-wrap mt-2">{items.map((t, i) => <Tag key={i}>{t}</Tag>)}</div>;
 }
 
+// '"barcelna" ~ "barcelona" (98)' -> 'the typed "barcelna" matches "barcelona" (Jaro-Winkler similarity 98 of 100)'
+function fuzzyText(m?: string) {
+  const x = m?.match(/^\s*"(.+?)"\s*~\s*"(.+?)"\s*\((\d+(?:\.\d+)?)\)\s*$/);
+  return x ? `the typed "${x[1]}" matches "${x[2]}" (Jaro-Winkler similarity ${x[3]} of 100)` : (m ?? "");
+}
+
 // Which search found a destination, exactly as usp_App_SearchDestinations returned it:
 // its rank in each search, the evidence that search used, and the fused RRF score.
 function FoundBy({ r }: { r: Row }) {
   const found = [
-    r.fuzzy_rank != null && { k: "fuzzy", label: `Fuzzy #${r.fuzzy_rank}`, ev: r.fuzzy_match, cls: "bg-amber-50 border-amber-200 text-amber-800" },
-    r.fulltext_rank != null && { k: "ft", label: `Full-text #${r.fulltext_rank}`, ev: r.fulltext_words, cls: "bg-sky-50 border-sky-200 text-sky-800" },
-    r.vector_rank != null && { k: "vec", label: `Meaning #${r.vector_rank}`, ev: r.cosine_distance != null ? `cosine distance ${r.cosine_distance.toFixed(2)}` : "", cls: "bg-violet-50 border-violet-200 text-violet-800" },
+    r.fuzzy_rank != null && { k: "fuzzy", label: `Fuzzy #${r.fuzzy_rank}`, ev: fuzzyText(r.fuzzy_match), cls: "bg-amber-50 border-amber-200 text-amber-800" },
+    r.fulltext_rank != null && { k: "ft", label: `Full-text #${r.fulltext_rank}`, ev: r.fulltext_words ? `matched the words ${r.fulltext_words}` : "", cls: "bg-sky-50 border-sky-200 text-sky-800" },
+    r.vector_rank != null && { k: "vec", label: `Meaning #${r.vector_rank}`, ev: r.cosine_distance != null ? `close in meaning to the request: cosine distance ${r.cosine_distance.toFixed(2)} (0 means the same meaning; lower is closer)` : "", cls: "bg-violet-50 border-violet-200 text-violet-800" },
   ].filter(Boolean) as { k: string; label: string; ev?: string; cls: string }[];
   if (!found.length) return null;
   // One line says which searches found it; "Why it was picked" opens the evidence each one used.
@@ -2010,9 +2016,19 @@ function FoundBy({ r }: { r: Row }) {
         <span className="text-indigo-600 group-open:hidden">▸ Why it was picked</span>
         <span className="text-indigo-600 hidden group-open:inline">▾ Why it was picked</span>
       </summary>
-      <ul className="mt-1.5 ml-1 space-y-0.5 text-slate-600">
-        {found.map(f => <li key={f.k}><span className="font-medium">{f.label}</span>{f.ev ? `: ${f.ev}` : ""}</li>)}
-        {r.rrf_score != null && <li className="text-slate-400">RRF {r.rrf_score.toFixed(4)}: each search adds 1 / (60 + its rank)</li>}
+      <ul className="mt-1.5 rounded-lg border border-indigo-200 bg-indigo-50/60 p-2 space-y-1 text-indigo-950">
+        {found.map(f => (
+          <li key={f.k} className="flex items-start gap-2">
+            <span className={`shrink-0 w-24 text-center rounded-md px-2 py-0.5 border font-medium ${f.cls}`}>{f.label}</span>
+            <span className="pt-0.5">{f.ev || "found it"}</span>
+          </li>
+        ))}
+        {r.rrf_score != null && (
+          <li className="flex items-start gap-2">
+            <span className="shrink-0 w-24 text-center rounded-md px-2 py-0.5 border font-medium bg-indigo-50 border-indigo-200 text-indigo-800">RRF {r.rrf_score.toFixed(4)}</span>
+            <span className="pt-0.5">each search that found it adds 1 / (60 + its rank)</span>
+          </li>
+        )}
       </ul>
     </details>
   );
