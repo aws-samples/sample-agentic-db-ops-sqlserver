@@ -31,6 +31,18 @@ const RISK: Record<string, string> = {
   HIGH: "text-white bg-orange-600 ring-1 ring-orange-400/60",
 };
 
+// "alice via SRE dashboard" -> "alice"; the channel has its own column.
+const approver = (r: Row) => r.decided_by || (r.approved_by || "").replace(/ via .*$/, "") || "—";
+// Every approval has an APR- ID; older rows may still hold placeholder text instead.
+const approvalId = (r: Row) => (r.approval_id?.startsWith("APR-") ? r.approval_id : "—");
+// Where the decision was made: SRE dashboard, email, terminal, the risk policy or a blocking control.
+const channel = (r: Row) => {
+  if (r.decision === "auto_approved") return "Risk policy";
+  if (r.decision === "blocked") return "Blocked by a control";
+  if (r.decision === "pending" || !r.decided) return "—";
+  return r.decided_via || "email";
+};
+
 const SIGN_IN_TIP = "Sign in to approve";
 const BLUE_BUTTON = "text-sm font-medium text-white bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 rounded-lg px-4 py-2 shadow-sm";
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;
@@ -109,7 +121,7 @@ export default function ApprovalAudit() {
     try {
       const d = await sreFetch(`approvals/${encodeURIComponent(r.request_id)}/${decision}`);
       setRows((rs) => rs.map((x) => x.request_id === r.request_id
-        ? { ...x, decision: d.status, decided_via: "SRE dashboard", decided_by: d.decided_by, approved_by: d.approved_by } : x));
+        ? { ...x, decision: d.status, decided_via: "SRE dashboard", decided_by: d.decided_by, approved_by: d.approved_by, approval_id: d.approval_id } : x));
     } catch (e: unknown) {
       setDecideError(message(e, "could not record the decision"));
     } finally {
@@ -219,6 +231,7 @@ export default function ApprovalAudit() {
                 <th className="py-2 pr-3">Change</th>
                 <th className="py-2 pr-3">Decision</th>
                 <th className="py-2 pr-3">Approved by</th>
+                <th className="py-2 pr-3">Approved via</th>
                 <th className="py-2 pr-3">Approved at</th>
                 <th className="py-2 pr-3">Ran</th>
               </tr>
@@ -229,10 +242,7 @@ export default function ApprovalAudit() {
                   <tr className="align-top cursor-pointer hover:bg-slate-800/50 [&>td:first-child]:pl-3"
                       onClick={() => setOpen(open === r.request_id ? null : r.request_id)} title="Show the SQL">
                     <td className="py-2.5 pr-3 font-mono text-xs text-slate-300">{r.request_id}</td>
-                    {/* Only email-page approvals carry an APR- ID; a dashboard decision has none */}
-                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-300" title={r.approval_id?.startsWith("APR-") ? "Approved on the email approval page with this ID" : "Decided here, on the dashboard: no approval ID needed"}>
-                      {r.approval_id?.startsWith("APR-") ? r.approval_id : "—"}
-                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-300 whitespace-nowrap">{approvalId(r)}</td>
                     <td className="py-2.5 pr-3 font-mono text-xs text-slate-300">{r.requested}</td>
                     <td className="py-2.5 pr-3 text-slate-200" title={[r.requested_identity, r.request_prompt].filter(Boolean).join("\n")}>
                       {r.requested_by || "Action Agent"}
@@ -258,7 +268,8 @@ export default function ApprovalAudit() {
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-3 text-slate-200">{r.approved_by || "—"}</td>
+                    <td className="py-2.5 pr-3 text-slate-200">{approver(r)}</td>
+                    <td className="py-2.5 pr-3 text-xs text-slate-300 whitespace-nowrap">{channel(r)}</td>
                     <td className="py-2.5 pr-3 font-mono text-xs text-slate-300">{r.decided || "—"}</td>
                     <td className="py-2.5 pr-3 font-mono text-xs text-slate-300">
                       {r.ran ? <>{r.ran} {r.result === "success" ? <span className="text-emerald-400">✓</span> : r.result ? <span className="text-orange-300">✗</span> : null}</> : "—"}
@@ -266,7 +277,7 @@ export default function ApprovalAudit() {
                   </tr>
                   {open === r.request_id && (
                     <tr className="bg-slate-950/60">
-                      <td colSpan={9} className="px-3 py-3 space-y-1.5">
+                      <td colSpan={10} className="px-3 py-3 space-y-1.5">
                         {r.reason && <p className="text-xs text-slate-200">{r.reason}</p>}
                         {r.request_prompt && <p className="text-xs text-slate-300"><span className="text-slate-400">Prompt:</span> {r.request_prompt}</p>}
                         {r.requested_identity && <p className="text-xs text-slate-400">Requested by {r.requested_by} · {r.requested_identity}</p>}

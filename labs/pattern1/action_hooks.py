@@ -216,11 +216,18 @@ def audit_row(context: Optional[RequestContext], request_id: str, status: str, a
         'created_at': now, 'decided_at': now, 'decided_via': decided_via, 'decided_by': decided_by,
     }
     item.update(context.fields() if context else {'requested_by': 'Action Agent'})
+    if status in ('approved', 'auto_approved'):
+        item['approval_id'] = new_approval_id()  # every approval gets an ID, also the risk policy's
     if executed:
         item['executed_at'] = now
     if result:
         item['result'] = result[:500]
     return item
+
+
+def new_approval_id() -> str:
+    """An approval ID in the same APR- form as the SRE dashboard and the email approval page."""
+    return 'APR-' + uuid.uuid4().hex[:16].upper()
 
 
 def row_id(key: str) -> str:

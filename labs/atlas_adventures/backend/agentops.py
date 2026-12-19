@@ -218,6 +218,9 @@ def decide(request_id, decision, operator):
         raise ValueError("Sign in to approve")
     status = "approved" if decision == "approve" else "rejected"
     now = datetime.now(timezone.utc)
+    # Every decision gets its own approval ID, the same APR- form the email approval page uses.
+    import uuid
+    aid = "APR-" + uuid.uuid4().hex[:16].upper()
     try:
         _ddb().update_item(
             TableName=APPROVAL_TABLE, Key={"request_id": {"S": request_id}},
@@ -228,17 +231,17 @@ def decide(request_id, decision, operator):
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={
                 ":status": {"S": status}, ":ts": {"S": now.isoformat()}, ":pending": {"S": "pending"},
-                ":aid": {"S": "SRE dashboard"}, ":via": {"S": "SRE dashboard"},
+                ":aid": {"S": aid}, ":via": {"S": "SRE dashboard"},
                 ":by": {"S": operator["username"]}, ":sub": {"S": operator["sub"]},
                 ":now": {"N": str(int(time.time()))},
             })
     except _ddb().exceptions.ConditionalCheckFailedException:
         raise ValueError("This request is no longer pending, or it has expired.")
     print("AUDIT " + __import__("json").dumps({"audit": "approval_decided", "request_id": request_id,
-                                                "decision": status, "decided_at": now.isoformat(),
+                                                "decision": status, "decided_at": now.isoformat(), "approval_id": aid,
                                                 "decided_via": "SRE dashboard",
                                                 "decided_by": operator["username"]}), flush=True)
-    return {"request_id": request_id, "status": status, "decided_at": now.isoformat(),
+    return {"request_id": request_id, "status": status, "decided_at": now.isoformat(), "approval_id": aid,
             "decided_by": operator["username"], "approved_by": f"{operator['username']} via SRE dashboard"}
 
 
