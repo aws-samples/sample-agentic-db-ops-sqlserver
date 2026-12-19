@@ -9,7 +9,7 @@ and the tag list live in the Lambda: the caller sends text only.
   IAM role     atlas-enrich-lambda-role (workshop stack): bedrock:InvokeModel on one Claude model only
   API          bedrock-embedding-api: POST /enrich, same VPC-only resource policy as /embed
 
-Run by reefshark/setup_travelai.sh at environment start.
+Run by atlas_adventures/setup_travelai.sh at environment start.
 Usage:  python3 deploy_enrich_route.py      (safe to run again)
 """
 import io

@@ -166,7 +166,7 @@ if [ -z "${ATLAS_USER_POOL_ID:-}" ] && [ -f /etc/environment ]; then
 fi
 if [ -n "${ATLAS_USER_POOL_ID:-}" ]; then
   ATLAS_USER_POOL_ID="$ATLAS_USER_POOL_ID" python3.11 "$SCRIPT_DIR/create_demo_travelers.py" \
-    || echo "   Demo travelers not created; rerun reefshark/create_demo_travelers.py."
+    || echo "   Demo travelers not created; rerun atlas_adventures/create_demo_travelers.py."
 else
   echo "   No Atlas traveler pool on this stack: the chat stays closed until one exists."
 fi
@@ -178,7 +178,7 @@ if [ -z "${SRE_USER_POOL_ID:-}" ] && [ -f /etc/environment ]; then
 fi
 if [ -n "${SRE_USER_POOL_ID:-}" ]; then
   SRE_USER_POOL_ID="$SRE_USER_POOL_ID" python3.11 "$SCRIPT_DIR/create_sre_operator.py" \
-    || echo "   DBA alice not created; rerun reefshark/create_sre_operator.py."
+    || echo "   DBA alice not created; rerun atlas_adventures/create_sre_operator.py."
 else
   echo "   No SRE operator pool on this stack: Approve and Reject on the SRE dashboard stay off."
 fi

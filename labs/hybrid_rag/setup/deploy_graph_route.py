@@ -12,7 +12,7 @@ from three parameters; it never runs SPARQL sent by the caller.
   API          bedrock-embedding-api: POST /graph, same VPC-only resource policy as /embed
   SQL Server   database scoped credential for <vpce>/prod/graph (header x-apigw-api-id)
 
-Run by reefshark/setup_travelai.sh at environment start.
+Run by atlas_adventures/setup_travelai.sh at environment start.
 Usage:  python3 deploy_graph_route.py      (safe to run again)
 """
 import io

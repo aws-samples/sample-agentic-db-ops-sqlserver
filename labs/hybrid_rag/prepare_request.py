@@ -8,7 +8,7 @@
    sentence and no facets apply: search gets worse, but it never stops.
 4. The request is saved in dbo.SearchRequests. usp_RetrieveHybrid reads it by its id.
 
-The Atlas chat runs the same steps (labs/reefshark/backend/kai_intent.py): clarify(), draft(), save().
+The Atlas chat runs the same steps (labs/atlas_adventures/backend/kai_intent.py): clarify(), draft(), save().
 
 Usage:  python3 prepare_request.py                      Bob's request; you answer Kai's questions
         python3 prepare_request.py --answers "Yes|Any, if the flight is direct|Must-have" --yes

@@ -43,4 +43,4 @@ _test_stage/
 labs/hybrid_rag/eval_results/
 
 # Atlas chat jobs (kai_client.py)
-labs/reefshark/backend/kai_jobs.sqlite*
+labs/atlas_adventures/backend/kai_jobs.sqlite*

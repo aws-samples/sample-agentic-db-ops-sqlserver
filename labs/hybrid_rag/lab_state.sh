@@ -17,7 +17,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FILES="rrf_contribution graph_search hybrid_search app_search"     # deploy order
-ORIGINAL_APP="/workshop/labs/reefshark/load_generator/travelai/08_app_destination_search.sql"
+ORIGINAL_APP="/workshop/labs/atlas_adventures/load_generator/travelai/08_app_destination_search.sql"
 
 # DB_HOST, DB_USER and DB_PASS come from the participant profile. The password is passed
 # through SQLCMDPASSWORD, not on the command line.
