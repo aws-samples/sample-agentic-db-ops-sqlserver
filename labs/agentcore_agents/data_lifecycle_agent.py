@@ -103,7 +103,7 @@ def get_storage_metrics(days_back: int = 7) -> Dict[str, Any]:
         period = calculate_period(minutes_back)
         
         metrics = {}
-        for metric_name in ['FreeStorageSpace', 'AllocatedStorage']:
+        for metric_name in ['FreeStorageSpace']:  # AllocatedStorage comes from DescribeDBInstances
             response = cw.get_metric_statistics(
                 Namespace='AWS/RDS',
                 MetricName=metric_name,

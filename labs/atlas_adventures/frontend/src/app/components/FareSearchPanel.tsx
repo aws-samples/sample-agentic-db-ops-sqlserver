@@ -124,8 +124,8 @@ export default function FareSearchPanel() {
 
             {running && regressed && (
               <div className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">
-                Release {sc.regression_version} is live. Watch reads per call and CPU climb, let the alarm fire and
-                AWS Ops Agent investigate, then click <span className="font-semibold">Stop</span>.
+                Release {sc.regression_version} is live. Reads per call and CPU climb until the alarm fires
+                and an agent fixes the procedure.
               </div>
             )}
             {(sc.release?.Kind === "fix" || changedOutside) && (
