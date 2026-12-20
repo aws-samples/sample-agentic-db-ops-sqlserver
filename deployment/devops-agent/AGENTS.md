@@ -40,5 +40,13 @@ cause analysis for SQL Server-specific issues.
   `dbo.FareSearchReleaseLog`.
 - When a procedure's cost per call jumps, use `get_recent_code_changes` and
   `get_procedure_definition` to name the release, the job and the exact anti-pattern.
-- Keep the investigation summary short: the symptom with its numbers, the root cause
-  in one or two sentences, and the evidence. Do not repeat raw tool output.
+- Every investigation ends with a summary, including an instance-level alarm such as
+  high CPU. Write it in this shape, short enough to read without scrolling:
+  - **Incident**: the symptom with its numbers and the alarm, two sentences at most.
+  - **Root cause**: one or two sentences naming each procedure, its release and the
+    anti-pattern. When several procedures regressed, one line each.
+  - **Evidence**: three to five bullets with the key numbers.
+  - **Mitigation**: one line saying a fix is proposed and not applied.
+- The summary is not the mitigation plan. Leave the T-SQL fix, the apply steps and the
+  verify and undo steps to the mitigation plan. Do not repeat raw tool output, and leave
+  out ARNs and account IDs.

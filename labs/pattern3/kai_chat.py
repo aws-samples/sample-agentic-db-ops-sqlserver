@@ -12,6 +12,9 @@ import getpass
 import sys
 from datetime import datetime, timezone
 
+# First words of terminal commands from the lab steps; never sent to Kai or saved to memory.
+SHELL_WORDS = {"cd", "python3", "python", "bash", "source", "export", "aws", "sql", "ls", "pip"}
+
 
 def main():
     args = sys.argv[1:]
@@ -71,6 +74,10 @@ def main():
             text = text[4:].strip()
         if text.lower() in ("exit", "quit"):
             break
+        if text.split(" ", 1)[0] in SHELL_WORDS:  # a terminal command typed at Kai's prompt
+            print(kc._c("2", "  That looks like a terminal command, so Kai didn't get it. "
+                             "Type 'exit' first, then run it in the terminal.") + "\n")
+            continue
         if text.lower() == "plan":
             print_plan(kai_layers.PLAN)
             print()

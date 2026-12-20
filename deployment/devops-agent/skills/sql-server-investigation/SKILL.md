@@ -8,7 +8,7 @@ description: Incident investigation procedures for Amazon RDS for SQL Server
   "investigate SQL Server blocking", "RDS SQL Server high CPU", "query timeout
   RCA", "plan regression", or "why is my SQL Server slow".
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   aws-devops-agent-skills.agent-types: "Incident RCA"
   aws-devops-agent-skills.aws-services: "Amazon RDS"
   aws-devops-agent-skills.technical-domains: "Databases"
@@ -134,6 +134,10 @@ Structure the response as:
 4. **Recommendations** — ordered, most impactful first.
 5. **Queries to investigate** — specific SQL statements to review.
 6. **Index suggestions** — `CREATE INDEX` statements if applicable.
+
+Keep this to the investigation. The corrected `CREATE OR ALTER PROCEDURE` statement and
+the apply, verify and undo steps belong in the mitigation plan, not in the investigation
+summary. Recommendations here are one line each.
 
 ## Data source boundaries
 
