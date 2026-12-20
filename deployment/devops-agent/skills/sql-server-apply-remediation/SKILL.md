@@ -6,7 +6,7 @@ description: Applies the fix from a SQL Server investigation's mitigation plan b
   recommended fix for RDS SQL Server, for example "apply the mitigation plan for investigation
   <title>", or says a request REQ-... is approved.
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
   aws-devops-agent-skills.agent-types: "Generic"
   aws-devops-agent-skills.aws-services: "Amazon RDS"
   aws-devops-agent-skills.technical-domains: "Databases"
@@ -62,3 +62,7 @@ to run the SQL by hand.
   not run anything.
 - End with: the request ID, what ran, before and after numbers, and that the change is in
   the SRE dashboard's **Approval history**.
+- Keep the before-and-after table narrow so it fits the chat window: three columns (Signal,
+  Before, After), one short value per cell such as `~25,000 (01:40)` or `OK since 01:42 UTC`,
+  and plain words in the Signal column (no code formatting, no long names). Put sources,
+  time ranges and caveats in a sentence or bullet under the table, never inside a cell.

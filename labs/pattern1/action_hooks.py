@@ -325,8 +325,12 @@ class ApprovalHook(HookProvider):
             sql_key = SQL_INPUTS.get(name)
             sql = tool_input.get(sql_key, '') if sql_key else ''
             # The approval flow waits for a person (up to the approval timeout); keep the event loop free.
+            details = describe_call(name, tool_input)
+            note = PRECHECK_NOTES.pop(tool_use_id, '')
+            if note:
+                details += '\n' + note
             answer = await asyncio.to_thread(
-                self.request_approval, name, risk, describe_call(name, tool_input), sql)
+                self.request_approval, name, risk, details, sql)
             status = (answer or {}).get('status', 'error')
             # No request ID: decided at the terminal prompt, or the request failed before a row existed.
             request_id = (answer or {}).get('request_id') or ('terminal' if status in ('approved', 'rejected') else '')
@@ -368,6 +372,8 @@ class ApprovalHook(HookProvider):
 
 
 PRECHECK_PREFIX = 'Pre-check: '
+# Pre-check warnings by toolUseId, for the approval request only (see PrecheckHook).
+PRECHECK_NOTES: Dict[str, str] = {}
 
 
 class PrecheckHook(HookProvider):
@@ -376,8 +382,8 @@ class PrecheckHook(HookProvider):
     checks maps a tool name to check(tool_input) -> (verdict, message):
       'skip'  no change is needed (for example the index already exists): the call is cancelled
               before approval, so nobody is asked to approve a no-op
-      'warn'  the change is allowed but doubtful: the message is added to the request's reason,
-              so the approver sees it next to the SQL
+      'warn'  the change is allowed but doubtful: the message is added to the approval request,
+              so the approver sees it next to the SQL (the model's own inputs are not changed)
       'ok'    nothing to add
     A check that fails (database unreachable) never blocks: the call goes on as before.
     """
@@ -404,8 +410,8 @@ class PrecheckHook(HookProvider):
             event.cancel_tool = PRECHECK_PREFIX + message
         elif verdict == 'warn':
             print(f"  [Pre-check] {message}", flush=True)
-            reason = str(tool_input.get('reason', '')).strip()
-            tool_input['reason'] = (reason + ' | ' if reason else '') + 'Pre-check warning: ' + message
+            # Kept out of tool_input: the model would read it in its own call and disown it.
+            PRECHECK_NOTES[event.tool_use.get('toolUseId', '')] = 'Pre-check warning: ' + message
 
 
 class OneActionHook(HookProvider):
