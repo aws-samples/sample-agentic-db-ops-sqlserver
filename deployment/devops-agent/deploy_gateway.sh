@@ -215,7 +215,7 @@ for FUNC in $FUNCS; do
             --timeout 60 \
             --memory-size 256 \
             --vpc-config SubnetIds=$SUBNET1,$SUBNET2,SecurityGroupIds=$SECURITY_GROUP_ID \
-            --environment "Variables={DB_INSTANCE_ID=$DB_INSTANCE_ID,DB_SECRET_ID=$DB_SECRET_ID,AWS_REGION_NAME=$AWS_REGION,SNS_TOPIC_NAME=$SNS_TOPIC_NAME}" \
+            --environment "Variables={DB_INSTANCE_ID=$DB_INSTANCE_ID,DB_SECRET_ID=$DB_SECRET_ID,REMEDIATION_DB_SECRET_ID=dbops-infra-sqlserver-secret-action-agent,AWS_REGION_NAME=$AWS_REGION,SNS_TOPIC_NAME=$SNS_TOPIC_NAME}" \
             --region $AWS_REGION --output text --query 'FunctionArn' > /dev/null
     fi
 

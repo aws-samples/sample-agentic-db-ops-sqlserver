@@ -17,28 +17,15 @@ from typing import Any, Dict
 
 import boto3
 
-from config.settings import AWS_REGION
+from config.settings import AWS_REGION, REMEDIATION_DB_SECRET_ID
+import sql_guard  # quote-aware T-SQL checks, the same file as labs/pattern2/sql_guard.py
 from shared_utils import get_db_connection, send_notification
 
 APPROVAL_TABLE = os.getenv("APPROVAL_TABLE", "dbops-approval-requests")
 REQUESTED_BY = "AWS Ops Agent (approved in chat)"
 
-_PROC = re.compile(r"^CREATE\s+OR\s+ALTER\s+PROC(?:EDURE)?\s+((?:\[?\w+\]?\.)?\[?\w+\]?)", re.I)
-# Never allowed, not even inside a procedure body
-_FORBIDDEN = [
-    (kw, re.compile(r"(?<![A-Z0-9_@#$])" + kw.replace(" ", r"\s+") + r"(?![A-Z0-9_@#$])"))
-    for kw in ["DROP", "TRUNCATE", "GRANT", "REVOKE", "DENY", "ALTER LOGIN", "CREATE LOGIN",
-               "ALTER DATABASE", "XP_CMDSHELL", "SP_CONFIGURE", "SHUTDOWN", "RECONFIGURE",
-               "OPENROWSET", "OPENDATASOURCE"]
-]
 _GO = re.compile(r"^\s*GO\s*;?\s*$", re.I | re.M)
 _LOCK_TIMEOUT = re.compile(r"^\s*SET\s+LOCK_TIMEOUT\s+\d+\s*;?\s*", re.I)
-
-
-def _normalize(sql: str) -> str:
-    text = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
-    text = re.sub(r"--[^\n]*", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
 
 
 def _audit(event: str, **fields) -> None:
@@ -77,19 +64,21 @@ def apply_procedure_fix(sql_statement: str, reason: str, risk_level: str = "MEDI
     MUTATIVE: call it only after the operator approved this exact statement in the chat.
     """
     sql_statement = _LOCK_TIMEOUT.sub("", _GO.sub("", sql_statement or "")).strip()
-    stmt = _normalize(sql_statement)
-    for keyword, pattern in _FORBIDDEN:
-        if pattern.search(stmt.upper()):
-            _audit("sql_rejected", reason=f"{keyword} is never allowed", sql_statement=sql_statement)
-            return {"status": "rejected", "error": f"{keyword} is never allowed. Nothing ran."}
-    m = _PROC.match(stmt)
-    if not m:
-        _audit("sql_rejected", reason="not CREATE OR ALTER PROCEDURE", sql_statement=sql_statement)
-        return {"status": "rejected", "error": "Only CREATE OR ALTER PROCEDURE of an existing procedure is allowed. Nothing ran."}
-    target = m.group(1).replace("[", "").replace("]", "")
+    # sql_guard reads strings, quoted names and comments the way SQL Server does, so a "--" or
+    # "/*" inside a string cannot hide a forbidden word from this check.
+    check = sql_guard.check(sql_statement, allowed=("procedure",))
+    if not check["ok"]:
+        _audit("sql_rejected", reason=check["error"], sql_statement=sql_statement)
+        return {"status": "rejected", "error": f"{check['error']} Nothing ran."}
+    target = check["target"]
     risk_level = (risk_level or "MEDIUM").upper()
 
-    conn = get_db_connection()
+    try:
+        conn = get_db_connection(REMEDIATION_DB_SECRET_ID)
+    except Exception as e:
+        _audit("sql_rejected", reason=f"cannot connect as the remediation login: {e}"[:500], sql_statement=sql_statement)
+        return {"status": "error", "error": "The least-privilege login for changes (dbops_action_agent) is not set up: "
+                                            "run labs/pattern2/create_agent_login.py. Nothing ran."}
     try:
         cur = conn.cursor()
         cur.execute("SELECT OBJECT_ID(%s, 'P')", (target,))

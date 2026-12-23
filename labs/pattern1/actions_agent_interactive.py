@@ -12,6 +12,7 @@ from typing import Dict, Any
 import sys
 
 from action_hooks import ApprovalHook, AuditHook, AuditTable, OneActionHook, PrecheckHook, RequestContext
+import sql_guard  # quote-aware T-SQL checks for the write tools (same file in labs/pattern2/)
 
 # Configuration from environment variables
 DB_INSTANCE_ID = os.getenv('DB_INSTANCE_ID', 'dbops-infra-sqlserver')
@@ -386,16 +387,11 @@ def create_index(create_index_statement: str, reason: str = "") -> Dict[str, Any
     Example: CREATE NONCLUSTERED INDEX IX_Flights_Origin_Dest_Date ON dbo.Flights(Origin, Destination, DepartDate) INCLUDE (Price, SeatsAvailable)
     """
     try:
-        # Validate it's a CREATE INDEX statement
-        stmt = create_index_statement.strip().upper()
-        if not stmt.startswith('CREATE') or 'INDEX' not in stmt:
-            return {'status': 'error', 'error': 'Only CREATE INDEX statements are allowed'}
-
-        # Safety: reject dangerous operations
-        dangerous = ['DROP ', 'DELETE ', 'TRUNCATE ', 'ALTER TABLE', 'INSERT ', 'UPDATE ']
-        for d in dangerous:
-            if d in stmt:
-                return {'status': 'error', 'error': f'Dangerous operation detected: {d.strip()}. Rejected.'}
+        # One CREATE INDEX statement and nothing else. sql_guard reads strings and comments the
+        # way SQL Server does, so a "--" inside a string cannot hide a second statement.
+        check = sql_guard.check(create_index_statement, allowed=('index',))
+        if not check['ok']:
+            return {'status': 'error', 'error': f"{check['error']} Rejected."}
 
         # Note: ONLINE=ON requires Enterprise Edition. Do not auto-add.
 
@@ -894,32 +890,25 @@ def rebuild_index(table_name: str, index_name: str) -> Dict[str, Any]:
 
 # ===== STORED PROCEDURE FIX =====
 
-_PROC_START = re.compile(r'^(CREATE\s+OR\s+ALTER\s+PROCEDURE|CREATE\s+PROCEDURE|ALTER\s+PROCEDURE|CREATE\s+OR\s+ALTER\s+PROC|CREATE\s+PROC|ALTER\s+PROC)\b')
-_DANGEROUS_PATTERNS = [
-    (kw, re.compile(r'(?<![A-Z0-9_@#$])' + kw.replace(' ', r'\s+') + r'(?![A-Z0-9_@#$])'))
-    for kw in ['XP_CMDSHELL', 'DROP', 'TRUNCATE', 'DELETE', 'INSERT', 'UPDATE', 'ALTER LOGIN',
-               'CREATE LOGIN', 'GRANT', 'SP_CONFIGURE', 'SHUTDOWN', 'RECONFIGURE']
-]
-_UPDATE_STATISTICS = re.compile(r'\bUPDATE\s+STATISTICS\b')
+_DML = re.compile(r'(?<![A-Z0-9_@#$])(DELETE|INSERT|UPDATE|MERGE)(?![A-Z0-9_@#$])')
+_UPDATE_STATISTICS = re.compile(r'UPDATE\s+STATISTICS(?![A-Z0-9_@#$])')
 
 
 def _validate_procedure_fix(fix_sql: str):
-    """Return an error message if fix_sql is not an allowed procedure fix, else None."""
-    # Strip comments, then normalize whitespace and case once.
-    text = re.sub(r'/\*.*?\*/', ' ', fix_sql, flags=re.S)
-    text = re.sub(r'--[^\n]*', ' ', text)
-    stmt = re.sub(r'\s+', ' ', text).strip().upper()
-
-    if not _PROC_START.match(stmt):
-        return 'Only CREATE OR ALTER PROCEDURE / ALTER PROCEDURE statements are allowed'
-
-    for keyword, pattern in _DANGEROUS_PATTERNS:
-        for m in pattern.finditer(stmt):
-            # Only the exact UPDATE STATISTICS statement is exempt, and only from the UPDATE check.
-            if keyword == 'UPDATE' and _UPDATE_STATISTICS.match(stmt, m.start()):
-                continue
-            return f'Dangerous operation detected: {keyword}. Rejected.'
-    return None
+    """(error, None) if fix_sql is not an allowed procedure fix, else (None, procedure name)."""
+    # sql_guard reads strings, quoted names and comments the way SQL Server does: a "--" or "/*"
+    # inside a string cannot hide a forbidden word, and DROP, GRANT, EXECUTE AS, dynamic SQL and
+    # the rest are refused anywhere in the statement.
+    check = sql_guard.check(fix_sql, allowed=('procedure',))
+    if not check['ok']:
+        return check['error'] + ' Rejected.', None
+    # Lab 1 fixes are read-only procedures: no data changes in the body (UPDATE STATISTICS is fine).
+    code = sql_guard.code_only(fix_sql).upper()
+    for m in _DML.finditer(code):
+        if m.group(1) == 'UPDATE' and _UPDATE_STATISTICS.match(code, m.start()):
+            continue
+        return f'Dangerous operation detected: {m.group(1)}. Rejected.', None
+    return None, check['target']
 
 @tool
 def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
@@ -937,17 +926,14 @@ def apply_procedure_fix(fix_sql: str, reason: str = "") -> Dict[str, Any]:
     Example: CREATE OR ALTER PROCEDURE dbo.sp_SearchFlightsByRoute AS BEGIN ... END
     """
     try:
-        check_error = _validate_procedure_fix(fix_sql)
+        check_error, proc_name = _validate_procedure_fix(fix_sql)
         if check_error:
             return {'status': 'error', 'error': check_error}
 
         conn = get_db_connection()
         cursor = conn.cursor()
         cursor.execute(fix_sql)
-
-        proc_name = fix_sql.split('PROCEDURE')[1].strip().split()[0].strip()
-
-        cursor.execute(f"EXEC sp_recompile '{proc_name}'")
+        cursor.execute("EXEC sp_recompile %s", (proc_name,))
         conn.commit()
         cursor.close()
         conn.close()

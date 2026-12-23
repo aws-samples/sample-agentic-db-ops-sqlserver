@@ -13,8 +13,9 @@ from typing import Dict, Any
 from config.settings import DB_INSTANCE_ID, DB_SECRET_ID, AWS_REGION, SNS_TOPIC_NAME
 
 
-def get_db_connection():
-    """Get a pymssql connection to the RDS SQL Server instance."""
+def get_db_connection(secret_id: str = None):
+    """Get a pymssql connection to the RDS SQL Server instance, as the login in secret_id
+    (default DB_SECRET_ID)."""
     rds_client = boto3.client('rds', region_name=AWS_REGION)
     rds_response = rds_client.describe_db_instances(DBInstanceIdentifier=DB_INSTANCE_ID)
     endpoint = rds_response['DBInstances'][0]['Endpoint']
@@ -22,7 +23,7 @@ def get_db_connection():
     port = endpoint['Port']
 
     secrets_client = boto3.client('secretsmanager', region_name=AWS_REGION)
-    secret = secrets_client.get_secret_value(SecretId=DB_SECRET_ID)
+    secret = secrets_client.get_secret_value(SecretId=secret_id or DB_SECRET_ID)
     creds = json.loads(secret['SecretString'])
     return pymssql.connect(
         server=host, user=creds['username'],

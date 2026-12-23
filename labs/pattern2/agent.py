@@ -49,24 +49,33 @@ REQUEST_CONTEXT = RequestContext("AWS Ops Agent via dbops_action_agent")
 # ----------------------------------------------------------------------------------------------
 # Which SQL may run
 # ----------------------------------------------------------------------------------------------
-_PROC = re.compile(r"^CREATE\s+OR\s+ALTER\s+PROC(?:EDURE)?\s+((?:\[?\w+\]?\.)?\[?\w+\]?)", re.I)
-_INDEX = re.compile(r"^CREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+)?INDEX\s+\[?\w+\]?\s+ON\s+", re.I)
-_STATS = re.compile(r"^UPDATE\s+STATISTICS\s+((?:\[?\w+\]?\.)?\[?\w+\]?)", re.I)
-# Never allowed, not even inside a procedure body
-_FORBIDDEN = [
-    (kw, re.compile(r"(?<![A-Z0-9_@#$])" + kw.replace(" ", r"\s+") + r"(?![A-Z0-9_@#$])"))
-    for kw in ["DROP", "TRUNCATE", "GRANT", "REVOKE", "DENY", "ALTER LOGIN", "CREATE LOGIN",
-               "ALTER DATABASE", "XP_CMDSHELL", "SP_CONFIGURE", "SHUTDOWN", "RECONFIGURE", "KILL",
-               "OPENROWSET", "OPENDATASOURCE"]
-]
+# sql_guard reads the SQL the way SQL Server does: strings ('...', N'...'), quoted names ("..."
+# and [...]) and comments (-- and /* */). Only comments are skipped, so a "--" or "/*" inside a
+# string cannot hide a second statement or a forbidden word from the checks.
+#
+#   Allowed            CREATE OR ALTER PROCEDURE of an existing procedure
+#                      CREATE INDEX, one statement
+#                      UPDATE STATISTICS, one statement
+#   Never allowed      DROP, TRUNCATE, GRANT, REVOKE, DENY, KILL, ALTER TABLE, ALTER DATABASE,
+#                      logins, users and roles, EXECUTE AS, dynamic SQL (EXEC(...),
+#                      sp_executesql), xp_cmdshell, sp_configure, RECONFIGURE, SHUTDOWN,
+#                      OPENROWSET, OPENDATASOURCE, OPENQUERY: in code, strings and procedure bodies
+#   Rejected outright  an unterminated string or comment, a nested /* */ comment, and a
+#                      carriage return without a line feed (SQL Server ends a -- comment there)
+#
+# Why a lexer and not a regex that strips comments: in
+#   CREATE INDEX ix ON dbo.SeatInventory (FareClass) WHERE Status = 'a--'; TRUNCATE TABLE ...
+# a regex removes everything after the "--", closing quote and TRUNCATE included, so the check
+# passes while SQL Server runs both statements. sql_guard reads 'a--' as one string, then finds
+# TRUNCATE and the second statement.
+#
+# The same checks run twice: in request_sql_approval before anyone approves, and in execute_sql
+# on the stored statement before it runs. The statement that runs is the one that was checked.
+import sql_guard  # noqa: E402  (next to this file; deploy_action_agent.sh packages it)
 
 
-def _normalize(sql: str) -> str:
-    text = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
-    text = re.sub(r"--[^\n]*", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
-
-
+# AWS Ops Agent writes SQL the way client tools do. clean_sql drops that batch syntax before
+# the checks, and the cleaned statement is what gets stored, approved and run.
 _GO = re.compile(r"^\s*GO\s*;?\s*$", re.I | re.M)
 _LOCK_TIMEOUT = re.compile(r"^\s*SET\s+LOCK_TIMEOUT\s+\d+\s*;?\s*", re.I)
 
@@ -78,36 +87,27 @@ def clean_sql(sql: str) -> str:
 
 
 def check_sql(sql: str) -> Dict[str, Any]:
-    """{'ok': True, 'kind', 'target'} for allowed SQL, else {'ok': False, 'error'}."""
-    stmt = _normalize(sql)
-    upper = stmt.upper()
-    for keyword, pattern in _FORBIDDEN:
-        if pattern.search(upper):
-            return {"ok": False, "error": f"{keyword} is never allowed."}
-    m = _PROC.match(stmt)
-    if m:
-        # A procedure body may contain DML: creating the procedure does not run it.
-        target = m.group(1).replace("[", "").replace("]", "")
-        try:
-            conn = get_db_connection()
-            cur = conn.cursor()
-            cur.execute("SELECT OBJECT_ID(%s, 'P')", (target,))
-            exists = cur.fetchone()[0] is not None
-            conn.close()
-        except Exception as e:
-            return {"ok": False, "error": f"Could not check the procedure: {e}"}
-        if not exists:
-            return {"ok": False, "error": f"{target} does not exist. Only existing procedures can be replaced."}
-        return {"ok": True, "kind": "procedure", "target": target}
-    single = stmt.rstrip(";")
-    if ";" in single:
-        return {"ok": False, "error": "Send one statement at a time."}
-    if _INDEX.match(single):
-        return {"ok": True, "kind": "index", "target": single.split(" ON ", 1)[1].split("(")[0].strip()}
-    m = _STATS.match(single)
-    if m:
-        return {"ok": True, "kind": "statistics", "target": m.group(1)}
-    return {"ok": False, "error": "Only CREATE OR ALTER PROCEDURE, CREATE INDEX and UPDATE STATISTICS are allowed."}
+    """{'ok': True, 'kind', 'target'} for allowed SQL, else {'ok': False, 'error'}.
+
+    kind is procedure, index or statistics. For a procedure it also checks that the procedure
+    already exists: the agent may replace a FareSearch procedure, never add a new one.
+    """
+    check = sql_guard.check(sql)
+    if not check["ok"] or check["kind"] != "procedure":
+        return check
+    # A procedure body may contain DML: creating the procedure does not run it.
+    target = check["target"]
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT OBJECT_ID(%s, 'P')", (target,))
+        exists = cur.fetchone()[0] is not None
+        conn.close()
+    except Exception as e:
+        return {"ok": False, "error": f"Could not check the procedure: {e}"}
+    if not exists:
+        return {"ok": False, "error": f"{target} does not exist. Only existing procedures can be replaced."}
+    return check
 
 
 def _audit(event: str, **fields) -> None:
